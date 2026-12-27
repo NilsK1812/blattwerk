@@ -214,7 +214,8 @@ export class Tex {
       await this.seed()
       for (const d of [out, tmp]) { await fs.rm(d, { recursive: true, force: true, maxRetries: 3 }); await fs.mkdir(d, { recursive: true }) }
       // Tectonic does not start when Windows can not name the folders of the person. Behind the wall the real ones are closed, so it gets empty ones.
-      if (WIN) for (const d of ['Roaming', 'Local']) await fs.mkdir(join(tmp, 'AppData', d), { recursive: true })
+      // In a container Windows takes the folder of that container for the local one; its name comes from wall/windows.c.
+      if (WIN) for (const d of ['Roaming', 'Local/Packages/Blattwerk.tectonic/AC']) await fs.mkdir(join(tmp, 'AppData', d), { recursive: true })
       const src = await fs.realpath(await this.copy(id, files, main))
       const unpacked = [...texts.values()].some((t) => t.includes('biblatex')) ? await this.unpack(run) : join(this.at.work, `biber-${BIBER}`)
       const [bin, work] = await Promise.all([fs.realpath(this.at.bin), fs.realpath(this.at.work)])

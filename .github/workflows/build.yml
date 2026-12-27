@@ -113,11 +113,6 @@ jobs:
             ${{ matrix.caches }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
-      - name: Diagnose (only for now)
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        run: node electron/tools/diagnose.mjs 2>&1 | tee release/check/diagnose.txt
-
       # The steps below also run when getting LaTeX worked and one of them fails. The whole job fails all the same.
       # Starts with the attempts to break out of the wall. They are never skipped: where there is no wall, this fails.
       - name: Test

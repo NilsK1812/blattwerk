@@ -155,6 +155,9 @@ static void environment(PSID sid) {
   const HRESULT no = GetAppContainerFolderPath(text, &dir);
   if (FAILED(no)) stop(L"folder of the container", (DWORD)no);
   swprintf(temp, MAX_PATH + 20, L"%ls\\Temp", dir);
+  /* Windows itself adds the part from here on for a program in a container. */
+  wchar_t *own = wcsstr(dir, L"\\Packages\\");
+  if (own) *own = 0;
   const struct { const wchar_t *name, *value; } all[] = { { L"LOCALAPPDATA", dir }, { L"TEMP", temp }, { L"TMP", temp } };
   for (int i = 0; i < 3; i++) if (!GetEnvironmentVariableW(all[i].name, NULL, 0)) MUST(SetEnvironmentVariableW(all[i].name, all[i].value), "environment");
   CoTaskMemFree(dir); LocalFree(text);
