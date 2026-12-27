@@ -1,7 +1,9 @@
 /** The same door as electron/preload.ts, with Tauri. What needs no rights stays here in TypeScript; Rust only touches files and starts LaTeX. */
 import { failure, positions, warnings } from '../electron/texlog'
 import { parseBib } from '../src/latex/bib'
-import type { Bridge, No, Outcome, Placed, Problem } from '../src/mac'
+import { fromCrossref, fromDatacite, fromDnb, fromOpenLibrary, readId, type Looked, type Source } from '../src/latex/lookup'
+import { readAnswer } from '../src/latex/prose'
+import type { Bridge, GrammarState, History, No, Outcome, Placed, Problem } from '../src/mac'
 import { goodName } from '../src/names'
 import type { Data, FileEntry, Prefs, Project, Tag } from '../src/store'
 import { apply, diff, type Patch } from '../src/sync'
@@ -23,6 +25,11 @@ function withFiles(files: FileEntry[], news: Files): FileEntry[] {
 /** Takes over what came of something. The answer says where that is not what the page expects. */
 async function take(got: Told, expected = data, patch?: Patch): Promise<Placed> {
   for (const [id, name] of got.later) (got.files[id] ??= {})[name] = await call<FileEntry | null>('file', { id, name })
+  // Earlier versions need what stood there before, and after a change from outside only this side still knows.
+  for (const p of data.projects) if (got.files[p.id] && got.projects.some((x) => x.id === p.id)) {
+    const names = new Set([...Object.keys(got.files[p.id]), ...got.wrote.filter(([id]) => id === p.id).map(([, name]) => name)])
+    await call('was', { id: p.id, old: [...names].map((name) => [name, p.files.find((f) => f.name === name) ?? null]) }).catch(() => {})
+  }
   const old = new Map([...(patch?.added ?? []), ...data.projects].map((p) => [p.id, p]))
   const projects = got.projects.map((p) => {
     const o = old.get(p.id), wrote = got.wrote.filter(([id]) => id === p.id).map(([, name]) => [name, patch?.changed.find((c) => c.id === p.id)?.files.find((f) => f.name === name)?.now ?? null] as const)
@@ -66,8 +73,21 @@ async function compile(id: string, main: string): Promise<Compiled> {
   return { state: 'done', notes: warnings(got.said, got.log, got.sources, texts, main), built: await built(id, main, got.src, true) }
 }
 
+/** One after the other: the next catalogue is asked only when the one before did not know the number. As in electron/lookup.ts. */
+async function lookup(typed: string): Promise<Looked> {
+  const id = readId(typed)
+  if (!id) throw new Error('bad request')
+  const ask = (catalogue: string) => call<string | null>('ask', { catalogue, value: id.value }), json = async (c: string) => JSON.parse((await ask(c)) ?? 'null') as unknown
+  const library = async () => fromOpenLibrary(await json('openlibrary'), id.value), dnb = async () => fromDnb((await ask('dnb')) ?? '', id.value)
+  // Books from German-speaking countries are best known in Frankfurt.
+  const order: (() => Promise<Source | null>)[] = id.kind === 'doi' ? [async () => fromCrossref(await json('crossref')), async () => fromDatacite(await json('datacite'))] : id.value.startsWith('9783') ? [dnb, library] : [library, dnb]
+  let problem: Looked['problem'] = 'none'
+  for (const next of order) try { const source = await next(); if (source) return { source } } catch (e) { problem = e === 'offline' || e === 'busy' ? e : 'other' }
+  return { problem }
+}
+
 const on = <T,>(name: string, run: (x: T) => void) => { const f = (e: Event) => run((e as CustomEvent<T>).detail); addEventListener(`blattwerk-${name}`, f); return () => removeEventListener(`blattwerk-${name}`, f) }
-const none = () => Promise.resolve(), missing = () => Promise.reject(new Error('not part of the prototype'))
+const none = () => Promise.resolve()
 const bridge: Bridge = {
   load: async () => {
     const [outcome, prefs] = await call<[Told, Partial<Prefs>]>('load')
@@ -93,10 +113,26 @@ const bridge: Bridge = {
   onStep: (run) => on<[string, Step]>('step', (x) => run(...x)),
   onChange: (run) => { on('change', run); addEventListener('focus', run) },
   onFlush: (run) => addEventListener('blattwerk-flush', () => { void run().catch(() => false).then((ok) => call('flushed', { ok })) }),
-  grammarState: () => Promise.resolve({ state: 'unsupported', done: 0, total: 0, java: 0, version: '' }),
-  versions: () => Promise.resolve({ versions: [], now: [], size: 0, trouble: false }),
-  formattable: none, stopSetup: none, removeGrammar: none, restGrammar: none, onGrammar: () => () => {},
-  format: missing, setupGrammar: missing, checkText: missing, savePdf: missing, versionFiles: missing, addVersion: missing, nameVersion: missing, dropVersion: missing,
-  lookup: missing,
+  format: (text, style) => call('tidy_text', { text, style }),
+  grammarState: () => call('grammar_state'),
+  setupGrammar: () => call('setup_grammar'),
+  stopSetup: () => call('stop_setup'),
+  removeGrammar: () => call('remove_grammar'),
+  restGrammar: () => call('rest_grammar'),
+  checkText: async (lang, text, keep) => readAnswer(await call<string>('check_text', { lang, text, keep })).found,
+  onGrammar: (run) => on<GrammarState>('grammar', run),
+  versions: (id) => call('versions', { id }),
+  versionFiles: async (id, version, names) => {
+    const v = (await call<History>('versions', { id })).versions.find((x) => x.id === version), out: FileEntry[] = []
+    if (!v) throw new Error('unknown version')
+    for (const f of v.files) if (!f.left && (names?.includes(f.name) ?? true)) out.push(await call('version_file', { id, version, name: f.name }))
+    return out
+  },
+  addVersion: (id, name, why) => call('add_version', { id, name, why }),
+  nameVersion: (id, version, name) => call('name_version', { id, version, name }),
+  dropVersion: (id, version) => call('drop_version', { id, version }),
+  lookup: (id) => lookup(id.value),
+  // These two come with the menus and dialogs.
+  formattable: none, savePdf: () => Promise.reject(new Error('not there yet')),
 }
 Object.defineProperty(window, 'blattwerk', { value: bridge })

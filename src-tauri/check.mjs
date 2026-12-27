@@ -10,7 +10,7 @@ const home = realpathSync(mkdtempSync('/tmp/Blattwerk Prüfung ')), project = jo
 const tex = (body, head = '') => `\\documentclass{article}\n${head}\\begin{document}\n${body}\n\\end{document}\n`
 
 /** Runs in the page. */
-const page = async (report, { first, wrong, evil, last, cites, moved, uni }) => {
+const page = async (report, { first, wrong, evil, last, cites, moved, messy }) => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms)), until = async (what, look) => { for (let n = 0; n < 600; n++, await wait(50)) { const x = await look(); if (x) return x } throw new Error(`Waited in vain: ${what}`) }
   const view = () => { const c = document.querySelector('.cm-content'); return c?.cmTile?.view ?? c?.cmView?.view }, type = (text) => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: text } })
   const saved = async (text) => { const id = decodeURIComponent(location.hash.split('/')[2]); return (await window.__TAURI_INTERNALS__.invoke('load'))[0].files[id]?.['main.tex']?.content === text }
@@ -26,12 +26,17 @@ const page = async (report, { first, wrong, evil, last, cites, moved, uni }) => 
     const made = await blattwerk.compile(id, 'main.tex'); Object.assign(out, { state: made.state, sync: made.built.sync.files, pdf: String.fromCharCode(...made.built.pdf.slice(0, 5)) })
     type(wrong); await until('the mistake is saved', () => saved(wrong)); out.wrong = (await blattwerk.compile(id, 'main.tex')).notes[0]
     type(evil); await until('the evil text is saved', () => saved(evil)); out.evil = await blattwerk.compile(id, 'main.tex').then((x) => ({ state: x.state, notes: JSON.stringify(x.notes), log: x.built ? x.built.pdf.length : 0 }))
-    out.refused = await Promise.all([['write', { id, was: null, now: { name: '../../../escaped.txt', content: 'x' } }], ['compile', { id, main: '../../../secret.txt' }], ['made', { id: '../..', sync: false }], ['plugin:event|emit', { event: 'x' }], ['plugin:webview|create_webview_window', { options: { label: 'x', url: 'https://example.com' } }]].map(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a).then(() => `${n} worked`, () => 'no')))
+    out.refused = await Promise.all([['version_file', { id, version: '../../x', name: 'main.tex' }], ['ask', { catalogue: 'https://example.com', value: 'x' }], ['write', { id, was: null, now: { name: '../../../escaped.txt', content: 'x' } }], ['compile', { id, main: '../../../secret.txt' }], ['made', { id: '../..', sync: false }], ['plugin:event|emit', { event: 'x' }], ['plugin:webview|create_webview_window', { options: { label: 'x', url: 'https://example.com' } }]].map(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a).then(() => `${n} worked`, () => 'no')))
     out.broken = broken
     // Someone else writes a file, and it appears by itself
     report({ at: 'outside' }); await until('the file from outside is there', () => document.body.innerText.includes('sources.bib')); out.watched = true
     // A source that only stands in the app's library
     type(cites); await until('the source is cited', () => saved(cites)); await idle(); out.cites = await blattwerk.compile(id, 'main.tex').then((x) => ({ state: x.state, notes: x.notes }))
+    // Formatting, and the state before it
+    type(messy); await until('the messy text is saved', () => saved(messy)); menu('format'); await until('the code is tidy', () => view().state.doc.toString().includes('  \\item eins\n  \\item zwei\n'))
+    const before = await until('a version from before', async () => (await blattwerk.versions(id)).versions.find((v) => v.why === 'format')); out.before = (await blattwerk.versionFiles(id, before.id, ['main.tex']))[0].content === messy
+    await blattwerk.nameVersion(id, before.id, 'Abgabe'); await click('the versions open', () => document.querySelector('.rail [aria-label="Version history"], .rail [aria-label="Versionsverlauf"]')); await until('the version is listed', () => document.querySelector('.history-list')?.innerText.includes('Abgabe')); document.querySelector('dialog[open]').close(); await shut()
+    out.offline = [await blattwerk.lookup({ kind: 'doi', value: '10.1000/xyz' }), (await blattwerk.grammarState()).state]; const said = new Promise((ok) => blattwerk.onGrammar((s) => s.state === 'none' && ok(s.no))); await blattwerk.setupGrammar(); out.offline.push(await said)
     // Moving, and then writing in the new place
     menu('move'); await click('a folder can be chosen', () => [...document.querySelectorAll('dialog[open] .spot button')].at(-1)); await send(); await shut()
     type(moved); await until('the moved project is saved', () => saved(moved)); report({ at: 'moved' })
@@ -52,7 +57,7 @@ try {
   for (const d of ['Ziel', 'Trash', 'Uni/Fremd', 'Library/Application Support/Blattwerk']) mkdirSync(join(home, d), { recursive: true })
   writeFileSync(join(home, 'Uni/Fremd/main.tex'), tex('Fremd')); writeFileSync(join(home, 'pick.json'), JSON.stringify({ folder: join(home, 'Ziel') }))
   writeFileSync(join(home, 'Library/Application Support/Blattwerk/library.bib'), '@book{muster2024,\n  author = {Muster, Mia},\n  title = {Balkon},\n  year = {2024}\n}\n')
-  Object.assign(texts, { cites: tex('Siehe \\cite{muster2024}.\n\\bibliographystyle{plain}\\bibliography{sources}'), moved: tex('Umgezogen') })
+  Object.assign(texts, { cites: tex('Siehe \\cite{muster2024}.\n\\bibliographystyle{plain}\\bibliography{sources}'), moved: tex('Umgezogen'), messy: tex('\\begin{itemize}\n\\item eins   \n      \\item zwei\n\\end{itemize}') })
   writeFileSync(join(home, 'page.js'), `;(${page})((x) => window.__TAURI_INTERNALS__.invoke('report', { text: JSON.stringify(x) }), ${JSON.stringify(texts)})`)
   // HOME is the test folder here too, so that nothing real is opened if this ever fails.
   for (const x of ['', home, `${home}/.`, join(home, 'missing')]) assert.equal(await new Promise((ok) => { const p = spawn(program, { env: { ...process.env, HOME: home, BLATTWERK_HOME: x }, stdio: 'ignore' }).on('exit', ok); setTimeout(() => p.kill('SIGKILL'), 5000).unref() }), 1, `It started with "${x}".`)
@@ -71,6 +76,7 @@ try {
   assert.deepEqual([got.wrong.kind, got.wrong.line, got.wrong.arg], ['undefined', 3, '\\gibtesnicht'])
   assert.ok(!/OFFEN|STRENG/.test(got.evil.notes)); assert.ok(!existsSync(escaped), 'A document wrote outside of its folder.')
   assert.deepEqual(new Set(got.refused), new Set(['no'])); assert.deepEqual(got.broken, [])
+  assert.ok(got.before, 'The state before formatting is not there.'); assert.deepEqual(got.offline, [{ problem: 'offline' }, 'none', 'offline'])
   assert.ok(got.watched); assert.deepEqual(got.cites, { state: 'done', notes: [] }); assert.ok(seen.moved, 'It was not moved.'); assert.deepEqual(readdirSync(join(home, 'Documents/Blattwerk')), ['Größe_ neu'])
   assert.equal(readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'), texts.last, 'What was typed last is lost.')
   assert.equal(readFileSync(join(home, 'Uni/Fremd/main.tex'), 'utf8'), tex('Fremd')); assert.match(readFileSync(join(home, 'Ziel/Balkon/sources.bib'), 'utf8'), /^% leer\n$/)

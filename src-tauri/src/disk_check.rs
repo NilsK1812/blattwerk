@@ -242,6 +242,51 @@ fn files() {
     for meta in [json!({ "place": "/etc" }), json!({ "away": true }), json!({ "title": 1 })] { assert!(d.save(change(&id, meta, json!([])), &none()).is_err()) }
 }
 
+/// The state before a change is kept, whoever made the change.
+#[test]
+fn earlier() {
+    let b = bench();
+    let dir = b.root.join("Balkon");
+    make(&dir, &[("main.tex", "eins\r\nzwei\r\n"), ("teil.tex", "teil"), ("weg.tex", "weg")]);
+    let (mut d, got) = b.open();
+    let id = got.projects[0].id.clone();
+    let states = |d: &Disk| {
+        let (id, now) = (id.clone(), crate::history::listed(&d.now(&id).unwrap()));
+        d.keeper.ask(Duration::from_secs(9), move |h| {
+            let all = h.list(&id, now).unwrap();
+            assert!(!all.trouble);
+            all.versions.iter().map(|v| v.files.iter().map(|f| h.file(&id, &v.id, &f.name).unwrap().content).collect::<Vec<_>>().join("|")).collect::<Vec<_>>()
+        }).unwrap()
+    };
+    let old = |name: &str, was: &str| (name.to_string(), Some(Entry { name: name.into(), content: was.into(), data: None }));
+    assert!(states(&d).is_empty());
+    // Before the first change, but not before the next one
+    d.save(change(&id, json!({}), edit("main.tex", Some("eins\nzwei\n"), Some("drei\n"))), &none()).unwrap();
+    d.save(change(&id, json!({}), edit("teil.tex", Some("teil"), Some("anders"))), &none()).unwrap();
+    assert_eq!(states(&d), ["eins\nzwei\n|teil|weg"]);
+    // Before a file goes away, always
+    d.save(change(&id, json!({}), edit("weg.tex", Some("weg"), None)), &none()).unwrap();
+    assert_eq!(states(&d)[0], "drei\n|anders|weg");
+    // When its time has come; the same state is not kept twice
+    d.every = Duration::ZERO;
+    d.keep(false);
+    d.keep(true);
+    assert_eq!((states(&d).len(), states(&d)[0].as_str()), (3, "drei\n|anders"));
+    // Another program: the page says how it was
+    fs::write(dir.join("main.tex"), "von außen").unwrap();
+    assert_eq!(d.scan().files[&id].len(), 1);
+    d.was(&id, vec![old("main.tex", "ganz früher")]).unwrap();
+    d.keep(true);
+    assert_eq!(states(&d)[..2], ["von außen|anders", "ganz früher|anders"]);
+    assert!(d.was(&id, vec![old("../x", "x")]).is_err());
+    // Before the whole project goes into the Trash
+    d.save(change(&id, json!({}), edit("teil.tex", Some("anders"), Some("zuletzt"))), &none()).unwrap();
+    d.save(Patch { gone: vec![id.clone()], ..Patch::default() }, &none()).unwrap();
+    assert!(!dir.exists());
+    let id = id.clone();
+    assert_eq!(d.keeper.ask(Duration::from_secs(9), move |h| { let v = h.list(&id, vec![]).unwrap().versions.remove(0); h.file(&id, &v.id, "teil.tex").unwrap().content }).unwrap(), "zuletzt");
+}
+
 /// Files that are only in iCloud: neither shown as empty, nor taken for deleted, nor written over.
 #[test]
 #[cfg(target_os = "macos")]

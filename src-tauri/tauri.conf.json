@@ -25,6 +25,7 @@
       "../electron/vendor/darwin-arm64/tex-fmt": "tex/bin/tex-fmt",
       "../electron/vendor/packages/": "tex/packages/",
       "../electron/support/": "tex/support/",
+      "../electron/grammar/classes/": "grammar/",
       "../electron/licenses/": "licenses/",
       "../LICENSE": "licenses/Blattwerk.txt",
       "../THIRD-PARTY.md": "licenses/Source code.txt"

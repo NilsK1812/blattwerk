@@ -4,6 +4,7 @@
 //! nothing is deleted, only put in the Trash.
 //! What the files say is not kept here, only a mark of it: the page gets every text once and holds the only copy.
 use crate::place::{alike, base, fold, forbidden, good, hidden, inside, reachable, unfinished, up};
+use crate::history::{From, Keeper, Now};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
@@ -24,9 +25,10 @@ pub struct Entry { pub name: String, pub content: String, #[serde(default, skip_
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Tag { id: String, name: String, color: String }
 
-type Hash = [u8; 32];
-type Stamp = (u64, u64, i64, i64, i64, i64);
-struct Known { stamp: Option<Stamp>, hash: Hash, crlf: bool }
+pub type Hash = [u8; 32];
+pub type Stamp = (u64, u64, i64, i64, i64, i64);
+/// `kept` and `size` are those of its text with plain line ends, as earlier versions hold it.
+struct Known { stamp: Option<Stamp>, hash: Hash, crlf: bool, kept: Hash, size: u64 }
 /// What a folder can not say about itself, as it stands in projects.json. `on`: in the list, even while the folder is missing. `off`: taken out of it by the person.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 struct Listed {
@@ -81,7 +83,7 @@ pub struct Patch { added: Vec<Added>, gone: Vec<String>, changed: Vec<Changed>, 
 /// Why something did not work, in the words of `Problem` and `No` in src/mac.ts.
 #[derive(Debug)]
 pub enum Trouble { Io(io::Error), Why(&'static str) }
-impl From<io::Error> for Trouble { fn from(e: io::Error) -> Self { Trouble::Io(e) } }
+impl std::convert::From<io::Error> for Trouble { fn from(e: io::Error) -> Self { Trouble::Io(e) } }
 impl Trouble {
     pub fn kind(&self) -> &'static str {
         match self {
@@ -102,7 +104,7 @@ pub fn hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() 
 fn hash(raw: &[u8]) -> Hash { Sha256::digest(raw).into() }
 fn new_id() -> String { uuid::Uuid::new_v4().to_string() }
 fn good_id(x: &str) -> bool { (1..=200).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') }
-fn stamp(m: &Metadata) -> Stamp { (m.ino(), m.len(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec()) }
+pub fn stamp(m: &Metadata) -> Stamp { (m.ino(), m.len(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec()) }
 fn millis(t: io::Result<SystemTime>) -> f64 { t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_millis() as f64) }
 fn mark(m: &Metadata) -> (String, Option<String>) { (m.ino().to_string(), m.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos().to_string())) }
 /// The very same folder, wherever it lies now. Older lists do not know the time it was made.
@@ -111,7 +113,7 @@ fn stat(p: &Path) -> io::Result<Option<Metadata>> { match fs::symlink_metadata(p
 /// What older versions of macOS leave behind for a file that is only in iCloud.
 fn clouded(n: &str) -> Option<&str> { if MAC { n.strip_prefix('.')?.strip_suffix(".icloud").filter(|x| !x.is_empty()) } else { None } }
 /// Only in iCloud: it has a size but takes no space.
-fn hollow(m: &Metadata) -> bool { MAC && m.blocks() == 0 && m.len() > 0 }
+pub fn hollow(m: &Metadata) -> bool { MAC && m.blocks() == 0 && m.len() > 0 }
 fn sync_dir(dir: &Path) -> io::Result<()> { File::open(dir)?.sync_all() }
 /// Writes a new file completely, down to the disk.
 fn put(path: &Path, raw: &[u8], mode: Option<u32>) -> io::Result<()> {
@@ -145,6 +147,12 @@ pub fn decode(name: &str, raw: Vec<u8>) -> (Entry, bool) {
         }
     }
 }
+fn learn(name: &str, raw: Vec<u8>, stamp: Option<Stamp>) -> (Entry, Known) {
+    let (hash, size) = (hash(&raw), raw.len() as u64);
+    let (file, crlf) = decode(name, raw);
+    let (kept, size) = if crlf { (self::hash(file.content.as_bytes()), file.content.len() as u64) } else { (hash, size) };
+    (file, Known { stamp, hash, crlf, kept, size })
+}
 /// The page also makes data addresses that are not base64.
 pub fn encode(f: &Entry, crlf: bool) -> Done<Vec<u8>> {
     let Some(d) = &f.data else { return Ok(if crlf { f.content.replace("\r\n", "\n").replace('\n', "\r\n").into() } else { f.content.clone().into() }) };
@@ -157,6 +165,21 @@ pub fn encode(f: &Entry, crlf: bool) -> Done<Vec<u8>> {
         left = if code.is_some() { &rest[2..] } else { rest };
     }
     Ok(out)
+}
+
+pub fn read(path: &Path) -> Done<(Vec<u8>, Stamp)> {
+    for n in 0.. {
+        let mut f = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path)?;
+        let a = f.metadata()?;
+        if a.len() > 200 * MB { return Err(Trouble::Why("unread")) }
+        let mut raw = Vec::with_capacity(a.len() as usize);
+        (&mut f).take(200 * MB + 1).read_to_end(&mut raw)?;
+        let b = f.metadata()?;
+        // Someone is writing it right now: read it again.
+        if stamp(&a) == stamp(&b) || n > 4 { return Ok((raw, stamp(&b))) }
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    unreachable!()
 }
 
 /// Files that lie elsewhere are brought here by programs of their own, so that nothing waits for them.
@@ -187,6 +210,11 @@ pub struct Disk {
     watcher: Option<RecommendedWatcher>,
     written: Option<String>,
     shelf: Option<String>,
+    pub keeper: Keeper,
+    /// Projects that have changed since their last version, and since when.
+    dirty: HashMap<String, Instant>,
+    /// How long after the first change the next version is kept.
+    pub every: Duration,
     news: HashMap<String, BTreeMap<String, Option<Entry>>>,
     later: Vec<(String, String)>,
     /// Ends a move that is under way. The original then stays as it is.
@@ -195,7 +223,8 @@ pub struct Disk {
 
 impl Disk {
     pub fn new(root: PathBuf, own: PathBuf, home: PathBuf, trash: Box<dyn Fn(&Path) -> bool + Send>, changed: Sender<()>) -> Self {
-        Disk { root, own, home, trash, changed, projects: vec![], lost: vec![], tags: vec![], library: String::new(), base: None, half: vec![], real: PathBuf::new(), ready: false, first: false, unread: false, cloudy: false,
+        let keeper = Keeper::new(own.join("History"));
+        Disk { keeper, dirty: HashMap::new(), every: Duration::from_secs(300), root, own, home, trash, changed, projects: vec![], lost: vec![], tags: vec![], library: String::new(), base: None, half: vec![], real: PathBuf::new(), ready: false, first: false, unread: false, cloudy: false,
             cloud: Arc::default(), watcher: None, written: None, shelf: None, news: HashMap::new(), later: vec![], halt: Arc::default() }
     }
     fn dir_of(&self, at: &Listed) -> PathBuf { at.path.clone().unwrap_or_else(|| self.real.join(&at.folder)) }
@@ -373,20 +402,6 @@ impl Disk {
         out.sort();
         Ok((out, clouds))
     }
-    fn read(path: &Path) -> Done<(Vec<u8>, Stamp)> {
-        for n in 0.. {
-            let mut f = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path)?;
-            let a = f.metadata()?;
-            if a.len() > 200 * MB { return Err(Trouble::Why("unread")) }
-            let mut raw = Vec::with_capacity(a.len() as usize);
-            (&mut f).take(200 * MB + 1).read_to_end(&mut raw)?;
-            let b = f.metadata()?;
-            // Someone is writing it right now: read it again.
-            if stamp(&a) == stamp(&b) || n > 4 { return Ok((raw, stamp(&b))) }
-            std::thread::sleep(Duration::from_millis(60));
-        }
-        unreachable!()
-    }
     /// A file that has a size but nothing on the disk is still in iCloud or a similar place. Reading it would wait for the internet.
     fn remote(&self, m: &Metadata) -> bool { hollow(m) && !self.cloud.lock().unwrap().full.contains(&stamp(m)) }
     /// Has a file brought to this computer, in a program of its own, so that nothing here waits for it.
@@ -436,11 +451,11 @@ impl Disk {
                     newest = newest.max(millis(m.modified()));
                     return Ok(());
                 }
-                let (raw, now) = Self::read(&path)?;
+                let (raw, now) = read(&path)?;
                 let hash = hash(&raw);
                 if let Some(k) = self.projects[i].known.get_mut(n).filter(|k| k.hash == hash) { k.stamp = Some(now); return Ok(()) }
-                let (file, crlf) = decode(n, raw);
-                self.projects[i].known.insert(n.clone(), Known { stamp: Some(now), hash, crlf });
+                let (file, known) = learn(n, raw, Some(now));
+                self.projects[i].known.insert(n.clone(), known);
                 news.insert(n.clone(), Some(file));
                 newest = newest.max(millis(m.modified()));
                 Ok(())
@@ -460,12 +475,11 @@ impl Disk {
     /// A large file as it is now, or nothing if it is gone. From here on the app knows it as the page does.
     pub fn file(&mut self, id: &str, name: &str) -> Option<Entry> {
         let (i, dir) = (self.find(id)?, self.folder_of(id)?);
-        let got = self.way(&dir, name, false).and_then(|path| Self::read(&path));
+        let got = self.way(&dir, name, false).and_then(|path| read(&path));
         let known = &mut self.projects[i].known;
         let Ok((raw, stamp)) = got else { known.remove(name); return None };
-        let hash = hash(&raw);
-        let (file, crlf) = decode(name, raw);
-        known.insert(name.into(), Known { stamp: Some(stamp), hash, crlf });
+        let (file, new) = learn(name, raw, Some(stamp));
+        known.insert(name.into(), new);
         Some(file)
     }
     fn watch(&self, dir: &Path) -> Option<RecommendedWatcher> {
@@ -560,7 +574,8 @@ impl Disk {
     /// Takes projects out of the list and leaves their folders alone. Only for folders the app would not find again by itself.
     pub fn leave(&mut self, ids: &[String]) -> Outcome {
         self.act(|d| {
-            for id in ids { if let Some(i) = d.find(id) { if d.projects[i].away || !d.usual(&d.projects[i].at) { d.lose(i, true) } } }
+            for id in ids { if let Some(i) = d.find(id) { if d.projects[i].away || !d.usual(&d.projects[i].at) { d.last(i); d.lose(i, true) } } }
+            d.settled();
             Ok((None, None))
         })
     }
@@ -580,6 +595,7 @@ impl Disk {
     /// Copies a project completely, compares every file, and only then puts the original in the Trash. `tell` gets how much is done, from 0 to 1.
     pub fn shift(&mut self, id: &str, to: &Path, tell: &(dyn Fn(f64) + Sync)) -> Outcome {
         self.halt.store(false, SeqCst);
+        self.settled();
         self.act(|d| {
             let i = d.find(id).filter(|i| !d.projects[*i].away).ok_or(Trouble::Why("away"))?;
             d.refuse(to, false, None)?;
@@ -658,11 +674,50 @@ impl Disk {
         Ok(list)
     }
 
+    // ---- Earlier versions
+    /// The files of a project as the app knows them.
+    pub fn now(&self, id: &str) -> Option<Vec<Now>> {
+        let p = &self.projects[self.find(id)?];
+        let dir = self.dir_of(&p.at);
+        Some(p.known.iter().map(|(n, k)| Now { name: n.clone(), hash: k.kept, size: k.size, from: From::Disk(dir.join(n), k.stamp) }).collect())
+    }
+    /// Keeps the state before the first change, and before a file goes away. `old`: how the files were that change now or already have.
+    fn before(&mut self, i: usize, old: Vec<(String, Option<Entry>)>, goes: bool) {
+        let id = self.projects[i].at.id.clone();
+        let mut all = self.now(&id).unwrap_or_default();
+        all.retain(|f| !old.iter().any(|(n, _)| *n == f.name));
+        for (name, was) in old { if let Some((raw, was)) = was.and_then(|w| Some((encode(&w, false).ok()?, w))) { all.push(Now { hash: hash(&raw), size: raw.len() as u64, name, from: From::Page(was) }) } }
+        if !all.is_empty() && (goes || !self.dirty.contains_key(&id)) { let id = id.clone(); self.keeper.later(move |h| h.auto(&id, all)) }
+        self.dirty.entry(id).or_insert_with(Instant::now);
+    }
+    /// Other programs have changed files. Only the page still knows what was in them.
+    pub fn was(&mut self, id: &str, old: Vec<(String, Option<Entry>)>) -> Done {
+        if !old.iter().all(|(n, f)| good(n) && f.as_ref().is_none_or(|f| f.name == *n)) { return Err(Trouble::Why("bad request")) }
+        let Some(i) = self.find(id) else { return Ok(()) };
+        let goes = old.iter().any(|(n, f)| f.is_some() && !self.projects[i].known.contains_key(n));
+        self.before(i, old, goes);
+        Ok(())
+    }
+    /// The state of a project someone has worked on, before it leaves the list.
+    fn last(&mut self, i: usize) {
+        let p = &self.projects[i];
+        if self.dirty.remove(&p.at.id).is_some() && !p.away { let (id, all) = (p.at.id.clone(), self.now(&p.at.id).unwrap_or_default()); self.keeper.later(move |h| h.auto(&id, all)) }
+    }
+    /// Keeps the projects whose time has come, or every one that has changed.
+    pub fn keep(&mut self, all: bool) {
+        let due: Vec<String> = self.dirty.iter().filter(|(_, t)| all || t.elapsed() >= self.every).map(|(id, _)| id.clone()).collect();
+        for id in due { if let Some(i) = self.find(&id) { self.last(i) } else { self.dirty.remove(&id); } }
+    }
+    /// Waits until everything that was to be kept is kept. A slow disk does not hold up saving for ever.
+    fn settled(&self) { self.keeper.ask(Duration::from_secs(30), |_| ()); }
+
     // ---- Writing
     /// `spots` holds the folders the person has chosen; the page only knows their keys.
     pub fn save(&mut self, patch: Patch, spots: &HashMap<String, PathBuf>) -> Done<Outcome> {
         check(&patch)?;
         let (mut problem, mut wrote) = (None, vec![]);
+        // What an earlier version still has to read must not change under it.
+        if !patch.changed.is_empty() || !patch.gone.is_empty() { self.settled() }
         if !patch.changed.is_empty() || !patch.added.is_empty() {
             // First take in what other programs did, then write on top of that.
             let missing = !self.ready || self.real.as_os_str().is_empty() || patch.changed.iter().filter_map(|c| self.find(&c.id)).any(|i| self.projects[i].away || !matches!(stat(&self.dir_of(&self.projects[i].at)), Ok(Some(_))));
@@ -673,6 +728,8 @@ impl Disk {
         for id in patch.gone {
             let Some(i) = self.find(&id) else { continue };
             let dir = self.dir_of(&self.projects[i].at);
+            self.last(i);
+            self.settled();
             let got = if self.projects[i].away { Ok(()) } else if self.projects[i].at.path.is_some() && !reachable(&dir) { Err(Trouble::Why("away")) } else { self.discard(&dir) };
             if got.is_ok() { self.lose(i, false) }
             self.note(&mut problem, got, None);
@@ -681,6 +738,11 @@ impl Disk {
             let Some(i) = self.find(&c.id) else { continue };
             let mut left = c.files;
             if self.projects[i].away { if !left.is_empty() { problem = problem.or(Some("away")) } left.clear() }
+            // What came from outside is told to the page first; it knows how that was before.
+            if !left.is_empty() && !self.news.contains_key(&c.id) {
+                let old = left.iter().filter(|f| self.agreed(i, &f.name, f.was.as_ref()).unwrap_or(false)).map(|f| (f.name.clone(), f.was.clone())).collect();
+                self.before(i, old, left.iter().any(|f| f.now.is_none()));
+            }
             // A file that goes and one with the same contents that comes are one that got another name.
             while let Some((a, b)) = left.iter().enumerate().filter(|(_, x)| x.was.is_none()).find_map(|(a, x)| { let n = x.now.as_ref()?; Some((a, left.iter().position(|y| y.now.is_none() && y.was.as_ref().is_some_and(|w| w.content == n.content && w.data == n.data))?)) }) {
                 let (from, to) = (left[b].name.clone(), left[a].name.clone());
@@ -768,8 +830,7 @@ impl Disk {
             for f in &p.files {
                 let (path, raw) = (self.way(&dir, &f.name, true)?, encode(f, false)?);
                 put(&path, &raw, None)?;
-                let (stamp, hash) = (stamp(&fs::symlink_metadata(&path)?), hash(&raw));
-                known.insert(f.name.clone(), Known { stamp: Some(stamp), hash, crlf: decode(&f.name, raw).1 });
+                known.insert(f.name.clone(), learn(&f.name, raw, Some(stamp(&fs::symlink_metadata(&path)?))).1);
             }
             sync_dir(&dir)?;
             let end = top.join(free_folder(&p.title, "", &top)?);
@@ -783,6 +844,7 @@ impl Disk {
         let mut at = Listed { id: p.id, title: p.title, created: p.created, modified: p.modified, archived: p.archived, trashed: p.trashed, tags: p.tags, ino, born, ..Listed::default() };
         self.put_at(&mut at, &end);
         self.lost.retain(|e| e.id != at.id);
+        self.dirty.insert(at.id.clone(), Instant::now());
         self.projects.insert(0, Project { at, known, ..Project::default() });
         Ok(())
     }
@@ -808,8 +870,8 @@ impl Disk {
         })();
         if !matches!(done, Ok(Some(_))) { let _ = fs::remove_file(&t); }
         let Some(moved) = done? else { return Ok(false) };
-        let (stamp, hash) = (after(&path, &moved), hash(&raw));
-        self.projects[i].known.insert(name.clone(), Known { stamp, hash, crlf: decode(name, raw).1 });
+        let known = learn(name, raw, after(&path, &moved)).1;
+        self.projects[i].known.insert(name.clone(), known);
         sync_dir(&up(&path))?;
         Ok(true)
     }
@@ -855,7 +917,7 @@ fn free_folder(title: &str, own: &str, dir: &Path) -> io::Result<String> {
     Ok(std::iter::once(name.clone()).chain((2..).map(|n| format!("{name} {n}"))).find(|x| !taken.contains(&fold(x))).unwrap())
 }
 /// Reads a file from the disk, piece by piece, however large it is.
-fn hash_file(path: &Path, halt: &AtomicBool, flush: bool) -> Done<Hash> {
+pub fn hash_file(path: &Path, halt: &AtomicBool, flush: bool) -> Done<Hash> {
     let mut f = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path)?;
     if flush { f.sync_all()? }
     let (mut sum, mut part) = (Sha256::new(), vec![0; 1 << 16]);

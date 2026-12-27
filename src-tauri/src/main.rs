@@ -1,8 +1,14 @@
 //! Blattwerk with Tauri in the place of Electron. Until everything of electron/ is here, it only runs with a test folder.
 mod disk;
+mod format;
+mod grammar;
+mod history;
+mod net;
 mod place;
 mod tex;
 use disk::{Disk, Entry, Outcome, Patch};
+use grammar::{Grammar, LANGS};
+use history::{good_title, good_version, listed, History, Keeper, Shown};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
@@ -21,6 +27,9 @@ struct App {
     /// Apart from the disk, because that one is busy while a project moves.
     halt: Arc<AtomicBool>,
     tex: Tex,
+    grammar: Arc<Grammar>,
+    keeper: Keeper,
+    asking: AtomicBool,
     /// Folders the person has chosen. The page gets a key and can never name a folder itself.
     spots: Mutex<HashMap<String, PathBuf>>,
     choosing: Mutex<()>,
@@ -123,9 +132,69 @@ fn last(app: Here, id: &str, main: String, more: Option<Entry>) -> Answer<Option
 fn made(app: Here, id: &str, sync: bool) -> Answer<Response> { app.tex.made(id, sync).map(Response::new).map_err(|_| "missing") }
 #[tauri::command(async)]
 fn cancel(app: Here) { app.tex.cancel() }
-/// The window only closes when everything is stored; otherwise it stays open.
+
+// ---- Earlier versions. The page names a project, a version and files, never a place on the disk.
+impl App {
+    fn history<T: Send + 'static>(&self, job: impl FnOnce(&mut History) -> std::io::Result<T> + Send + 'static) -> Result<T, String> { self.keeper.ask(Duration::from_secs(600), job).ok_or("time")?.map_err(|e| e.to_string()) }
+    fn known(&self, id: String, version: &str) -> Answer<String> { if good_version(version) && self.disk.lock().unwrap().now(&id).is_some() { Ok(id) } else { Err(BAD) } }
+}
+#[tauri::command(async)]
+fn versions(app: Here, id: String) -> Result<Shown, String> { let now = listed(&app.disk.lock().unwrap().now(&id).ok_or(BAD)?); app.history(move |h| h.list(&id, now)) }
+#[tauri::command(async)]
+fn version_file(app: Here, id: String, version: String, name: String) -> Result<Entry, String> { let id = app.known(id, &version)?; app.history(move |h| h.file(&id, &version, &name)) }
+#[tauri::command(async)]
+fn add_version(app: Here, id: String, name: Option<String>, why: Option<&str>) -> Result<String, String> {
+    if name.as_ref().is_some_and(|n| !good_title(n)) { return Err(BAD.into()) }
+    let why = if name.is_some() { "named" } else if why == Some("format") { "format" } else { "before" };
+    let now = app.disk.lock().unwrap().now(&id).ok_or(BAD)?;
+    app.history(move |h| h.take(&id, now, why, name.map(|n| n.trim().into())))
+}
+#[tauri::command(async)]
+fn name_version(app: Here, id: String, version: String, name: String) -> Result<(), String> { let id = app.known(id, &version)?; if !good_title(&name) { return Err(BAD.into()) } app.history(move |h| h.rename(&id, &version, name.trim().into())) }
+#[tauri::command(async)]
+fn drop_version(app: Here, id: String, version: String) -> Result<(), String> { let id = app.known(id, &version)?; app.history(move |h| h.remove(&id, &version)) }
+/// How files were before another program changed them.
+#[tauri::command(async)]
+fn was(app: Here, id: &str, old: Vec<(String, Option<Entry>)>) -> Answer<()> { app.disk.lock().unwrap().was(id, old).map_err(|e| e.kind()) }
+
+#[tauri::command(async)]
+fn tidy_text(app: Here, text: String, style: Value) -> Result<String, String> { format::format(&app.tex.bin, text, &format::style(&style).ok_or(BAD)?).map_err(|e| e.to_string()) }
+
+// ---- The grammar check. The page can start and stop the download, but names no address, no file and no version.
+#[tauri::command(async)]
+fn grammar_state(app: Here) -> Value { app.grammar.state() }
+#[tauri::command(async)]
+fn setup_grammar(app: Here) { app.grammar.setup() }
+#[tauri::command(async)]
+fn stop_setup(app: Here) { app.grammar.stop() }
+#[tauri::command(async)]
+fn remove_grammar(app: Here) -> Result<(), String> { app.grammar.remove().map_err(|e| e.to_string()) }
+#[tauri::command(async)]
+fn rest_grammar(app: Here) { app.grammar.end() }
+#[tauri::command(async)]
+fn check_text(app: Here, lang: &str, text: &str, keep: Vec<String>) -> Answer<String> {
+    if !LANGS.contains(&lang) || keep.len() > 5 || !keep.iter().all(|k| LANGS.contains(&k.as_str())) || text.encode_utf16().count() > 20_000 { return Err(BAD) }
+    app.grammar.check(lang, text, &keep)
+}
+/// Asks one catalogue about a DOI or an ISBN. One question at a time.
 #[tauri::command]
-fn flushed(app: AppHandle, ok: bool) { if ok { app.exit(0) } }
+async fn ask(app: Here<'_>, catalogue: String, value: String) -> Answer<Option<String>> {
+    if app.tex.offline { return Err("offline") }
+    if app.asking.swap(true, SeqCst) { return Err(BAD) }
+    let got = net::ask(&catalogue, &value).await;
+    app.asking.store(false, SeqCst);
+    got
+}
+
+/// The window only closes when everything is stored; otherwise it stays open. A slow disk does not keep it open for ever.
+#[tauri::command(async)]
+fn flushed(handle: AppHandle, app: Here, ok: bool) {
+    if !ok { return }
+    app.disk.lock().unwrap().keep(true);
+    app.keeper.ask(Duration::from_secs(10), |_| ());
+    app.grammar.end();
+    handle.exit(0)
+}
 #[tauri::command]
 fn report(text: &str) { if cfg!(feature = "measure") { println!("{text}") } }
 
@@ -152,18 +221,22 @@ fn main() {
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, flushed, report])
+        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, flushed, report])
         .setup(move |app| {
-            let (own, tools) = (home.join("Library/Application Support/Blattwerk"), app.path().resource_dir()?.join("tex"));
+            let (own, parts) = (home.join("Library/Application Support/Blattwerk"), app.path().resource_dir()?);
+            let (tools, offline, handle) = (parts.join("tex"), std::env::var_os("BLATTWERK_OFFLINE").is_some(), app.handle().clone());
             std::fs::create_dir_all(&own)?;
             let (changed, heard) = channel();
-            let disk = Disk::new(home.join("Documents/Blattwerk"), own.clone(), home.clone(), Box::new(trash), changed);
+            let mut disk = Disk::new(home.join("Documents/Blattwerk"), own.clone(), home.clone(), Box::new(trash), changed);
+            // Tests may ask for versions more often.
+            if let Some(ms) = std::env::var("BLATTWERK_HISTORY_MS").ok().and_then(|x| x.parse().ok()) { disk.every = Duration::from_millis(ms) }
             let settings = own.join("settings.json");
             app.manage(App {
-                halt: disk.halt.clone(), disk: Mutex::new(disk), spots: Mutex::default(), choosing: Mutex::default(),
+                grammar: Grammar::new(own.join("Grammar"), parts.join("grammar"), offline, Box::new(move |s| if let Some(w) = handle.get_webview_window("main") { tell(&w, "grammar", s) })),
+                keeper: disk.keeper.clone(), asking: AtomicBool::new(false), halt: disk.halt.clone(), disk: Mutex::new(disk), spots: Mutex::default(), choosing: Mutex::default(),
                 prefs: Mutex::new(taken(&std::fs::read(&settings).ok().and_then(|x| serde_json::from_slice(&x).ok()).unwrap_or_default())), settings,
                 tex: Tex { bin: tools.join("bin"), packages: tools.join("packages"), support: tools.join("support"), work: home.join("Library/Caches/Blattwerk"), hide: home.clone(),
-                    offline: std::env::var_os("BLATTWERK_OFFLINE").is_some(), busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None) },
+                    offline, busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None) },
                 home,
             });
             // Without this menu macOS knows no ⌘C and ⌘V. The usual end would not wait for the last save.
@@ -174,16 +247,21 @@ fn main() {
             let mut script = include_str!("../../dist-tauri/bridge.js").to_string();
             if cfg!(feature = "measure") { if let Some(f) = std::env::var_os("BLATTWERK_SCRIPT") { script += &std::fs::read_to_string(f)? } }
             let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into())).title("Blattwerk").inner_size(1360.0, 880.0).min_inner_size(480.0, 400.0)
-                .background_color(Color(0x1b, 0x22, 0x2c, 255)).disable_drag_drop_handler().initialization_script(script)
+                .background_color(Color(0x1b, 0x22, 0x2c, 255))
+                // macOS draws nothing in a window behind others, and a check would wait for ever.
+                .always_on_top(cfg!(feature = "measure")).visible_on_all_workspaces(cfg!(feature = "measure")).focused(!cfg!(feature = "measure")).disable_drag_drop_handler().initialization_script(script)
                 .on_navigation(|u| { let own = u.scheme() == "tauri" && u.host_str() == Some("localhost"); if !own { outside(u) } own })
                 .on_new_window(|u, _| { outside(&u); NewWindowResponse::Deny }).build()?;
             let page = w.clone();
             w.on_window_event(move |e| if let WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); page.state::<App>().halt.store(true, SeqCst); tell(&page, "flush", Value::Null) });
             // Many changes in a row are told once. A drive that comes or goes tells nobody, so that is looked for.
             std::thread::spawn(move || loop {
+                let app = w.state::<App>();
+                if let Ok(mut d) = app.disk.try_lock() { d.keep(false) }
+                app.grammar.rest();
                 match heard.recv_timeout(Duration::from_secs(5)) {
                     Ok(()) => while heard.recv_timeout(Duration::from_millis(300)).is_ok() {},
-                    Err(RecvTimeoutError::Timeout) => if !w.state::<App>().disk.try_lock().is_ok_and(|d| d.peek()) { continue },
+                    Err(RecvTimeoutError::Timeout) => if !app.disk.try_lock().is_ok_and(|d| d.peek()) { continue },
                     Err(_) => return,
                 }
                 tell(&w, "change", Value::Null);
