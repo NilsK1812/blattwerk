@@ -1,7 +1,8 @@
 /** What the Mac app tells about a real LaTeX run, and how it is put into words. */
+import { here } from './i18n'
 export type Kind =
   | 'undefined' | 'package' | 'offline' | 'missing' | 'picture' | 'ended' | 'noend' | 'open' | 'paragraph' | 'extra' | 'environment' | 'math' | 'brace' | 'alignment' | 'number' | 'item' | 'double'
-  | 'defined' | 'clash' | 'option' | 'nobegin' | 'preamble' | 'linebreak' | 'source' | 'biber' | 'bst' | 'big' | 'time' | 'full' | 'start' | 'nomain' | 'other'
+  | 'defined' | 'clash' | 'option' | 'nobegin' | 'preamble' | 'linebreak' | 'source' | 'biber' | 'bst' | 'big' | 'time' | 'full' | 'start' | 'nowall' | 'nomain' | 'other'
   | 'ref' | 'cite' | 'label' | 'letter' | 'noshell' | 'dead' | 'outside' | 'font'
 export interface TexNote { file: string; line: number; kind: Kind; arg?: string; raw: string; error: boolean }
 export interface Step { step: 'prepare' | 'tex' | 'sources' | 'pdf' | 'download'; name?: string }
@@ -41,6 +42,7 @@ const said: Record<Kind, [string, string]> = {
   time: ['LaTeX did not finish and was stopped. Often a command calls itself again and again.', 'LaTeX wurde nicht fertig und deshalb angehalten. Oft ruft ein Befehl sich immer wieder selbst auf.'],
   full: ['There is too little space left on this Mac to create a PDF. About 600 MB should be free.', 'Auf diesem Mac ist zu wenig Platz frei, um ein PDF zu erstellen. Etwa 600 MB sollten frei sein.'],
   start: ['The LaTeX program inside Blattwerk could not be started. Install Blattwerk again.', 'Das LaTeX-Programm in Blattwerk ließ sich nicht starten. Installiere Blattwerk noch einmal.'],
+  nowall: ['Nothing was created, because this computer can’t shield LaTeX from your other files and you did not want to go on without that. Blattwerk asks again after its next start.', 'Es wurde nichts erstellt, weil dieser Computer LaTeX nicht von deinen anderen Dateien abschotten kann und du ohne diesen Schutz nicht weitermachen wolltest. Nach dem nächsten Start fragt Blattwerk wieder.'],
   nomain: ['This project has no .tex file to start from.', 'In diesem Projekt gibt es keine .tex-Datei, mit der es losgehen kann.'],
   other: ['LaTeX reports: %1', 'LaTeX meldet: %1'],
   ref: ['There is no \\label{%1}, so ?? appears in the text.', 'Es gibt kein \\label{%1}, deshalb steht ?? im Text.'],
@@ -52,7 +54,7 @@ const said: Record<Kind, [string, string]> = {
   font: ['The font “%1” does not work here. The text uses Latin Modern instead.', 'Die Schrift „%1“ geht hier nicht. Der Text steht stattdessen in Latin Modern.'],
   dead: ['LaTeX stopped without a reason. Create the PDF once more.', 'LaTeX hat ohne Angabe von Gründen aufgehört. Erstelle das PDF noch einmal.'],
 }
-export const explain = (n: TexNote, german: boolean) => said[n.kind][german ? 1 : 0].replace('%1', () => n.arg || '…')
+export const explain = (n: TexNote, german: boolean) => here(said[n.kind][german ? 1 : 0]).replace('%1', () => n.arg || '…')
 
 export function progress(s: Step, german: boolean) {
   const say = (en: string, de: string) => (german ? de : en)

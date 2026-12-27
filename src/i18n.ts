@@ -285,9 +285,29 @@ const onMac: Record<string, [string, string]> = {
   'Delete forever': ['Move to the macOS Trash', 'In den macOS-Papierkorb'],
 }
 
+/** What the app says differently on Windows and on Linux, in both languages. Whole sentences come before single words. */
+const ELSEWHERE: [RegExp, string, string][] = [
+  [/Blattwerk may not use the folder Documents\/Blattwerk, so.*/, 'Windows does not let Blattwerk write to a folder, so nothing is being saved. Often another program holds a file, or “Controlled folder access” in Windows Security blocks Blattwerk. Saving then goes on by itself.', 'Blattwerk may not write to its folder, so nothing is being saved. Check who may write to it. Saving then goes on by itself.'],
+  [/Blattwerk darf den Ordner Dokumente\/Blattwerk nicht benutzen, deshalb.*/, 'Windows lässt Blattwerk nicht in einen Ordner schreiben, deshalb wird nichts gespeichert. Oft hält ein anderes Programm eine Datei fest, oder der „Überwachte Ordnerzugriff“ in der Windows-Sicherheit sperrt Blattwerk. Danach geht das Speichern von selbst weiter.', 'Blattwerk darf nicht in seinen Ordner schreiben, deshalb wird nichts gespeichert. Prüfe, wer dort schreiben darf. Danach geht das Speichern von selbst weiter.'],
+  [/Check in the Finder whether.*/, 'Check whether another program has a file in it open, or whether it is write-protected.', 'Check in the file manager who may write to it.'],
+  [/Sieh im Finder nach, ob.*/, 'Prüfe, ob ein anderes Programm eine Datei daraus geöffnet hat oder ob er schreibgeschützt ist.', 'Prüfe im Dateimanager, wer dort schreiben darf.'],
+  [/macOS does not let Blattwerk into this folder\..*/, 'Windows does not let Blattwerk into this folder. Check who may use it, and whether another program has a file in it open.', 'Blattwerk may not use this folder. Check who may read and write there.'],
+  [/macOS lässt Blattwerk nicht in diesen Ordner\..*/, 'Windows lässt Blattwerk nicht in diesen Ordner. Prüfe, wer ihn benutzen darf und ob ein anderes Programm eine Datei daraus geöffnet hat.', 'Blattwerk darf diesen Ordner nicht benutzen. Prüfe, wer dort lesen und schreiben darf.'],
+  [/In the Finder, right-click the folder, choose “Download Now”/, 'In File Explorer, right-click the folder, choose “Always keep on this device”', 'Download them'], [/Klicke im Finder mit rechts auf den Ordner, wähle „Jetzt laden“/, 'Klicke im Explorer mit rechts auf den Ordner, wähle „Immer auf diesem Gerät behalten“', 'Lade sie herunter'],
+  // Chromium would get its word lists from a server on these systems, so there is no spelling without LanguageTool.
+  [/ macOS (checks the spelling|prüft die Rechtschreibung)\./, '', ''], [/ (Until you restart it, macOS checks the spelling|Bis du es neu startest, prüft macOS die Rechtschreibung)\./, '', ''],
+  [/Show in Finder/, 'Show in File Explorer', 'Show in file manager'], [/Im Finder zeigen/, 'Im Explorer zeigen', 'Im Dateimanager zeigen'],
+  [/⌘V (or|oder) (Ctrl|Strg)\+V/, 'Ctrl+V', 'Ctrl+V'], [/⇧⌘/g, 'Ctrl+Shift+', 'Ctrl+Shift+'], [/⌘/g, 'Ctrl+', 'Ctrl+'],
+  [/macOS Trash|Trash of the Mac/g, 'Recycle Bin', 'Trash of the system'], [/macOS-Papierkorb/g, 'Papierkorb', 'Papierkorb des Systems'], [/iCloud/g, 'OneDrive', 'the cloud'],
+  [/(this|diesem|diesen|dieser) Mac\b/g, '$1 computer', '$1 computer'], [/(diese[mnr]) computer/g, '$1 Computer', '$1 Computer'],
+]
+const SYSTEM = /^mac|^iP/i.test(navigator.platform) ? 0 : /^win/i.test(navigator.platform) ? 1 : 2
+/** The words of this system. On a Mac, and in the browser, a text stays as it is. */
+export const here = (text: string) => (mac && SYSTEM ? ELSEWHERE.reduce((s, x) => s.replace(x[0], x[SYSTEM] as string), text) : text)
+
 export function useT() {
   const { lang } = usePrefs()
-  return (s: string) => (mac && Object.hasOwn(onMac, s) ? onMac[s][lang === 'de' ? 1 : 0] : lang === 'de' ? de[s] ?? s : s)
+  return (s: string) => here(mac && Object.hasOwn(onMac, s) ? onMac[s][lang === 'de' ? 1 : 0] : lang === 'de' ? de[s] ?? s : s)
 }
 
 const units = {

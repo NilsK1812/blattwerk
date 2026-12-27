@@ -1,12 +1,13 @@
 /**
  * Runs tex-fmt. It gets text over its standard input and answers over its standard output; it never learns the name of a file.
- * On macOS a wall around it leaves nothing but the program itself and the system's libraries: no files, no internet, no other programs.
+ * A wall around it leaves nothing but the program itself and the system's libraries: no files, no internet, no other programs.
  * What of the answer is used is decided in src/latex/format.ts.
  */
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { promises as fs } from 'node:fs'
 import type { Style } from '../src/latex/format'
+import { behind, EXE, guarded, MAC, WIN } from './wall'
 
 const WALL = `(version 1)
 (deny default)
@@ -19,11 +20,12 @@ const LARGEST = 20e6, LONGEST = 10_000
 /** `wait` holds the text back for so many milliseconds and makes the limit shorter, for tests. */
 export async function format(bin: string, text: string, style: Style, wait = 0): Promise<string> {
   if (text.length > LARGEST) throw new Error('too large')
-  const tool = await fs.realpath(join(bin, `tex-fmt${process.platform === 'win32' ? '.exe' : ''}`))
+  await guarded()
+  const tool = await fs.realpath(join(bin, `tex-fmt${EXE}`))
   const args = ['--stdin', '--noconfig', '--quiet', ...(style.wrap ? ['--wraplen', String(style.wrap)] : ['--nowrap']), ...(style.indent === 'tab' ? ['--usetabs', '--tabsize', '1'] : ['--tabsize', String(style.indent)])]
-  const [command, list] = process.platform === 'darwin' ? ['/usr/bin/sandbox-exec', ['-D', `TOOL=${tool}`, '-p', WALL, tool, ...args]] : [tool, args]
+  const [command, list] = MAC ? ['/usr/bin/sandbox-exec', ['-D', `TOOL=${tool}`, '-p', WALL, tool, ...args]] : behind({ run: [tool, ...(WIN ? [join(bin, 'vcruntime140.dll')] : [])] }, tool, args)
   return new Promise((done, fail) => {
-    const child = spawn(command, list, { cwd: '/', env: {}, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }), parts: Buffer[] = []
+    const child = spawn(command, list, { cwd: WIN ? bin : '/', env: {}, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }), parts: Buffer[] = []
     let size = 0
     const stop = (why: string) => { child.kill('SIGKILL'); fail(new Error(why)) }
     const timer = setTimeout(() => stop('time'), wait ? 2500 : LONGEST)

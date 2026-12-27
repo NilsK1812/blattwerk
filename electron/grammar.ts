@@ -2,7 +2,7 @@
  * The grammar check: LanguageTool on a small Java of its own. Three rules hold everywhere in this file:
  * nothing is downloaded before the person asks for it, and nothing is used whose SHA-256 is not the one in grammar/parts.json;
  * texts go to the program over its standard input and come back over its standard output, there is no port and no file with them;
- * on macOS a wall around it leaves nothing but its own folder and the system's libraries: no internet, no projects, no other programs.
+ * a wall around it leaves nothing but its own folder and the system's libraries: no internet, no projects, no other programs.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -11,7 +11,9 @@ import { basename, delimiter, dirname, join } from 'node:path'
 import list from './grammar/parts.json'
 import { readAnswer, REST, type Found, type Lang } from '../src/latex/prose'
 import type { GrammarState } from '../src/mac'
+import { place } from './disk'
 import { closed } from './lookup'
+import { behind, guarded, MAC, WIN } from './wall'
 
 const HOSTS = ['repo1.maven.org', 'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']
 const JAVA = (list.java.systems as Record<string, { url: string; size: number; sha256: string; program: string } | undefined>)[`${process.platform}-${process.arch}`]
@@ -73,14 +75,16 @@ export class Grammar {
       await fs.rm(join(part, 'java'), { recursive: true, force: true })
       await fs.mkdir(join(part, 'java'))
       // Every system Blattwerk runs on brings a tar that can do this. What is in the archive is fixed by its checksum.
-      await new Promise<void>((ok, fail) => spawn(process.platform === 'darwin' ? '/usr/bin/tar' : 'tar', ['-xzf', join(part, 'java.tar.gz'), '-C', join(part, 'java'), '--strip-components', '1'], { stdio: 'ignore', signal: stopper.signal, windowsHide: true }).on('error', fail).on('close', (c) => (c ? fail(new Error('tar')) : ok())))
+      const tar = MAC ? '/usr/bin/tar' : WIN ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/tar.exe') : 'tar'
+      // For Windows Java comes as .zip, which its tar knows too.
+      await new Promise<void>((ok, fail) => spawn(tar, [WIN ? '-xf' : '-xzf', join(part, 'java.tar.gz'), '-C', join(part, 'java'), '--strip-components', '1'], { stdio: 'ignore', signal: stopper.signal, windowsHide: true }).on('error', fail).on('close', (c) => (c ? fail(new Error('tar')) : ok())))
       await fs.access(join(part, 'java', JAVA.program))
       await fs.rm(join(part, 'java.tar.gz'))
       stopper.signal.throwIfAborted()
       await this.end()
       await fs.rm(this.home, { recursive: true, force: true })
       // Only a complete set gets its real name.
-      await fs.rename(part, this.home)
+      await place(part, this.home)
       for (const d of await fs.readdir(this.at.dir)) if (d !== SET) await fs.rm(join(this.at.dir, d), { recursive: true, force: true })
     } catch (e) {
       if (stopper.signal.aborted) await fs.rm(part, { recursive: true, force: true }).catch(() => {})
@@ -142,6 +146,7 @@ export class Grammar {
   }
   private async start() {
     if ((await this.state()).state !== 'ready') throw new Error('not set up')
+    await guarded()
     const home = await fs.realpath(this.home), bridge = await fs.realpath(this.at.bridge), tmp = join(home, 'tmp'), java = join(home, 'java', JAVA!.program)
     await fs.rm(tmp, { recursive: true, force: true })
     await fs.mkdir(tmp)
@@ -149,8 +154,7 @@ export class Grammar {
     const args = [`-Xmx${this.at.room ?? 512}m`, '-Xmn32m', '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1', '-XX:+ExitOnOutOfMemoryError', '-XX:MaxHeapFreeRatio=20', '-XX:MinHeapFreeRatio=10', '-XX:-UsePerfData', '-Djava.awt.headless=true', `-Djava.io.tmpdir=${tmp}`, `-Duser.home=${tmp}`, `-Dparts=${[bridge, ...list.parts.map((p) => join(home, basename(p.path)))].join(delimiter)}`, '-cp', bridge, 'Bridge']
     const up = new Set<string>()
     for (const p of [home, bridge]) for (let d = dirname(p); d !== dirname(d); d = dirname(d)) up.add(d)
-    // shortcut: only macOS has a wall, elsewhere the program is merely never told a path or an address; add bubblewrap or an AppContainer with the first version for another system.
-    const [command, all] = process.platform === 'darwin' ? ['/usr/bin/sandbox-exec', [...Object.entries({ JAVA: java, HOME: home, BRIDGE: bridge, TMP: tmp, ...Object.fromEntries([...up].map((d, i) => [`UP${i}`, d])) }).flatMap(([k, v]) => ['-D', `${k}=${v}`]), '-p', WALL(up.size), java, ...args]] : [java, args]
+    const [command, all] = MAC ? ['/usr/bin/sandbox-exec', [...Object.entries({ JAVA: java, HOME: home, BRIDGE: bridge, TMP: tmp, ...Object.fromEntries([...up].map((d, i) => [`UP${i}`, d])) }).flatMap(([k, v]) => ['-D', `${k}=${v}`]), '-p', WALL(up.size), java, ...args]] : behind({ read: [home, bridge], write: [tmp], run: [java] }, java, args)
     const child = this.child = spawn(command, all, { cwd: home, env: { HOME: tmp }, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
     let rest = ''
     child.stdout!.setEncoding('utf8').on('data', (d: string) => {

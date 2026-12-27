@@ -6,7 +6,7 @@ import { stex } from '@codemirror/legacy-modes/mode/stex'
 import { unifiedMergeView } from '@codemirror/merge'
 import { colors, escaped, look } from './CodeArea'
 import { getData, isPending, settled, usePrefs, type FileEntry, type Project } from './store'
-import { useT } from './i18n'
+import { here, useT } from './i18n'
 import { mac, type History as Kept, type OldFile, type Version } from './mac'
 import { Dialog, Icon } from './ui'
 
@@ -141,7 +141,7 @@ export default function History({ project, onRestore, onClose }: { project: Proj
         out ? (de ? `${n(out, 'Datei, die', 'Dateien, die')} es damals noch nicht gab, ${out === 1 ? 'kommt' : 'kommen'} in den macOS-Papierkorb.` : `${n(out, 'file that', 'files that')} did not exist yet ${out === 1 ? 'goes' : 'go'} to the macOS Trash.`) : '',
         left ? (de ? `${n(left, 'sehr große Datei ist', 'sehr große Dateien sind')} nicht im Verlauf und ${left === 1 ? 'bleibt' : 'bleiben'}, wie ${left === 1 ? 'sie ist' : 'sie sind'}.` : `${n(left, 'very large file is', 'very large files are')} not in the history and ${left === 1 ? 'stays as it is' : 'stay as they are'}.`) : '',
         de ? 'Der jetzige Stand wird vorher gesichert.' : 'The current state is kept first.',
-      ].filter(Boolean).join(' ') : ''
+      ].filter(Boolean).map(here).join(' ') : ''
   const run = () => { if (sure === 'delete') void remove(); else if (sure) void restore(sure === 'project') }
 
   const size = (kept?.size ?? 0) / 1048576

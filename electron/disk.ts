@@ -7,11 +7,12 @@
 import { constants, lstatSync, promises as fs, renameSync, watch, type BigIntStats, type Dirent, type FSWatcher } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { fold, forbidden, inside, reachable } from './where'
+import { MAC, WIN } from './wall'
 import { apply, diff, type Patch } from '../src/sync'
 import { mime, OTHER, TEXT } from '../src/latex/kinds'
-import { goodName, HIDDEN } from '../src/names'
+import { fit, goodName, HIDDEN } from '../src/names'
 import type { No, Outcome, Placed, Problem } from '../src/mac'
 import type { Data, FileEntry, Project, Tag } from '../src/store'
 
@@ -22,9 +23,12 @@ interface Place { folder: string; path?: string; ino: string; born?: string; awa
 interface Entry { id: string; folder: string; path?: string; ino: string; born?: string; on?: boolean; off?: boolean; title: string; created: number; modified: number; archived: boolean; trashed: boolean; tags: string[] }
 interface Item { name: string; kind: 'dir' | 'file' | 'link'; size: number; stamp: string }
 
-const MAC = process.platform === 'darwin'
 /** What older versions of macOS leave behind for a file that is only in iCloud. */
 const CLOUD = /^\.(.+)\.icloud$/
+/** Is it only in iCloud or OneDrive? Then it has a size but takes no space. Windows keeps very small files in its own list, so those say nothing. */
+const hollow = (s: BigIntStats) => (MAC || WIN) && s.blocks === 0n && s.size > (MAC ? 0n : 4096n)
+/** Windows has no such rule; there a link is left out before anything is opened. */
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0
 const MB = 1024 * 1024, TMP = /^\.blattwerk-[0-9a-f-]{36}(\.tmp)?$/
 const temp = () => `.blattwerk-${randomUUID()}.tmp`
 const stampOf = (s: BigIntStats) => `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`
@@ -42,13 +46,21 @@ const alike = (e: { ino: string; born?: string }, s: { ino: string; born: string
 const markOf = (s: BigIntStats) => ({ ino: String(s.ino), born: String(s.birthtimeNs) })
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 class Trouble extends Error { constructor(public kind: Problem) { super(kind) } }
-const kindOf = (e: unknown): Problem => e instanceof Trouble ? e.kind : /^(EPERM|EACCES|EROFS)$/.test(errno(e)) ? 'denied' : /^(ENOSPC|EDQUOT)$/.test(errno(e)) ? 'full' : 'other'
+const kindOf = (e: unknown): Problem => e instanceof Trouble ? e.kind : /^(EPERM|EACCES|EROFS|EBUSY)$/.test(errno(e)) ? 'denied' : /^(ENOSPC|EDQUOT)$/.test(errno(e)) ? 'full' : 'other'
 class Refused extends Error { constructor(public no: No) { super(no) } }
 const noOf = (e: unknown): No => (e instanceof Refused ? e.no : kindOf(e))
 const NONE: Patch = { added: [], gone: [], changed: [], tags: [], library: null }
 
 const stat = async (path: string) => { try { return await fs.lstat(path, { bigint: true }) } catch (e) { if (gone(e)) return null; throw e } }
+/** Virus scanners, OneDrive and other programs hold a file for a moment on Windows. Then it is worth another try, for up to two seconds. */
+const busy = (e: unknown, n: number) => WIN && n < 20 && /^(EPERM|EACCES|EBUSY)$/.test(errno(e))
+/** Gives a finished file or folder its real name. */
+export async function place(from: string, to: string) {
+  for (let n = 0; ; n++) try { return await fs.rename(from, to) } catch (e) { if (!busy(e, n)) throw e; await wait(100) }
+}
 async function syncDir(dir: string) {
+  // Windows writes folders down by itself and does not let anyone ask for it.
+  if (WIN) return
   const h = await fs.open(dir, 'r')
   try { await h.sync() } finally { await h.close() }
 }
@@ -62,7 +74,7 @@ async function all(dir: string, before = '', out: Item[] = []): Promise<Item[]> 
   for (const n of await fs.readdir(dir)) {
     const s = await stat(join(dir, n)), kind = s?.isDirectory() ? 'dir' as const : s?.isFile() ? 'file' as const : s?.isSymbolicLink() ? 'link' as const : null
     if (!s || !kind) throw new Refused(s ? 'special' : 'changed')
-    if (MAC && (CLOUD.test(n) || (s.isFile() && s.blocks === 0n && s.size > 0n))) throw new Refused('cloud')
+    if ((MAC && CLOUD.test(n)) || (s.isFile() && hollow(s))) throw new Refused('cloud')
     // The Finder writes its own notes at any time, and with them the time of the folder changes.
     out.push({ name: before + n, kind, size: kind === 'file' ? Number(s.size) : 0, stamp: kind === 'dir' || n === '.DS_Store' ? '' : stampOf(s) })
     if (kind === 'dir') await all(join(dir, n), `${before}${n}/`, out)
@@ -70,23 +82,39 @@ async function all(dir: string, before = '', out: Item[] = []): Promise<Item[]> 
   return out
 }
 const unchanged = (a: Item[], b: Item[]) => { const old = new Map(a.map((x) => [x.name, x.stamp])), left = (x: Item[]) => x.filter((i) => basename(i.name) !== '.DS_Store').length; return left(a) === left(b) && b.every((x) => basename(x.name) === '.DS_Store' || old.get(x.name) === x.stamp) }
-/** On a Mac the system's own tool also takes along tags and other notes of the Finder. */
-const copyAll = (from: string, to: string, signal: AbortSignal) => MAC
-  ? new Promise<void>((ok, no) => {
-    const run = spawn('/usr/bin/ditto', [from, to], { signal, stdio: ['ignore', 'ignore', 'pipe'] })
-    let said = ''
-    run.stderr.on('data', (x) => { said = `${said}${x}`.slice(-2000) })
-    run.on('error', (e) => { if (!run.pid) no(e) })
-    // Only when it has really ended nothing more gets written.
-    run.on('close', (code) => (code === 0 ? ok() : no(/No space left/i.test(said) ? new Refused('full') : new Error(said || 'ditto'))))
-  })
-  // shortcut: this one can only be stopped once it is through; copy file by file when another system gets an app.
-  : fs.cp(from, to, { recursive: true, preserveTimestamps: true, errorOnExist: true, force: false, verbatimSymlinks: true })
+/** The system's own tools also take along rights, times, tags and other notes. */
+const COPY = MAC ? ['/usr/bin/ditto'] : ['cp', '-a', '--no-target-directory']
+const copyAll = (from: string, to: string, list: Item[], signal: AbortSignal) => WIN ? copyEach(from, to, list, signal) : new Promise<void>((ok, no) => {
+  const run = spawn(COPY[0], [...COPY.slice(1), from, to], { signal, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, LC_ALL: 'C' } })
+  let said = ''
+  run.stderr.on('data', (x) => { said = `${said}${x}`.slice(-2000) })
+  run.on('error', (e) => { if (!run.pid) no(e) })
+  // Only when it has really ended nothing more gets written.
+  run.on('close', (code) => (code === 0 ? ok() : no(/No space left/i.test(said) ? new Refused('full') : new Error(said || COPY[0]))))
+})
+/** Windows copies each file with everything that belongs to it, but has no tool for a whole folder that says reliably what went wrong. */
+async function copyEach(from: string, to: string, list: Item[], signal: AbortSignal) {
+  await fs.mkdir(to)
+  for (const x of list) {
+    // shortcut: stops between two files, so one of many gigabytes is still copied to its end; copy in pieces if such files turn up in projects.
+    signal.throwIfAborted()
+    const a = join(from, x.name), b = join(to, x.name)
+    if (x.kind === 'dir') { await fs.mkdir(b); continue }
+    if (x.kind === 'link') { await fs.symlink(await fs.readlink(a), b); continue }
+    await fs.copyFile(a, b, constants.COPYFILE_EXCL)
+    // A file can only be written down to the disk by someone who may change it.
+    const kept = !((await fs.stat(b)).mode & 0o200)
+    if (kept) await fs.chmod(b, 0o666)
+    const h = await fs.open(b, 'r+')
+    try { await h.sync() } finally { await h.close() }
+    if (kept) await fs.chmod(b, 0o444)
+  }
+}
 /** Reads a file from the disk, piece by piece, however large it is. */
 async function hashFile(path: string, signal: AbortSignal, flush = false) {
-  const h = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW), sum = createHash('sha256')
+  const h = await fs.open(path, constants.O_RDONLY | NOFOLLOW), sum = createHash('sha256')
   try {
-    if (flush) await h.sync()
+    if (flush && !WIN) await h.sync()
     for await (const part of h.createReadStream({ autoClose: false })) { signal.throwIfAborted(); sum.update(part as Buffer) }
   } finally { await h.close() }
   return sum.digest('hex')
@@ -94,7 +122,7 @@ async function hashFile(path: string, signal: AbortSignal, flush = false) {
 /** Replaces one of the app's own files in a single step. */
 export async function putWhole(path: string, raw: string | Buffer) {
   const t = join(dirname(path), temp())
-  try { await put(t, raw); await fs.rename(t, path) } catch (e) { await fs.unlink(t).catch(() => {}); throw e }
+  try { await put(t, raw); await place(t, path) } catch (e) { await fs.unlink(t).catch(() => {}); throw e }
   await syncDir(dirname(path))
 }
 
@@ -136,7 +164,7 @@ export class Disk {
   private tick: NodeJS.Timeout | undefined
   private moving: AbortController | null = null
 
-  constructor(private root: string, private own: string, private home: string, private trash: (path: string) => Promise<void>, private changed: () => void) {}
+  constructor(private root: string, private own: string, private home: string, private trash: (path: string) => Promise<void>, private changed: () => void, private helper = '') {}
 
   private queue<T>(job: () => Promise<T>): Promise<T> {
     const next = this.turn.then(job)
@@ -149,8 +177,8 @@ export class Disk {
   folderOf(id: string) { const p = this.places.get(id); return p && !p.away ? this.dirOf(p) : null }
   /** Does it lie where new projects go? Only there the folder follows the name of the project. */
   private usual(at: Place) { return dirname(this.dirOf(at)) === (this.base ?? this.real) }
-  /** A path as it is shown to the person. */
-  label(dir: string) { return inside(dir, this.home) ? `~${dir.slice(this.home.length)}` : dir }
+  /** A path as it is shown to the person. On Windows nobody knows the ~. */
+  label(dir: string) { return !WIN && inside(dir, this.home) ? `~${dir.slice(this.home.length)}` : dir }
   /** Where new projects go. While a chosen folder can not be reached, that is the usual one. */
   async where() {
     const away = !!this.base && !(await reachable(this.base)), dir = this.base && !away ? this.base : this.real || this.root
@@ -313,7 +341,7 @@ export class Disk {
   }
   private async read(path: string) {
     for (let n = 0; ; n++) {
-      const h = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+      const h = await fs.open(path, constants.O_RDONLY | NOFOLLOW)
       try {
         const a = await h.stat({ bigint: true })
         if (a.size > 200n * BigInt(MB)) throw new Trouble('unread')
@@ -325,14 +353,14 @@ export class Disk {
     }
   }
   /** A file that has a size but nothing on the disk is still in iCloud or a similar place. Reading it would wait for the internet. */
-  private remote(s: BigIntStats) { return MAC && s.blocks === 0n && s.size > 0n && !this.full.has(stampOf(s)) }
-  /** Has a file brought to this Mac, in a program of its own, so that nothing here waits for it. */
+  private remote(s: BigIntStats) { return hollow(s) && !this.full.has(stampOf(s)) }
+  /** Has a file brought to this computer, in a program of its own, so that nothing here waits for it. */
   private fetch(path: string, s?: BigIntStats) {
     this.cloud = true
     if (this.fetching.has(path) || this.fetching.size >= 16) return
     this.fetching.add(path)
-    const [tool, ...args] = s ? ['/usr/bin/head', '-c', '1', path] : ['/usr/bin/brctl', 'download', path]
-    execFile(tool, args, { timeout: 600_000, encoding: 'buffer' }, (e) => {
+    const [tool, ...args] = WIN ? [this.helper, '--fetch', path] : s ? ['/usr/bin/head', '-c', '1', path] : ['/usr/bin/brctl', 'download', path]
+    execFile(tool, args, { timeout: 600_000, encoding: 'buffer', windowsHide: true }, (e) => {
       if (!s) { setTimeout(() => this.fetching.delete(path), 60_000).unref(); return }
       this.fetching.delete(path)
       if (!e) { this.full.add(stampOf(s)); this.later() }
@@ -378,7 +406,7 @@ export class Disk {
   private look() { this.watcher ??= this.watch(this.real, () => { this.watcher = null }) ?? null }
   private watch(dir: string, over: () => void): FSWatcher | undefined {
     try {
-      const w = watch(dir, { recursive: true }, (_, name) => { if (!name || !String(name).split('/').some((x) => HIDDEN.test(x))) this.later() })
+      const w = watch(dir, { recursive: true }, (_, name) => { if (!name || !String(name).split(/[\\/]/).some((x) => HIDDEN.test(x))) this.later() })
       w.on('error', () => { w.close(); over() })
       return w
     } catch { /* then changes are seen when the window comes to the front */ }
@@ -497,7 +525,7 @@ export class Disk {
         this.half.push(t)
         await this.writeState()
         watching = setInterval(() => void all(t).then((x) => tell(x.reduce((a, y) => a + y.size, 0) / total / 2), () => {}), 400)
-        await copyAll(from, t, signal)
+        await copyAll(from, t, list, signal)
         clearInterval(watching)
         let done = 0
         for (const x of list) {
@@ -512,16 +540,16 @@ export class Disk {
         if (!unchanged(list, await all(from))) throw new Refused('changed')
         const folder = await this.freeFolder(at.folder, '', to), final = join(to, folder)
         signal.throwIfAborted()
-        await fs.rename(t, final)
+        await place(t, final)
         try {
           await syncDir(to)
           Object.assign(at, this.placeAt(final), markOf((await stat(final))!), { watcher: undefined })
           this.half = this.half.filter((x) => x !== t)
           await this.writeState()
-        } catch (e) { Object.assign(at, old); this.half.push(t); await fs.rename(final, t); throw e }
+        } catch (e) { Object.assign(at, old); this.half.push(t); await place(final, t); throw e }
       } catch (e) {
         clearInterval(watching)
-        await fs.rm(t, { recursive: true, force: true }).then(() => { this.half = this.half.filter((x) => x !== t) }, () => {})
+        await fs.rm(t, { recursive: true, force: true, maxRetries: 3 }).then(() => { this.half = this.half.filter((x) => x !== t) }, () => {})
         return { no: signal.aborted ? 'stopped' : noOf(e) }
       } finally { this.moving = null }
       old.watcher?.close()
@@ -558,6 +586,8 @@ export class Disk {
         const at = this.places.get(id)
         if (!at) return
         if (at.path && !at.away && !(await reachable(at.path))) throw new Trouble('away')
+        // Windows holds on to a folder that is being watched.
+        at.watcher?.close(); at.watcher = undefined
         if (!at.away) await this.discard(this.dirOf(at))
         this.lose(id, 'erased')
       })
@@ -577,10 +607,10 @@ export class Disk {
         if (c.meta.title && !at.away && this.usual(at)) await attempt(async () => {
           const dir = dirname(this.dirOf(at)), folder = await this.freeFolder(c.meta.title!, at.folder, dir)
           if (folder === at.folder) return
-          await fs.rename(join(dir, at.folder), join(dir, folder))
-          Object.assign(at, this.placeAt(join(dir, folder)))
           // The next look watches the new name.
           at.watcher?.close(); at.watcher = undefined
+          await place(join(dir, at.folder), join(dir, folder))
+          Object.assign(at, this.placeAt(join(dir, folder)))
           await syncDir(dir)
         }, at)
       }
@@ -597,7 +627,7 @@ export class Disk {
   private async freeFolder(title: string, own: string, dir: string) {
     let name = title.replace(/[/:\\\0-\x1f]/g, '_').replace(/^[.\s]+|\s+$/g, '')
     while (Buffer.byteLength(name) > 200) name = name.slice(0, -1)
-    name ||= 'Projekt'
+    name = fit(name || 'Projekt')
     const taken = new Set((await fs.readdir(dir)).filter((x) => x !== own).map(fold))
     let out = name
     for (let n = 2; taken.has(fold(out)); n++) out = `${name} ${n}`
@@ -646,10 +676,10 @@ export class Disk {
       }
       await syncDir(dir)
       const final = join(top, await this.freeFolder(p.title, '', top))
-      await fs.rename(dir, final)
+      await place(dir, final)
       Object.assign(at, this.placeAt(final))
       this.half = this.half.filter((x) => x !== dir)
-    } catch (e) { await fs.rm(dir, { recursive: true, force: true }).then(() => { this.half = this.half.filter((x) => x !== dir) }, () => {}); throw e }
+    } catch (e) { await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 }).then(() => { this.half = this.half.filter((x) => x !== dir) }, () => {}); throw e }
     await syncDir(top)
     const s = await stat(this.dirOf(at))
     if (s) Object.assign(at, markOf(s))
@@ -669,10 +699,12 @@ export class Disk {
       await put(t, raw, old ? Number(old.mode & 0o777n) : undefined)
       if (!(await this.untouched(id, name, path))) { await fs.unlink(t); return }
       moved = await stat(t)
-      // The last look and the swap follow each other directly, with nothing in between.
-      const last = lstatSync(path, { bigint: true, throwIfNoEntry: false }), k = at.known.get(name)
-      if (last ? k?.stamp !== stampOf(last) : !!k) { await fs.unlink(t); await this.scanOne(id); return }
-      renameSync(t, path)
+      for (let n = 0; ; n++) {
+        // The last look and the swap follow each other directly, with nothing in between.
+        const last = lstatSync(path, { bigint: true, throwIfNoEntry: false }), k = at.known.get(name)
+        if (last ? k?.stamp !== stampOf(last) : !!k) { await fs.unlink(t); await this.scanOne(id); return }
+        try { renameSync(t, path); break } catch (e) { if (!busy(e, n)) throw e; await wait(100) }
+      }
     } catch (e) { await fs.unlink(t).catch(() => {}); throw e }
     const stamp = await stampAfter(path, moved)
     await syncDir(dirname(path))
@@ -695,7 +727,7 @@ export class Disk {
     if (!(await this.untouched(id, from, a))) return
     const s = await stat(a), other = await stat(b)
     if (other && other.ino !== s?.ino) throw new Error('exists')
-    await fs.rename(a, b)
+    await place(a, b)
     const stamp = await stampAfter(b, s)
     await syncDir(dirname(b))
     const k = at.known.get(from)!
@@ -711,7 +743,7 @@ export class Disk {
   /** Takes away folders inside the project that became empty. A folder with anything in it stays. */
   private async sweep(path: string, id: string) {
     const top = this.folderOf(id)!
-    for (let d = dirname(path); d.startsWith(`${top}/`); d = dirname(d)) try { await fs.rmdir(d) } catch { return }
+    for (let d = dirname(path); d.startsWith(top + sep); d = dirname(d)) try { await fs.rmdir(d) } catch { return }
   }
 }
 

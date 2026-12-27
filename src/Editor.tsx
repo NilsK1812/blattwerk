@@ -539,7 +539,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
       {ask?.kind === 'keys' && (
         <Dialog title={t('Keyboard shortcuts')} onClose={() => setAsk(null)} actions={<button className="button" autoFocus>OK</button>}>
           <dl className="keys">
-            {[['Recompile', 'S'], ['Bold', 'B'], ['Italic', 'I'], ['Undo', 'Z'], ['Find and replace', 'F'], ...(mac ? [['Format code', '⇧ I']] : [])].map(([l, key]) => <div key={key}><dt>{t(l)}</dt><dd><kbd>{/Mac|iP/.test(navigator.platform) ? '⌘' : t('Ctrl')}</kbd> <kbd>{key}</kbd></dd></div>)}
+            {[['Recompile', 'S'], ['Bold', 'B'], ['Italic', 'I'], ['Undo', 'Z'], ['Find and replace', 'F'], ...(mac ? [['Format code', '⇧ I']] : [])].map(([l, key]) => <div key={key}><dt>{t(l)}</dt><dd><kbd>{/Mac|iP/.test(navigator.platform) ? '⌘' : mac ? 'Ctrl' : t('Ctrl')}</kbd> <kbd>{key}</kbd></dd></div>)}
           </dl>
           <p className="hint">{t('Double-click a paragraph in the preview to jump to its place in the code.')}</p>
         </Dialog>

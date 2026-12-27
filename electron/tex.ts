@@ -9,20 +9,21 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants, promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip } from 'node:zlib'
 import { parseBib } from '../src/latex/bib'
 import type { FileEntry } from '../src/store'
 import type { Built, Compiled, Step, Sync, TexNote } from '../src/tex'
-import { encode } from './disk'
+import { encode, place } from './disk'
 import { failure, positions, warnings } from './texlog'
+import { behind, EXE, guarded, MAC, WIN } from './wall'
 
 interface Places { bin: string; packages: string; support: string; work: string; hide: string; offline?: boolean }
 interface Run { id: string; child: ChildProcess | null; stopped: '' | 'person' | 'time' }
 interface Last { main: string; mark: string; sync: Sync }
 
-const EXE = process.platform === 'win32' ? '.exe' : '', BIBER = '2.17'
+const BIBER = '2.17'
 /** Without any sign of life for this long, or in total, a run counts as stuck. */
 const QUIET = 3 * 60_000, LONGEST = 20 * 60_000
 const exists = (p: string) => fs.lstat(p).catch(() => null)
@@ -35,7 +36,7 @@ async function some<T>(all: T[], job: (x: T) => Promise<unknown>) {
   await Promise.all(Array.from({ length: 16 }, async () => { while (left.length) await job(left.pop()!) }))
 }
 
-/** The wall around LaTeX on macOS: later lines win over earlier ones. */
+/** The wall around LaTeX on macOS: later lines win over earlier ones. Only Tectonic may get packages from the internet, biber may not. */
 const WALL = `(version 1)
 (allow default)
 (deny process-exec*)
@@ -43,11 +44,17 @@ const WALL = `(version 1)
 (deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders") (subpath (param "HOME")) (subpath (param "HIDE")))
 (allow file-read-data (subpath (param "BIN")) (subpath (param "PACKAGES")) (subpath (param "UNPACKED")) (subpath (param "SRC")) (subpath (param "OUT")) (subpath (param "TMP")) (subpath (param "FONTS")))
 (deny file-write*)
-(allow file-write* (subpath (param "PACKAGES")) (subpath (param "OUT")) (subpath (param "TMP")) (literal (param "LOCK")) (literal "/dev/null"))`
+(allow file-write* (subpath (param "PACKAGES")) (subpath (param "OUT")) (subpath (param "TMP")) (literal (param "LOCK")) (literal "/dev/null"))
+(deny network*)`
+const NET = '(allow network* (process-path (param "TECTONIC")))'
+/** On Linux: fonts, and what a connection needs. */
+const MORE = WIN ? [] : ['/etc/fonts', '/usr/share/fonts', '/usr/local/share/fonts', '/usr/share/fontconfig', '/var/cache/fontconfig', '.fonts', '.local/share/fonts'].map((x) => (isAbsolute(x) ? x : join(homedir(), x)))
+const ONLINE = WIN ? [] : ['/etc/resolv.conf', '/etc/hosts', '/etc/nsswitch.conf', '/etc/ssl', '/etc/pki', '/etc/ca-certificates', '/usr/share/ca-certificates']
 /** The start line for a program. macOS and Linux also limit the computing time and the size of files, should the app itself be gone. */
 function walled(dirs: Record<string, string>, program: string, args: string[], offline = false): [string, string[]] {
-  const line = process.platform === 'darwin' ? ['/usr/bin/sandbox-exec', ...Object.entries(dirs).flatMap(([k, v]) => ['-D', `${k}=${v}`]), '-p', offline ? `${WALL}\n(deny network*)` : WALL, program, ...args] : [program, ...args]
-  return process.platform === 'win32' ? [line[0], line.slice(1)] : ['/bin/sh', ['-c', 'ulimit -t 1200; ulimit -f 4194304; exec "$@"', 'sh', ...line]]
+  const line = MAC ? ['/usr/bin/sandbox-exec', ...Object.entries(dirs).flatMap(([k, v]) => ['-D', `${k}=${v}`]), '-p', offline ? WALL : `${WALL}\n${NET}`, program, ...args]
+    : behind({ net: !offline, read: [dirs.SRC, ...MORE, ...(offline ? [] : ONLINE)], write: [dirs.PACKAGES, dirs.OUT, dirs.TMP, dirs.LOCK], run: [dirs.TECTONIC, dirs.BIBER, dirs.STAND_IN, dirs.UNPACKED], biber: dirs.BIBER }, program, args).flat()
+  return WIN ? [line[0], line.slice(1)] : ['/bin/sh', ['-c', 'ulimit -t 1200; ulimit -f 4194304; exec "$@"', 'sh', ...line]]
 }
 
 export class Tex {
@@ -82,7 +89,9 @@ export class Tex {
         await fs.rm(t, { force: true })
         await fs.copyFile(a, t, constants.COPYFILE_FICLONE)
         await fs.chmod(t, this.open(f) ? 0o644 : 0o444)
-        await fs.rename(t, b)
+        // Windows does not replace a protected file.
+        if (d && WIN) { await fs.chmod(b, 0o644); await fs.rm(b, { force: true }) }
+        await place(t, b)
       })
     })().catch((e) => { this.seeded = null; throw e }))
   }
@@ -108,7 +117,9 @@ export class Tex {
     await fs.mkdir(t)
     const { code } = await this.start(run, join(this.at.bin, `biber${EXE}`), ['--version'], { env: { PATH: this.at.bin, HOME: t, TMPDIR: t, PAR_GLOBAL_TEMP: t, LANG: 'en_US.UTF-8' }, cwd: t })
     if (code !== 0) { await fs.rm(t, { recursive: true, force: true }); if (run.stopped) return to; throw new Error('biber') }
-    await fs.rename(t, to)
+    // Written at every start, so it has to be there before the wall names it.
+    await fs.appendFile(join(t, 'inc.lock'), '')
+    await place(t, to)
     return to
   }
 
@@ -116,13 +127,13 @@ export class Tex {
     return new Promise<{ code: number | null; out: string }>((done, fail) => {
       if (run.stopped) return done({ code: null, out: '' })
       const [command, list] = wall ? walled(wall, program, args, this.at.offline) : [program, args]
-      const child = run.child = spawn(command, list, { cwd, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = run.child = spawn(command, list, { cwd, env, detached: !WIN, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
       let out = '', rest = '', quiet = setTimeout(() => this.stop(run, 'time'), QUIET)
       const late = setTimeout(() => this.stop(run, 'time'), LONGEST)
       const take = (d: string) => {
         clearTimeout(quiet); quiet = setTimeout(() => this.stop(run, 'time'), QUIET)
         if (out.length < 2e7) out += d
-        const all = (rest + d).split('\n')
+        const all = (rest + d).split(/\r?\n/)
         rest = all.pop()!.slice(-2000)
         all.forEach((l) => line?.(l))
       }
@@ -135,8 +146,8 @@ export class Tex {
   private stop(run: Run, why: 'person' | 'time') {
     run.stopped ||= why
     const pid = run.child?.pid
-    // The whole group, so that biber ends too.
-    if (pid) try { if (process.platform === 'win32') run.child!.kill('SIGKILL'); else process.kill(-pid, 'SIGKILL') } catch { /* already over */ }
+    // The whole group, so that biber ends too. On Windows the wall takes everything with it; without a wall the system's own tool does.
+    if (pid) try { if (!WIN) process.kill(-pid, 'SIGKILL'); else if (basename(run.child!.spawnfile) === 'wall.exe') run.child!.kill('SIGKILL'); else spawn('taskkill', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true }) } catch { /* already over */ }
   }
   cancel(id?: string) { if (this.run && (!id || this.run.id === id)) this.stop(this.run, 'person') }
 
@@ -165,7 +176,7 @@ export class Tex {
   private withLibrary(files: FileEntry[], library: string) {
     const texts = files.filter((f) => f.data === undefined && /\.(tex|sty|cls)$/i.test(f.name)).map((f) => f.content).join('\n')
     const named = /\\(?:addbibresource(?:\[[^\]]*\])?|bibliography)\s*\{\s*([^},]+)/.exec(texts)?.[1].trim()
-    if (!library.trim() || !named || named.includes('..') || named.startsWith('/')) return files
+    if (!library.trim() || !named || named.includes('..') || named.startsWith('/') || (WIN && /[\\:]/.test(named))) return files
     const name = /\.bib$/i.test(named) ? named : `${named}.bib`, own = files.find((f) => f.name === name)
     if (own?.data !== undefined) return files
     const have = new Set(files.filter((f) => /\.bib$/i.test(f.name)).flatMap((f) => parseBib(f.content).map((e) => e.key)))
@@ -196,19 +207,22 @@ export class Tex {
     try {
       const files = this.withLibrary(all, library), mark = this.mark(files, main), dir = this.dir(id), out = join(dir, 'out'), tmp = join(dir, 'tmp')
       this.tell(id, { step: 'prepare' })
+      const held = await guarded()
       await this.room()
       await this.seed()
-      for (const d of [out, tmp]) { await fs.rm(d, { recursive: true, force: true }); await fs.mkdir(d, { recursive: true }) }
+      for (const d of [out, tmp]) { await fs.rm(d, { recursive: true, force: true, maxRetries: 3 }); await fs.mkdir(d, { recursive: true }) }
       const src = await fs.realpath(await this.copy(id, files, main))
       const unpacked = [...texts.values()].some((t) => t.includes('biblatex')) ? await this.unpack(run) : join(this.at.work, `biber-${BIBER}`)
       const [bin, work] = await Promise.all([fs.realpath(this.at.bin), fs.realpath(this.at.work)])
       const real = { OUT: await fs.realpath(out), TMP: await fs.realpath(tmp), UNPACKED: join(work, basename(unpacked)), PACKAGES: join(work, 'packages') }
+      // Behind the wall of Linux and Windows, LaTeX finds a stand-in for biber, which first takes away the internet.
+      const beside = MAC || !held ? bin : join(bin, 'path')
       this.tell(id, { step: 'tex' })
       ran = true
       const { code, out: said } = await this.start(run, join(bin, `tectonic${EXE}`), ['-X', 'compile', join(src, main), '--outdir', real.OUT, '--untrusted', '--keep-logs', '--synctex'], {
         cwd: src,
-        env: { HOME: real.TMP, PATH: bin, LANG: 'en_US.UTF-8', TMPDIR: real.TMP, TECTONIC_CACHE_DIR: real.PACKAGES, TECTONIC_UNTRUSTED_MODE: '1', PAR_GLOBAL_TEMP: real.UNPACKED },
-        wall: { ...real, LOCK: join(real.UNPACKED, 'inc.lock'), BIN: bin, SRC: src, HOME: await fs.realpath(homedir()), HIDE: await fs.realpath(this.at.hide).catch(() => work), FONTS: join(homedir(), 'Library/Fonts'), TECTONIC: join(bin, `tectonic${EXE}`), BIBER: join(bin, `biber${EXE}`) },
+        env: { HOME: real.TMP, PATH: beside, LANG: 'en_US.UTF-8', TMPDIR: real.TMP, TECTONIC_CACHE_DIR: real.PACKAGES, TECTONIC_UNTRUSTED_MODE: '1', PAR_GLOBAL_TEMP: real.UNPACKED, ...(MAC ? {} : { BLATTWERK_BIBER: join(bin, `biber${EXE}`), TEMP: real.TMP, TMP: real.TMP }) },
+        wall: { ...real, LOCK: join(real.UNPACKED, 'inc.lock'), BIN: bin, SRC: src, HOME: await fs.realpath(homedir()), HIDE: await fs.realpath(this.at.hide).catch(() => work), FONTS: join(homedir(), 'Library/Fonts'), TECTONIC: join(bin, `tectonic${EXE}`), BIBER: join(bin, `biber${EXE}`), ...(MAC ? {} : { STAND_IN: join(beside, `biber${EXE}`) }) },
         line: (l) => {
           const got = /^note: downloading (.+)$/.exec(l)
           if (got) { fresh.add(got[1].trim()); this.tell(id, { step: 'download', name: got[1].trim() }) }
@@ -226,13 +240,13 @@ export class Tex {
       const sync = await fs.readFile(join(out, `${stem}.synctex.gz`)).then((b) => promisify(gunzip)(b)).then((b) => positions(b.toString('utf8'), src)).catch((): Sync => ({ files: [], pages: [] }))
       const last: Last = { main, mark, sync }
       await fs.writeFile(join(out, 'last.json'), JSON.stringify(last))
-      await fs.rename(made, join(dir, 'last.pdf'))
-      await fs.rename(join(out, 'last.json'), join(dir, 'last.json'))
+      await place(made, join(dir, 'last.pdf'))
+      await place(join(out, 'last.json'), join(dir, 'last.json'))
       return { state: 'done', notes: warnings(said, log, sources, texts, main), built: { pdf: new Uint8Array(await fs.readFile(join(dir, 'last.pdf'))), sync, main, fresh: true } }
     } catch (e) {
       if (run.stopped) return { state: 'cancelled', notes: [] }
       const code = (e as NodeJS.ErrnoException)?.code ?? ''
-      return only(/^(ENOSPC|EDQUOT)$/.test(code) ? 'full' : 'start', String(e))
+      return only(code === 'NOWALL' ? 'nowall' : /^(ENOSPC|EDQUOT)$/.test(code) ? 'full' : 'start', String(e))
     } finally {
       if (ran) await this.settle(run.stopped ? null : fresh).catch(() => {})
       await fs.rm(join(this.dir(id), 'tmp'), { recursive: true, force: true }).catch(() => {})

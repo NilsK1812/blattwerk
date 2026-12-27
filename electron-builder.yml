@@ -23,7 +23,6 @@ mac:
   target: [{ target: dmg, arch: arm64 }]
   category: public.app-category.productivity
   icon: electron/assets/icon.icns
-  # Another system gets a section like this one, with its own folder of programs, for example linux-${arch}.
   extraResources:
     - { from: 'electron/vendor/darwin-${arch}', to: tex/bin, filter: [tectonic, biber, tex-fmt] }
   # Fonts and styles are no programs. They are covered by the signature of the whole app.
@@ -41,6 +40,35 @@ mac:
     NSFileProviderDomainUsageDescription: Hier liegt ein Projektordner, den du in Blattwerk ausgewählt hast.
 dmg:
   sign: false
+linux:
+  target: [{ target: AppImage, arch: x64 }, { target: deb, arch: x64 }]
+  executableName: blattwerk
+  category: Office
+  synopsis: A LaTeX workspace
+  description: Write LaTeX, see the PDF, and keep every project as a normal folder.
+  maintainer: Blattwerk contributors
+  extraResources:
+    - { from: 'electron/vendor/linux-${arch}', to: tex/bin, filter: [tectonic, biber, tex-fmt, wall, path/**] }
+    - { from: electron/assets/icon.png, to: icon.png }
+# The newer kind starts without extra packages. Its start script would switch the sandbox off where the system does not allow it; main.ts then refuses to run.
+toolsets: { appimage: 1.0.3 }
+deb:
+  # The usual list for Electron, then gio for the Trash and the one library biber needs.
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, libgbm1, libasound2 | libasound2t64, libglib2.0-bin, libcrypt1]
+  recommends: []
+win:
+  target: [{ target: nsis, arch: x64 }]
+  icon: electron/assets/icon.png
+  extraResources:
+    - { from: 'electron/vendor/win32-${arch}', to: tex/bin, filter: [tectonic.exe, biber.exe, tex-fmt.exe, vcruntime140.dll, wall.exe, path/**] }
+nsis:
+  # Only for the person who installs it, so nobody has to be an administrator.
+  oneClick: true
+  perMachine: false
+  # Projects, settings and versions stay when the app is removed.
+  deleteAppDataOnUninstall: false
+  include: electron/assets/installer.nsh
+  differentialPackage: false
 electronFuses:
   runAsNode: false
   enableNodeOptionsEnvironmentVariable: false

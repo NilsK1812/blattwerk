@@ -10,6 +10,18 @@
     "size": 47946379,
     "sha256": "848feb1906c7de79de4f8391636042193fbd46eff86e26299506c4656f62c260",
     "program": "Contents/Home/bin/java"
+   },
+   "linux-x64": {
+    "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz",
+    "size": 52190567,
+    "sha256": "18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0",
+    "program": "bin/java"
+   },
+   "win32-x64": {
+    "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip",
+    "size": 49108427,
+    "sha256": "e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1",
+    "program": "bin/java.exe"
    }
   }
  },

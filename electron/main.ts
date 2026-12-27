@@ -1,8 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, screen, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
 import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { extname, isAbsolute, join, normalize } from 'node:path'
+import { basename, extname, isAbsolute, join, normalize } from 'node:path'
 import { Disk, putWhole } from './disk'
+import { EXE, MAC, setWall, WIN } from './wall'
+import { fit } from '../src/names'
 import { Tex } from './tex'
 import { format } from './format'
 import { Grammar } from './grammar'
@@ -17,12 +19,17 @@ import type { Patch } from '../src/sync'
 // For tests: everything the app reads and writes then lies in this folder instead of the home folder.
 const TEST = process.env.BLATTWERK_HOME && isAbsolute(process.env.BLATTWERK_HOME) ? process.env.BLATTWERK_HOME : null
 app.setName('Blattwerk')
-const OWN = TEST ? join(TEST, 'Library/Application Support/Blattwerk') : join(app.getPath('appData'), 'Blattwerk')
+/** Where each system wants settings and things that can be made again. */
+const [KEPT, AGAIN] = MAC ? ['Library/Application Support', 'Library/Caches'] : WIN ? ['AppData/Roaming', 'AppData/Local'] : ['.config', '.cache']
+const OWN = TEST ? join(TEST, KEPT, 'Blattwerk') : join(app.getPath('appData'), 'Blattwerk')
 const ROOT = TEST ? join(TEST, 'Documents/Blattwerk') : join(app.getPath('documents'), 'Blattwerk')
 /** What can be made again at any time lies here: the copies LaTeX works on, downloaded packages and the last PDFs. */
-const CACHE = TEST ? join(TEST, 'Library/Caches/Blattwerk') : process.platform === 'darwin' ? join(app.getPath('home'), 'Library/Caches/Blattwerk') : join(process.env.XDG_CACHE_HOME || join(app.getPath('home'), '.cache'), 'Blattwerk')
+const CACHE = join(TEST ? join(TEST, AGAIN) : (WIN ? process.env.LOCALAPPDATA : MAC ? '' : process.env.XDG_CACHE_HOME) || join(app.getPath('home'), AGAIN), 'Blattwerk')
 const DOWNLOADS = TEST ? join(TEST, 'Downloads') : app.getPath('downloads')
 app.setPath('userData', OWN)
+if (WIN) app.setAppUserModelId('local.blattwerk.app')
+/** The packed AppImage adds this switch by itself where the system does not let Chromium build its sandbox. Blattwerk never runs without it. */
+const BARE = app.commandLine.hasSwitch('no-sandbox') || !!process.env.ELECTRON_DISABLE_SANDBOX
 
 const HOST = 'app://blattwerk/'
 const DIST = join(__dirname, '../dist')
@@ -32,21 +39,34 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 
 let win: BrowserWindow | null = null
 let prefs: Partial<Prefs> = {}
-const disk = new Disk(ROOT, OWN, TEST ?? app.getPath('home'), (path) => shell.trashItem(path), () => tell('change'))
 const tell = (channel: string, ...args: unknown[]) => { if (win && !win.isDestroyed()) win.webContents.send(channel, ...args) }
 /** Counts as a click in the page, because only a click may open a file window. */
 const command = (name: string) => { void win?.webContents.executeJavaScript(`dispatchEvent(new CustomEvent('menu-command', { detail: ${JSON.stringify(name)} }))`, true).catch(() => {}) }
 const VENDOR = join(__dirname, '../electron/vendor'), TOOLS = join(process.resourcesPath, 'tex')
 const BIN = app.isPackaged ? join(TOOLS, 'bin') : join(VENDOR, `${process.platform}-${process.arch}`)
 const tex = new Tex({ bin: BIN, ...(app.isPackaged ? { packages: join(TOOLS, 'packages'), support: join(TOOLS, 'support') } : { packages: join(VENDOR, 'packages'), support: join(__dirname, '../electron/support') }), work: CACHE, hide: TEST ?? app.getPath('home'), offline: !!TEST && !!process.env.BLATTWERK_OFFLINE }, (id, step) => tell('step', id, step))
-const grammar = new Grammar({ dir: join(OWN, 'Grammar'), bridge: app.isPackaged ? join(process.resourcesPath, 'grammar') : join(__dirname, '../electron/grammar/classes'), offline: !!TEST && !!process.env.BLATTWERK_OFFLINE, bad: TEST ? process.env.BLATTWERK_GRAMMAR_BAD : undefined, room: TEST ? Number(process.env.BLATTWERK_GRAMMAR_MB) || undefined : undefined }, (s) => tell('grammar', s))
+const grammar = new Grammar({ dir: join(WIN ? CACHE : OWN, 'Grammar'), bridge: app.isPackaged ? join(process.resourcesPath, 'grammar') : join(__dirname, '../electron/grammar/classes'), offline: !!TEST && !!process.env.BLATTWERK_OFFLINE, bad: TEST ? process.env.BLATTWERK_GRAMMAR_BAD : undefined, room: TEST ? Number(process.env.BLATTWERK_GRAMMAR_MB) || undefined : undefined }, (s) => tell('grammar', s))
+setWall(BIN, async (why) => {
+  // Like the window for folders, this one can not be used by a test.
+  if (TEST) return !!(await picked())?.open
+  const text = {
+    type: 'warning' as const, cancelId: 0, defaultId: 0, noLink: true, buttons: [say('Do not run them', 'Nicht ausführen'), say('Go on without protection', 'Ohne Schutz weitermachen')],
+    message: say('This computer can’t shield LaTeX.', 'Dieser Computer kann LaTeX nicht abschotten.'),
+    detail: `${say('Usually LaTeX, the bibliography, formatting and the grammar check run shielded: a document can then neither read your files nor start other programs. That does not work here.', 'Normalerweise laufen LaTeX, Literaturverzeichnis, Formatierung und Grammatikprüfung abgeschottet: Ein Dokument kann dann weder deine Dateien lesen noch andere Programme starten. Das geht hier nicht.')} ${WIN ? '' : say('It needs Linux 5.13 or newer with Landlock.', 'Nötig ist Linux 5.13 oder neuer mit Landlock.')}\n\n${say('Without protection, only open documents you trust completely. Your answer counts until you quit Blattwerk.', 'Öffne ohne Schutz nur Dokumente, denen du völlig vertraust. Deine Antwort gilt, bis du Blattwerk beendest.')}\n\n${why.slice(-300)}`,
+  }
+  return (await (win ? dialog.showMessageBox(win, text) : dialog.showMessageBox(text))).response === 1
+}, !!TEST && !!process.env.BLATTWERK_NO_WALL)
+/** Tests must not fill the person's Trash, so they can name a folder in its place. */
+const trash = async (path: string) => { if (TEST && process.env.BLATTWERK_TRASH) await fs.rename(path, join(process.env.BLATTWERK_TRASH, `${Date.now()}-${basename(path)}`)); else await shell.trashItem(path) }
+const disk = new Disk(ROOT, OWN, TEST ?? app.getPath('home'), trash, () => tell('change'), join(BIN, `wall${EXE}`))
 /** Earlier states of the projects, kept outside of their folders. Tests may ask for them more often. */
 const EVERY = 5 * 60_000
 const history = new History(join(OWN, 'History'), (id) => disk.data.projects.find((p) => p.id === id), (TEST && Number(process.env.BLATTWERK_HISTORY_MS)) || EVERY)
 /** Runs something that may change the projects and tells the history about it. */
 const noted = async <T,>(run: () => Promise<T>) => { const before = disk.data; try { return await run() } finally { history.changed(before, disk.data) } }
 const de = () => prefs.lang === 'de'
-const say = (en: string, german: string) => (de() ? german : en)
+/** `other`: the German word outside of the Mac. */
+const say = (en: string, german: string, other = german) => (!de() ? en : MAC ? german : other)
 
 // ---- Settings
 const SETTINGS = join(OWN, 'settings.json'), PLACE = join(OWN, 'window.json')
@@ -69,8 +89,8 @@ function openWindow() {
     if ([r.x, r.y, r.width, r.height].every(Number.isFinite) && r.x < a.x + a.width - 80 && r.x + r.width > a.x + 80 && r.y >= a.y - 5 && r.y < a.y + a.height - 40) at = r
   } catch { /* first start */ }
   const w = win = new BrowserWindow({
-    width: 1360, height: 880, ...at, minWidth: 480, minHeight: 400, show: false, title: 'Blattwerk', backgroundColor: '#1b222c',
-    webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, devTools: !app.isPackaged, spellcheck: true },
+    width: 1360, height: 880, ...at, minWidth: 480, minHeight: 400, show: false, title: 'Blattwerk', backgroundColor: '#1b222c', ...(process.platform === 'linux' ? { icon: app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(__dirname, '../electron/assets/icon.png') } : {}),
+    webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, devTools: !app.isPackaged, spellcheck: MAC },
   })
   w.once('ready-to-show', () => (TEST ? w.showInactive() : w.show()))
   w.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' } })
@@ -83,7 +103,7 @@ function openWindow() {
     if (items.length) items.push({ type: 'separator' })
     if (p.isEditable) items.push({ role: 'cut', label: say('Cut', 'Ausschneiden'), enabled: p.editFlags.canCut })
     if (p.isEditable || p.selectionText) items.push({ role: 'copy', label: say('Copy', 'Kopieren'), enabled: p.editFlags.canCopy })
-    if (p.isEditable) items.push({ role: 'paste', label: say('Paste', 'Einsetzen'), enabled: p.editFlags.canPaste })
+    if (p.isEditable) items.push({ role: 'paste', label: say('Paste', 'Einsetzen', 'Einfügen'), enabled: p.editFlags.canPaste })
     if (items.length) Menu.buildFromTemplate(items).popup({ window: w })
   })
   w.on('focus', () => tell('change'))
@@ -129,38 +149,40 @@ function buildMenu() {
   const hash = /#\/project\/([^/]+)/.exec(win?.webContents.getURL() ?? ''), id = hash ? decodeURIComponent(hash[1]) : ''
   const go = (label: string, name: string, accelerator?: string, enabled = true): MenuItemConstructorOptions => ({ id: name, label, accelerator, enabled, click: () => { if (win) command(name); else openWindow() } })
   const line: MenuItemConstructorOptions = { type: 'separator' }, inside = !!id
+  const about: MenuItemConstructorOptions = { role: 'about', label: say('About Blattwerk', 'Über Blattwerk') }, settings = go(say('Settings…', 'Einstellungen…'), 'settings', 'CmdOrCtrl+,')
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'Blattwerk', submenu: [
-      { role: 'about', label: say('About Blattwerk', 'Über Blattwerk') }, line, go(say('Settings…', 'Einstellungen…'), 'settings', 'CmdOrCtrl+,'), line,
+    ...(MAC ? [{ label: 'Blattwerk', submenu: [
+      about, line, settings, line,
       { role: 'services', label: say('Services', 'Dienste') }, line,
       { role: 'hide', label: say('Hide Blattwerk', 'Blattwerk ausblenden') }, { role: 'hideOthers', label: say('Hide Others', 'Andere ausblenden') }, { role: 'unhide', label: say('Show All', 'Alle einblenden') }, line,
       { role: 'quit', label: say('Quit Blattwerk', 'Blattwerk beenden') },
-    ] },
-    { label: say('File', 'Ablage'), submenu: [
+    ] } as MenuItemConstructorOptions] : []),
+    { label: say('File', 'Ablage', 'Datei'), submenu: [
       go(say('New Project…', 'Neues Projekt…'), 'new', 'CmdOrCtrl+N'), go(say('New File…', 'Neue Datei…'), 'newFile', 'Shift+CmdOrCtrl+N', inside), go(say('Upload Files…', 'Dateien hochladen…'), 'upload', 'CmdOrCtrl+O', inside), go(say('Version History…', 'Versionsverlauf…'), 'history', undefined, inside), line,
       go(say('Open Folder…', 'Ordner öffnen…'), 'openFolder', 'Shift+CmdOrCtrl+O'), go(say('Move Project…', 'Projekt verschieben…'), 'move', undefined, inside), line,
       go(say('Export Backup…', 'Backup exportieren…'), 'export'), go(say('Import Backup…', 'Backup importieren…'), 'restore'), line,
       go(say('Save as PDF…', 'Als PDF sichern…'), 'pdf', 'CmdOrCtrl+P', inside), go(say('Save as .zip…', 'Als .zip sichern…'), 'zip', undefined, inside), line,
-      { id: 'finder', label: say('Show in Finder', 'Im Finder zeigen'), accelerator: 'Shift+CmdOrCtrl+R', click: () => { if (id) reveal(id); else void disk.where().then((x) => shell.openPath(x.dir)) } }, line,
-      { role: 'close', label: say('Close Window', 'Fenster schließen') },
+      { id: 'finder', label: WIN ? say('Show in File Explorer', 'Im Explorer zeigen') : MAC ? say('Show in Finder', 'Im Finder zeigen') : say('Show in File Manager', 'Im Dateimanager zeigen'), accelerator: 'Shift+CmdOrCtrl+R', click: () => { if (id) reveal(id); else void disk.where().then((x) => shell.openPath(x.dir)) } }, line,
+      // Elsewhere the app ends with its only window.
+      ...(MAC ? [{ role: 'close', label: say('Close Window', 'Fenster schließen') } as MenuItemConstructorOptions] : [settings, line, { role: 'quit', label: say('Exit', 'Beenden') } as MenuItemConstructorOptions]),
     ] },
     { label: say('Edit', 'Bearbeiten'), submenu: [
-      go(say('Undo', 'Widerrufen'), 'undo', 'CmdOrCtrl+Z'), go(say('Redo', 'Wiederholen'), 'redo', 'Shift+CmdOrCtrl+Z'), line,
-      { role: 'cut', label: say('Cut', 'Ausschneiden') }, { role: 'copy', label: say('Copy', 'Kopieren') }, { role: 'paste', label: say('Paste', 'Einsetzen') }, { role: 'selectAll', label: say('Select All', 'Alles auswählen') }, line,
+      go(say('Undo', 'Widerrufen', 'Rückgängig'), 'undo', 'CmdOrCtrl+Z'), go(say('Redo', 'Wiederholen'), 'redo', 'Shift+CmdOrCtrl+Z'), line,
+      { role: 'cut', label: say('Cut', 'Ausschneiden') }, { role: 'copy', label: say('Copy', 'Kopieren') }, { role: 'paste', label: say('Paste', 'Einsetzen', 'Einfügen') }, { role: 'selectAll', label: say('Select All', 'Alles auswählen') }, line,
       go(say('Find and Replace…', 'Suchen und ersetzen…'), 'find', 'CmdOrCtrl+F', inside), go(say('Search All Files…', 'Alle Dateien durchsuchen…'), 'searchAll', 'Shift+CmdOrCtrl+F', inside), line,
       go(say('Add Source by DOI or ISBN…', 'Quelle per DOI oder ISBN hinzufügen…'), 'lookup', undefined, inside || /#\/library/.test(win?.webContents.getURL() ?? '')), go(say('Count Words…', 'Wörter zählen…'), 'words', undefined, inside), go(say('Grammar Check', 'Grammatikprüfung'), 'grammar', undefined, inside),
     ] },
     { label: 'Format', submenu: [go(say('Format Code', 'Code formatieren'), 'format', 'Shift+CmdOrCtrl+I', inside && formattable)] },
-    { label: say('View', 'Darstellung'), submenu: [
+    { label: say('View', 'Darstellung', 'Ansicht'), submenu: [
       go(say('Create PDF', 'PDF erstellen'), 'compile', 'CmdOrCtrl+S', inside), go(say('Stop', 'Abbrechen'), 'cancel', undefined, inside), line,
       go(say('Show PDF', 'PDF zeigen'), 'real', undefined, inside), go(say('Show Quick Preview', 'Schnelle Vorschau zeigen'), 'quick', undefined, inside), line,
       { role: 'resetZoom', label: say('Actual Size', 'Originalgröße') }, { role: 'zoomIn', label: say('Zoom In', 'Vergrößern') }, { role: 'zoomOut', label: say('Zoom Out', 'Verkleinern') }, line,
       { role: 'togglefullscreen', label: say('Toggle Full Screen', 'Vollbild ein/aus') }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions]),
     ] },
     { label: say('Window', 'Fenster'), role: 'window', submenu: [
-      { role: 'minimize', label: say('Minimize', 'Im Dock ablegen') }, { role: 'zoom', label: say('Zoom', 'Zoomen') }, line, { role: 'front', label: say('Bring All to Front', 'Alle nach vorne bringen') },
+      { role: 'minimize', label: say('Minimize', 'Im Dock ablegen', 'Minimieren') }, ...(MAC ? [{ role: 'zoom', label: say('Zoom', 'Zoomen') }, line, { role: 'front', label: say('Bring All to Front', 'Alle nach vorne bringen') }] as MenuItemConstructorOptions[] : []),
     ] },
-    { label: say('Help', 'Hilfe'), role: 'help', submenu: [go(say('How It Works', 'So funktioniert es'), 'help'), { label: say('Licenses', 'Lizenzen'), click: () => { void shell.openPath(app.isPackaged ? join(process.resourcesPath, 'licenses') : join(__dirname, '../electron/licenses')) } }] },
+    { label: say('Help', 'Hilfe'), role: 'help', submenu: [go(say('How It Works', 'So funktioniert es'), 'help'), { label: say('Licenses', 'Lizenzen'), click: () => { void shell.openPath(app.isPackaged ? join(process.resourcesPath, 'licenses') : join(__dirname, '../electron/licenses')) } }, ...(MAC ? [] : [line, about])] },
   ]))
 }
 
@@ -180,12 +202,15 @@ answer('prefs', async (p: unknown) => { takePrefs(p); buildMenu(); await putWhol
 
 // ---- Folders the person has chosen. Only this file opens the window for it; the page gets a key and can never name a folder itself.
 const spots = new Map<string, string>()
+const picked = () => fs.readFile(join(TEST!, 'pick.json'), 'utf8').then(JSON.parse).catch(() => null) as Promise<{ folder?: string; big?: boolean; open?: boolean } | null>
 async function ask(w: BrowserWindow, what: 'project' | 'place') {
-  // The window of macOS can not be used by a test. Then a file in the test folder says what the person chooses.
-  if (TEST) { const x = await fs.readFile(join(TEST, 'pick.json'), 'utf8').then(JSON.parse).catch(() => null) as { folder?: string; big?: boolean } | null; return { dir: x?.folder, big: x?.big } }
+  // The window of the system can not be used by a test. Then a file in the test folder says what the person chooses.
+  if (TEST) { const x = await picked(); return { dir: x?.folder, big: x?.big } }
+  const text = what === 'place' ? say('Choose the folder the project folder is put into.', 'Wähle den Ordner, in den der Projektordner kommt.') : say('Choose the folder with your LaTeX files.', 'Wähle den Ordner mit deinen LaTeX-Dateien.')
   const { filePaths } = await dialog.showOpenDialog(w, {
     properties: what === 'place' ? ['openDirectory', 'createDirectory'] : ['openDirectory'], buttonLabel: what === 'place' ? say('Choose', 'Auswählen') : say('Open', 'Öffnen'),
-    message: what === 'place' ? say('Choose the folder the project folder is put into.', 'Wähle den Ordner, in den der Projektordner kommt.') : say('Choose the folder with your LaTeX files.', 'Wähle den Ordner mit deinen LaTeX-Dateien.'),
+    // The Mac shows one, the other systems the other.
+    message: text, title: text,
   })
   return { dir: filePaths[0] as string | undefined, big: undefined }
 }
@@ -264,7 +289,7 @@ answer('savePdf', async (x: unknown) => {
     })
     if (response === 0) return
   }
-  const name = `${p.title.replace(/[/:\\\0-\x1f]/g, '_').replace(/^\.+/, '').slice(0, 100) || 'Blattwerk'}.pdf`
+  const name = fit(`${p.title.replace(/[/:\\\0-\x1f]/g, '_').replace(/^\.+/, '').slice(0, 100) || 'Blattwerk'}.pdf`)
   const to = TEST ? join(DOWNLOADS, name) : (await dialog.showSaveDialog(w, { defaultPath: join(DOWNLOADS, name), filters: [{ name: 'PDF', extensions: ['pdf'] }] })).filePath
   if (to) try { await putWhole(to, pdf) } catch { dialog.showErrorBox(say('The PDF could not be saved.', 'Das PDF konnte nicht gesichert werden.'), to) }
 })
@@ -297,13 +322,20 @@ answer('lookup', async (x: unknown) => {
 })
 
 // ---- Start
-if (!app.requestSingleInstanceLock()) app.quit()
+if (BARE) void app.whenReady().then(() => {
+  const de = app.getPreferredSystemLanguages()[0]?.startsWith('de'), title = de ? 'Blattwerk startet nicht ohne seinen Schutz.' : 'Blattwerk does not start without its protection.'
+  const text = de ? 'Dieses System lässt den Sandkasten von Chromium nicht zu, oder er wurde abgeschaltet. Unter Ubuntu ab 24.04 hilft das .deb-Paket: Es meldet Blattwerk beim System an. Die AppImage-Datei kann das nicht.' : 'This system does not allow the sandbox of Chromium, or it was switched off. On Ubuntu 24.04 and newer, use the .deb package: it registers Blattwerk with the system. The AppImage can not do that.'
+  console.error(`${title}\n${text}`)
+  dialog.showErrorBox(title, text)
+  app.exit(1)
+})
+else if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => openWindow())
   app.on('activate', () => { if (app.isReady()) openWindow() })
   app.on('before-quit', () => { quitting = true })
-  // As usual on the Mac, the app stays in the Dock when its window is closed.
-  app.on('window-all-closed', () => {})
+  // As usual on the Mac, the app stays in the Dock when its window is closed. Elsewhere it ends.
+  app.on('window-all-closed', () => { if (!MAC) app.quit() })
   app.on('will-quit', () => { tex.cancel(); grammar.stop(); void grammar.end(); disk.close() })
   app.on('web-contents-created', (_, c) => { c.on('will-redirect', (e) => { if (!e.url.startsWith(HOST)) e.preventDefault() }) })
   void app.whenReady().then(async () => {

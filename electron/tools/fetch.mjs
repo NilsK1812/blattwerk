@@ -1,5 +1,6 @@
 /**
  * Gets Tectonic, biber and the LaTeX packages that come with the app into electron/vendor. Runs as part of `npm run dist`.
+ * On Linux and Windows it also builds the small program for the wall, see electron/wall.
  * Every download has a fixed version and is compared with its SHA-256. `--update` writes a new list of package files.
  */
 import { execFile, execFileSync } from 'node:child_process'
@@ -11,14 +12,16 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { samples } from './samples.mjs'
 
-const HERE = dirname(fileURLToPath(import.meta.url)), VENDOR = join(HERE, '../vendor'), SYSTEM = `${process.platform}-${process.arch}`
+const WIN = process.platform === 'win32', HERE = dirname(fileURLToPath(import.meta.url)), VENDOR = join(HERE, '../vendor'), SYSTEM = `${process.platform}-${process.arch}`
 const { systems, bundle } = JSON.parse(readFileSync(join(HERE, 'tools.json'), 'utf8')), tools = systems[SYSTEM]
 const LIST = join(HERE, 'packages.sha256'), UPDATE = process.argv.includes('--update')
 const stop = (text) => { console.error(`\n${text}\n`); process.exit(1) }
 const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex')
 if (!tools) stop(`No programs are listed for ${SYSTEM} in electron/tools/tools.json.`)
 
-const loads = join(VENDOR, 'downloads'), bin = join(VENDOR, SYSTEM), exe = process.platform === 'win32' ? '.exe' : ''
+const loads = join(VENDOR, 'downloads'), bin = join(VENDOR, SYSTEM), exe = WIN ? '.exe' : ''
+/** Its own tar also reads .zip; another one that comes first in the path may not. */
+const tar = WIN ? join(process.env.SystemRoot, 'System32/tar.exe') : 'tar'
 mkdirSync(loads, { recursive: true }); mkdirSync(bin, { recursive: true })
 
 /** Takes one processor's program out of a Mac file that holds several. */
@@ -29,7 +32,7 @@ function slice(raw, arch) {
   return stop(`No ${arch} part found.`)
 }
 for (const [name, t] of Object.entries(tools)) {
-  const archive = join(loads, `${name}-${t.version}-${SYSTEM}.tar.gz`), mark = join(bin, `${name}.from`), to = join(bin, name + exe)
+  const archive = join(loads, `${name}-${t.version}-${SYSTEM}${t.url.endsWith('.zip') ? '.zip' : '.tar.gz'}`), mark = join(bin, `${name}.from`), to = join(bin, t.file ? name : name + exe)
   if (existsSync(to) && existsSync(mark) && readFileSync(mark, 'utf8') === `${t.sha256} ${sha(to)}`) { console.log(`${name} ${t.version}: ready`); continue }
   if (!existsSync(archive) || sha(archive) !== t.sha256) {
     console.log(`${name} ${t.version}: downloading`)
@@ -38,13 +41,25 @@ for (const [name, t] of Object.entries(tools)) {
     if (sha(archive) !== t.sha256) stop(`${name}: the downloaded file is not the expected one (SHA-256 ${sha(archive)} instead of ${t.sha256}). Nothing was used.`)
   }
   const tmp = mkdtempSync(join(tmpdir(), 'blattwerk-'))
-  execFileSync('tar', ['-xzf', archive, '-C', tmp])
-  const raw = readFileSync(join(tmp, name + exe))
+  execFileSync(tar, ['-xf', archive, '-C', tmp])
+  const raw = readFileSync(join(tmp, t.file ?? name + exe))
   writeFileSync(to, t.slice ? slice(raw, t.slice) : raw)
   chmodSync(to, 0o755)
   rmSync(tmp, { recursive: true })
   writeFileSync(mark, `${t.sha256} ${sha(to)}`)
   console.log(`${name} ${t.version}: checked and unpacked`)
+}
+// ---- The wall. macOS brings one.
+if (process.platform !== 'darwin') {
+  const source = join(HERE, '../wall', WIN ? 'windows.c' : 'linux.c'), mark = join(bin, 'wall.from'), to = join(bin, `wall${exe}`), now = () => `${sha(source)} ${sha(to)}`
+  if (existsSync(to) && existsSync(mark) && readFileSync(mark, 'utf8') === now()) console.log('wall: ready')
+  else {
+    try { execFileSync('gcc', ['-O2', '-Wall', '-Wextra', '-Werror', '-s', '-o', to, source, ...(WIN ? ['-municode', '-static', '-luserenv', '-lbcrypt', '-ladvapi32', '-lole32'] : [])], { stdio: 'inherit' }) } catch { stop(`The program for the wall could not be built. It needs gcc${WIN ? ' of MinGW-w64' : ''}.`) }
+    // Under this name it stands in for biber, in a folder where LaTeX finds nothing else.
+    mkdirSync(join(bin, 'path'), { recursive: true }); cpSync(to, join(bin, 'path', `biber${exe}`))
+    writeFileSync(mark, now())
+    console.log('wall: built')
+  }
 }
 if (process.platform === 'darwin') for (const name of Object.keys(tools)) {
   const foreign = execFileSync('otool', ['-L', join(bin, name)], { encoding: 'utf8' }).split('\n').slice(1).map((l) => l.trim().split(' ')[0]).filter((l) => l && !/^\/(usr\/lib|System\/Library)\//.test(l))
@@ -59,7 +74,7 @@ const whole = () => existsSync(LIST) && files(join(packs, 'formats')).length > 0
 if (whole() && !UPDATE) console.log('packages: ready')
 else {
   const names = Object.keys(samples), tmp = mkdtempSync(join(tmpdir(), 'blattwerk-tex-'))
-  const env = { HOME: tmp, PATH: [bin, '/usr/bin', '/bin'].join(delimiter), TECTONIC_CACHE_DIR: packs, PAR_GLOBAL_TEMP: join(tmp, 'biber'), TMPDIR: tmp }
+  const env = { HOME: tmp, PATH: [bin, '/usr/bin', '/bin'].join(delimiter), TECTONIC_CACHE_DIR: packs, PAR_GLOBAL_TEMP: join(tmp, 'biber'), TMPDIR: tmp, ...(WIN ? { SystemRoot: process.env.SystemRoot, TEMP: tmp, TMP: tmp, USERPROFILE: tmp, APPDATA: tmp, LOCALAPPDATA: tmp } : {}) }
   // Always from nothing, so that the list says exactly what the samples need.
   rmSync(packs, { recursive: true, force: true }); mkdirSync(packs, { recursive: true }); mkdirSync(env.PAR_GLOBAL_TEMP)
   console.log(`packages: collecting from ${names.length} samples, this takes some minutes`)

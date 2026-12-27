@@ -1,8 +1,12 @@
 /** Reads what Tectonic, biber and LaTeX say, and finds the place in the project it belongs to. */
 import { closeGroup } from '../src/latex/scan'
 import type { Kind, Sync, TexNote } from '../src/tex'
+import { fold } from './where'
+import { WIN } from './wall'
 
 type Texts = Map<string, string>
+/** Everything below counts with the slashes of macOS and Linux. */
+const plain = (path: string) => (WIN ? path.replace(/^\\\\\?\\/, '').replaceAll('\\', '/') : path)
 const lineAt = (text: string, at: number) => text.slice(0, at).split('\n').length
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** The first place in the project a pattern matches, the file with this name first. */
@@ -16,7 +20,7 @@ function find(texts: Texts, pattern: RegExp, first = ''): { file: string; line: 
 }
 /** LaTeX leaves out the ending of files it was told to read. */
 function project(name: string, texts: Texts) {
-  const n = name.replace(/^\.\//, '').normalize('NFC'), all = [...texts.keys()]
+  const n = plain(name).replace(/^\.\//, '').normalize('NFC'), all = [...texts.keys()]
   return all.find((f) => f.normalize('NFC') === n) ?? all.find((f) => f.normalize('NFC') === `${n}.tex`) ?? all.find((f) => n.endsWith(`/${f}`) || n.endsWith(`/${f.replace(/\.tex$/, '')}`)) ?? ''
 }
 function openBracket(command: string, texts: Texts) {
@@ -34,7 +38,7 @@ const RULES: [RegExp, Kind][] = [
   [/Too many }'s|Extra }, or forgotten|Extra \\endgroup/, 'extra'], [/Environment (\S+) undefined/, 'environment'], [/Missing \$ inserted|Display math should end|allowed only in math mode/, 'math'], [/Missing [{}] inserted/, 'brace'],
   [/Extra alignment tab|Misplaced alignment tab|Misplaced \\omit|Misplaced \\noalign/, 'alignment'], [/Missing number|Illegal unit of measure|Dimension too large/, 'number'], [/missing \\item/, 'item'], [/Double (super|sub)script/, 'double'],
   [/Command (\\\S+) already defined/, 'defined'], [/Option clash for package (\S+?)\.?$/, 'clash'], [/Unknown option [`'"]([^'"]+)/, 'option'], [/Missing \\begin\{document\}/, 'nobegin'], [/Can be used only in preamble/, 'preamble'], [/no line here to end/, 'linebreak'],
-  [/Operation not permitted|Permission denied/, 'outside'], [/TeX capacity exceeded|Interwoven|Unable to (?:grow|allocate)/, 'big'],
+  [/Operation not permitted|Permission denied|\(os error (?:5|13)\)/, 'outside'], [/TeX capacity exceeded|Interwoven|Unable to (?:grow|allocate)/, 'big'],
 ]
 
 export function failure(out: string, texts: Texts, main: string): TexNote {
@@ -116,11 +120,12 @@ export function positions(raw: string, folder: string): Sync {
   const files: string[] = [], known = new Map<string, number>(), pages: number[][] = []
   const UNIT = 65536 * 72.27 / 72
   let rows: Map<string, [number, number, number, number, number]> | null = null
-  for (const l of raw.split('\n')) {
+  const top = `${plain(folder)}/`
+  for (const l of raw.split(/\r?\n/)) {
     if (l.startsWith('Input:')) {
       const m = /^Input:(\d+):(.*)$/.exec(l)!
-      const path = m[2].replace(/\/\.\//g, '/')
-      if (path.startsWith(`${folder}/`)) { known.set(m[1], files.length); files.push(path.slice(folder.length + 1)) }
+      const path = plain(m[2]).replace(/\/\.\//g, '/')
+      if (WIN ? fold(path).startsWith(fold(top)) : path.startsWith(top)) { known.set(m[1], files.length); files.push(path.slice(top.length)) }
     } else if (l[0] === '{') rows = new Map()
     else if (l[0] === '}') { if (rows) pages.push(body([...rows.values()]).flat()); rows = null } else if (rows && 'xkg$h('.includes(l[0])) {
       const m = /^.(\d+),(\d+)(?:,\d+)?:(-?\d+),(-?\d+)/.exec(l), f = m && known.get(m[1])
