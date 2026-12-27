@@ -7,10 +7,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
 const HERE = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'blattwerk-format-'))
-const load = async (entry, name) => { const outfile = join(tmp, `${name}.mjs`); await build({ entryPoints: [join(HERE, entry)], bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'error' }); return import(pathToFileURL(outfile).href) }
-const F = await load('../../src/latex/format.ts', 'core'), { format } = await load('../format.ts', 'run')
+const load = async (entry, name) => { const outfile = join(tmp, `${name}.mjs`); await build({ stdin: { contents: entry.map((x) => `export * from '${x}'`).join('\n'), resolveDir: HERE }, bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'error' }); return import(pathToFileURL(outfile).href) }
+const F = await load(['../../src/latex/format.ts'], 'core'), { format, setWall } = await load(['../format.ts', '../wall.ts'], 'run')
 rmSync(tmp, { recursive: true })
 const bin = join(HERE, '../vendor', `${process.platform}-${process.arch}`)
+setWall(bin, async (why) => { throw new Error(`There is no wall here: ${why}`) })
 
 async function run(text, { name = 'a.tex', style = { indent: 2, wrap: 0 }, files = [], chosen } = {}) {
   const p = F.prepare(name, text, files)

@@ -8,6 +8,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants, promises as fs } from 'node:fs'
+import type { Socket } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -50,11 +51,11 @@ const NET = '(allow network* (process-path (param "TECTONIC")))'
 /** On Linux: fonts, and what a connection needs. */
 const MORE = WIN ? [] : ['/etc/fonts', '/usr/share/fonts', '/usr/local/share/fonts', '/usr/share/fontconfig', '/var/cache/fontconfig', '.fonts', '.local/share/fonts'].map((x) => (isAbsolute(x) ? x : join(homedir(), x)))
 const ONLINE = WIN ? [] : ['/etc/resolv.conf', '/etc/hosts', '/etc/nsswitch.conf', '/etc/ssl', '/etc/pki', '/etc/ca-certificates', '/usr/share/ca-certificates']
-/** The start line for a program. macOS and Linux also limit the computing time and the size of files, should the app itself be gone. */
+/** The start line for a program. macOS and Linux also limit the computing time and the size of files. The fourth channel only stays open while the app lives; when it closes, the whole group ends. */
 function walled(dirs: Record<string, string>, program: string, args: string[], offline = false): [string, string[]] {
   const line = MAC ? ['/usr/bin/sandbox-exec', ...Object.entries(dirs).flatMap(([k, v]) => ['-D', `${k}=${v}`]), '-p', offline ? WALL : `${WALL}\n${NET}`, program, ...args]
     : behind({ net: !offline, read: [dirs.SRC, ...MORE, ...(offline ? [] : ONLINE)], write: [dirs.PACKAGES, dirs.OUT, dirs.TMP, dirs.LOCK], run: [dirs.TECTONIC, dirs.BIBER, dirs.STAND_IN, dirs.UNPACKED], biber: dirs.BIBER }, program, args).flat()
-  return WIN ? [line[0], line.slice(1)] : ['/bin/sh', ['-c', 'ulimit -t 1200; ulimit -f 4194304; exec "$@"', 'sh', ...line]]
+  return WIN ? [line[0], line.slice(1)] : ['/bin/sh', ['-c', 'ulimit -t 1200; ulimit -f 4194304; { read -r x; kill -9 0; } <&3 >/dev/null 2>&1 & exec "$@" 3<&-', 'sh', ...line]]
 }
 
 export class Tex {
@@ -127,7 +128,8 @@ export class Tex {
     return new Promise<{ code: number | null; out: string }>((done, fail) => {
       if (run.stopped) return done({ code: null, out: '' })
       const [command, list] = wall ? walled(wall, program, args, this.at.offline) : [program, args]
-      const child = run.child = spawn(command, list, { cwd, env, detached: !WIN, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+      const child = run.child = spawn(command, list, { cwd, env, detached: !WIN, stdio: ['ignore', 'pipe', 'pipe', ...(wall && !WIN ? ['pipe' as const] : [])], windowsHide: true })
+      child.on('exit', () => (child.stdio[3] as Socket | undefined)?.destroy())
       let out = '', rest = '', quiet = setTimeout(() => this.stop(run, 'time'), QUIET)
       const late = setTimeout(() => this.stop(run, 'time'), LONGEST)
       const take = (d: string) => {

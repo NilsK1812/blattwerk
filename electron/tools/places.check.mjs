@@ -1,14 +1,19 @@
-// Checks what happens to folders the person has chosen: npm --prefix electron run check. Everything lies in a new folder below /tmp.
+// Checks what happens to folders the person has chosen: npm --prefix electron run check. Everything lies in a new folder for temporary files.
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync, statSync, utimesSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const top = realpathSync(mkdtempSync('/tmp/blattwerk-check-')), out = join(top, 'disk.mjs')
-await build({ entryPoints: [new URL('../disk.ts', import.meta.url).pathname, new URL('../where.ts', import.meta.url).pathname], bundle: true, platform: 'node', format: 'esm', outdir: top, outExtension: { '.js': '.mjs' }, logLevel: 'error' })
-const { Disk } = await import(pathToFileURL(out)), { forbidden } = await import(pathToFileURL(join(top, 'where.mjs')))
-const HOME = join(top, 'home'), ROOT = join(HOME, 'Documents/Blattwerk'), OWN = join(HOME, 'Library/Application Support/Blattwerk'), BIN = join(top, 'bin'), UNI = join(HOME, 'Uni')
+const WIN = process.platform === 'win32', MAC = process.platform === 'darwin'
+const top = realpathSync.native(mkdtempSync(join(MAC ? '/tmp' : tmpdir(), 'blattwerk-check-'))), out = join(top, 'disk.mjs')
+await build({ entryPoints: ['../disk.ts', '../where.ts', '../../src/names.ts'].map((x) => fileURLToPath(new URL(x, import.meta.url))), outbase: fileURLToPath(new URL('..', import.meta.url)), bundle: true, platform: 'node', format: 'esm', outdir: top, entryNames: '[name]', outExtension: { '.js': '.mjs' }, logLevel: 'error' })
+const { Disk } = await import(pathToFileURL(out)), { forbidden } = await import(pathToFileURL(join(top, 'where.mjs'))), { forWindows, goodName } = await import(pathToFileURL(join(top, 'names.mjs')))
+/** The folder of a project as the app shows it: only Windows does not know the ~. */
+const shown = (...path) => (WIN ? join(HOME, ...path) : ['~', ...path].join('/'))
+const HOME = join(top, 'home'), ROOT = join(HOME, 'Documents/Blattwerk'), OWN = join(HOME, MAC ? 'Library/Application Support/Blattwerk' : WIN ? 'AppData/Roaming/Blattwerk' : '.config/Blattwerk'), BIN = join(top, 'bin'), UNI = join(HOME, 'Uni')
 for (const d of [HOME, BIN, UNI, ROOT]) mkdirSync(d, { recursive: true })
 let bins = 0, broken = false
 const open = async () => { const d = new Disk(ROOT, OWN, HOME, async (p) => { if (broken) throw new Error('no trash'); renameSync(p, join(BIN, `${++bins}`)) }, () => {}); await d.load(); return d }
@@ -21,8 +26,15 @@ const text = (name, content) => ({ name, content })
 
 try {
   // Which folders are allowed
-  for (const [dir, want] of [['/', 'system'], ['/Users', 'system'], ['/Users/a', 'home'], ['/Users/a/Library/Mail', 'system'], ['/Users/a/Library/Mobile Documents/com~apple~CloudDocs/Uni', null], ['/Users/a/Library/Mobile Documents', 'system'], ['/Users/a/.ssh', 'system'],
-    ['/System/x', 'system'], ['/Volumes', 'system'], ['/Volumes/Stick/Uni', null], ['/Users/a/Documents/Arbeit', null], ['/Users/a/X.app/Contents', 'system'], ['/Users/ab', null]]) assert.equal(forbidden(dir, '/Users/a', '/Users/a/Library/Application Support/Blattwerk'), want, dir)
+  const [H, KEPT, CASES] = MAC ? ['/Users/a', 'Library/Application Support/Blattwerk', [['/', 'system'], ['/Users', 'system'], ['/Users/a', 'home'], ['/Users/a/Library/Mail', 'system'], ['/Users/a/Library/Mobile Documents/com~apple~CloudDocs/Uni', null], ['/Users/a/Library/Mobile Documents', 'system'], ['/Users/a/.ssh', 'system'],
+    ['/System/x', 'system'], ['/Volumes', 'system'], ['/Volumes/Stick/Uni', null], ['/Users/a/Documents/Arbeit', null], ['/Users/a/X.app/Contents', 'system'], ['/Users/ab', null]]]
+    : WIN ? ['C:\\Users\\a', 'AppData\\Roaming\\Blattwerk', [['C:\\', 'system'], ['D:\\', 'system'], ['D:\\Uni', null], ['C:\\Users', 'system'], ['C:\\Users\\a', 'home'], ['c:\\users\\A', 'home'], ['C:\\Users\\a\\AppData\\Local\\x', 'system'], ['C:\\Users\\a\\OneDrive\\Dokumente\\Arbeit', null], ['C:\\Users\\a\\.ssh', 'system'],
+      [join(process.env.SystemRoot, 'System32'), 'system'], [process.env.ProgramFiles, 'system'], ['D:\\$RECYCLE.BIN\\x', 'system'], ['D:\\System Volume Information', 'system'], ['\\\\server\\share', 'system'], ['\\\\server\\share\\Uni', null], ['\\\\?\\C:\\Uni', 'system'], ['C:\\Users\\ab', null]]]
+      : ['/home/a', '.config/Blattwerk', [['/', 'system'], ['/home', 'system'], ['/home/a', 'home'], ['/home/a/.config/x', 'system'], ['/home/a/snap/x', 'system'], ['/home/a/Dokumente/Arbeit', null], ['/home/a/Library/x', null], ['/etc/x', 'system'], ['/media', 'system'], ['/media/a/Stick/Uni', null], ['/run/media/a/Stick', null], ['/run/user/1000', 'system'], ['/usr/share/x', 'system'], ['/home/ab', null]]]
+  for (const [dir, want] of CASES) assert.equal(forbidden(dir, H, join(H, KEPT)), want, dir)
+  // Names Windows can not hold
+  for (const [name, want] of [['main.tex', 'main.tex'], ['Größe 1.tex', 'Größe 1.tex'], ['a:b?.tex', 'a_b_.tex'], ['a\\b', 'a_b'], ['nul.tex', 'nul_.tex'], ['COM1', 'COM1_'], ['console.tex', 'console.tex'], ['Ende. ', 'Ende__'], ['CON .txt', 'CON_ .txt']]) assert.equal(forWindows(name), want, name)
+  assert.equal(goodName('teil/aux.tex'), WIN ? 'teil/aux_.tex' : 'teil/aux.tex')
 
   // A list as the version before this one wrote it
   make(join(ROOT, 'Alt'), { 'main.tex': 'alt' })
@@ -33,12 +45,12 @@ try {
   assert.deepEqual(d.data.projects.map((p) => [p.id, p.title, p.tags.join(), p.modified, p.place, p.away]), [['old-1', 'Alt: schön', 't1', 6, undefined, undefined]])
 
   // Opening a folder changes nothing in it
-  const A = join(UNI, 'Arbeit'); make(A, { 'main.tex': 'a\r\nb\r\n', 'kapitel/eins.tex': 'eins', '.latexmkrc': 'x', '.git/HEAD': 'ref' }); symlinkSync('main.tex', join(A, 'link')); utimesSync(join(A, 'main.tex'), 1e9, 1e9)
+  const A = join(UNI, 'Arbeit'); make(A, { 'main.tex': 'a\r\nb\r\n', 'kapitel/eins.tex': 'eins', '.latexmkrc': 'x', '.git/HEAD': 'ref' }); if (!WIN) symlinkSync('main.tex', join(A, 'link')); utimesSync(join(A, 'main.tex'), 1e9, 1e9)
   const before = tree(A)
   let got = await d.open(A); const id = got.id
-  assert.ok(id && !got.no); assert.equal(titled(d, 'Arbeit').place, '~/Uni/Arbeit'); assert.equal(tree(A), before)
+  assert.ok(id && !got.no); assert.equal(titled(d, 'Arbeit').place, shown('Uni', 'Arbeit')); assert.equal(tree(A), before)
   assert.equal((await d.open(A)).id, id)
-  for (const [dir, no] of [[UNI, 'nested'], [join(A, 'kapitel'), 'nested'], [ROOT, 'nested'], [HOME, 'home'], [join(HOME, 'Documents'), 'nested'], ['/usr', 'system'], [join(UNI, 'nein'), 'missing']]) assert.equal((await d.open(dir)).no, no, dir)
+  for (const [dir, no] of [[UNI, 'nested'], [join(A, 'kapitel'), 'nested'], [ROOT, 'nested'], [HOME, 'home'], [join(HOME, 'Documents'), 'nested'], [WIN ? process.env.SystemRoot : '/usr', 'system'], [join(UNI, 'nein'), 'missing']]) assert.equal((await d.open(dir)).no, no, dir)
   // Writing keeps the line ends, and another title does not rename the folder
   await d.save(change(id, { title: 'Neuer Titel' }, [{ name: 'main.tex', was: text('main.tex', 'a\nb\n'), now: text('main.tex', 'a\nc\n') }], ['t1']))
   assert.equal(readFileSync(join(A, 'main.tex'), 'utf8'), 'a\r\nc\r\n'); assert.ok(existsSync(A)); assert.equal(titled(d, 'Neuer Titel').id, id)
@@ -67,7 +79,7 @@ try {
   const parts = []; got = await d.move(id, B, (x) => parts.push(x)); assert.ok(!got.no && !got.left, got.no); assert.equal(parts.at(-1), 1)
   assert.equal(tree(join(B, 'Arbeit 2')), orig); assert.equal(tree(join(B, 'Arbeit')).split(':')[1], 'bleibt'); assert.ok(!existsSync(A)); assert.equal(tree(join(BIN, String(bins))), orig); assert.equal(titled(d, 'Neuer Titel').id, id)
   // Without a Trash the original stays, and does not come back as a second project
-  broken = true; got = await d.move('old-1', B, none); broken = false; assert.equal(got.left, '~/Documents/Blattwerk/Umbenannt'); assert.ok(existsSync(join(ROOT, 'Umbenannt/main.tex')) && existsSync(join(B, 'Umbenannt/main.tex'))); await d.scan(); d.close(); d = await open(); assert.equal(d.data.projects.length, 2)
+  broken = true; got = await d.move('old-1', B, none); broken = false; assert.equal(got.left, shown('Documents', 'Blattwerk', 'Umbenannt')); assert.ok(existsSync(join(ROOT, 'Umbenannt/main.tex')) && existsSync(join(B, 'Umbenannt/main.tex'))); await d.scan(); d.close(); d = await open(); assert.equal(d.data.projects.length, 2)
   // Back into the usual folder
   assert.equal((await d.move('old-1', ROOT, none)).id, 'old-1'); assert.equal(titled(d, 'Umbenannt').place, undefined)
 
@@ -75,7 +87,7 @@ try {
   assert.equal((await d.setBase(HOME)).no, 'home'); assert.ok(!(await d.setBase(B)).no); assert.equal(titled(d, 'Neuer Titel').place, undefined); assert.match(titled(d, 'Umbenannt').place, /Documents/)
   const fresh = (pid, title, more = {}) => ({ ...NONE, added: [{ id: pid, title, created: 1, modified: 1, tags: [], files: [text('main.tex', title)], ...more }] })
   await d.save(fresh('n1', 'Arbeit')); assert.ok(existsSync(join(B, 'Arbeit 3/main.tex'))); assert.equal(readFileSync(join(B, 'Arbeit/fremd.txt'), 'utf8'), 'bleibt')
-  await d.save(fresh('n2', 'Woanders', { into: 'k1' }), new Map([['k1', UNI]])); assert.ok(existsSync(join(UNI, 'Woanders/main.tex'))); assert.equal(titled(d, 'Woanders').place, '~/Uni/Woanders'); assert.equal(titled(d, 'Woanders').into, undefined)
+  await d.save(fresh('n2', 'Woanders', { into: 'k1' }), new Map([['k1', UNI]])); assert.ok(existsSync(join(UNI, 'Woanders/main.tex'))); assert.equal(titled(d, 'Woanders').place, shown('Uni', 'Woanders')); assert.equal(titled(d, 'Woanders').into, undefined)
   assert.equal((await d.save(fresh('n3', 'Nirgends', { into: 'unknown' }))).problem, 'away'); assert.ok(!titled(d, 'Nirgends'))
   await assert.rejects(d.save(change('n1', { place: '/etc' })))
   // While that folder is away, the usual one takes over
@@ -85,6 +97,22 @@ try {
 
   // What a crash leaves behind is cleared away
   d.close(); const rest = join(UNI, '.blattwerk-00000000-0000-0000-0000-000000000000'); make(rest, { 'x.tex': 'halb' }); writeFileSync(join(OWN, 'projects.json'), JSON.stringify({ ...state(), half: [rest, UNI] })); d = await open(); assert.ok(!existsSync(rest) && existsSync(UNI)); assert.equal(state().half, undefined)
+
+  // Another program holds a file for a moment: Windows refuses, the app tries again, and nothing gets lost
+  if (WIN) {
+    const E = join(UNI, 'Gesperrt'); make(E, { 'main.tex': 'alt', 'CaSe.tex': 'x' }); const { id: locked } = await d.open(E), file = join(E, 'main.tex')
+    const hold = async (ms, name, now) => {
+      const child = spawn('powershell', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${file}','Open','Read','None');'held';Start-Sleep -Milliseconds ${ms};$f.Close()`], { stdio: ['ignore', 'pipe', 'inherit'] })
+      await new Promise((ok) => child.stdout.once('data', ok)); const got = await d.save(change(locked, {}, [{ name, was: text(name, readName), now: text(name, now) }])); await new Promise((ok) => child.once('exit', ok)); return got
+    }
+    let readName = 'alt'; assert.equal((await hold(700, 'main.tex', 'neu')).problem, undefined); assert.equal(readFileSync(file, 'utf8'), 'neu')
+    readName = 'neu'; const got = await hold(6000, 'main.tex', 'neuer'); assert.ok(got.problem); assert.equal(readFileSync(file, 'utf8'), 'neu'); assert.deepEqual(readdirSync(E).sort(), ['CaSe.tex', 'main.tex'])
+    // Upper and lower case are the same file there, and a path may be longer than 260 letters
+    assert.ok((await d.save(change(locked, {}, [{ name: 'case.tex', was: null, now: text('case.tex', 'y') }]))).problem); assert.equal(readFileSync(join(E, 'CaSe.tex'), 'utf8'), 'x')
+    const deep = `${Array(4).fill('Ein ziemlich langer Ordnername mit Umlauten äöüß und Leerzeichen, wie er vorkommt').join('/')}/Grüße.tex`
+    assert.equal((await d.save(change(locked, {}, [{ name: deep, was: null, now: text(deep, 'tief') }]))).problem, undefined); assert.equal(readFileSync(join(E, deep), 'utf8'), 'tief')
+    assert.ok(!(await d.move(locked, B, none)).no); assert.equal(readFileSync(join(B, 'Gesperrt', deep), 'utf8'), 'tief')
+  }
 
   // Files that are only in iCloud: neither shown as empty, nor taken for deleted, nor written over
   if (process.platform === 'darwin') {
