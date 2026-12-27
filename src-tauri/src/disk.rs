@@ -129,6 +129,11 @@ pub fn put_whole(path: &Path, raw: &[u8]) -> io::Result<()> {
     sync_dir(&up(path))
 }
 
+/// Puts a copy of a finished file in its place in a single step.
+pub fn copy_whole(from: &Path, to: &Path) -> io::Result<()> {
+    let t = temp(&up(to));
+    fs::copy(from, &t).and_then(|_| File::open(&t)?.sync_all()).and_then(|()| fs::rename(&t, to)).inspect_err(|_| { let _ = fs::remove_file(&t); })
+}
 fn mime(end: &str) -> &'static str {
     match end { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", "svg" => "image/svg+xml", "pdf" => "application/pdf", _ => "application/octet-stream" }
 }
@@ -236,6 +241,7 @@ impl Disk {
     pub fn has(&self, id: &str, name: &str) -> bool { self.find(id).is_some_and(|i| self.projects[i].known.contains_key(name)) }
     /// Where a project lies and what is in it, with the marks of its files.
     pub fn files(&self, id: &str) -> Option<(PathBuf, BTreeMap<String, Hash>)> { let p = &self.projects[self.find(id)?]; Some((self.folder_of(id)?, p.known.iter().map(|(n, k)| (n.clone(), k.hash)).collect())) }
+    pub fn title(&self, id: &str) -> Option<String> { Some(self.projects[self.find(id)?].at.title.clone()) }
     pub fn ids(&self) -> Vec<String> { self.projects.iter().map(|p| p.at.id.clone()).collect() }
     /// Does it lie where new projects go? Only there the folder follows the name of the project.
     fn usual(&self, at: &Listed) -> bool { up(&self.dir_of(at)) == *self.base.as_ref().unwrap_or(&self.real) }

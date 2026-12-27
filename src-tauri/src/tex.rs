@@ -86,6 +86,7 @@ fn text(p: PathBuf) -> String { fs::read(p).map(|b| String::from_utf8_lossy(&b).
 impl Tex {
     fn dir(&self, id: &str) -> PathBuf { self.work.join("build").join(key(id)) }
     pub fn cancel(&self) { self.turn.fetch_add(1, SeqCst); *self.leash.lock().unwrap() = None }
+    pub fn pdf(&self, id: &str) -> PathBuf { self.dir(id).join("last.pdf") }
     pub fn made(&self, id: &str, sync: bool) -> io::Result<Vec<u8>> { fs::read(self.dir(id).join(if sync { "last.synctex.gz" } else { "last.pdf" })) }
     pub fn last(&self, id: &str, job: &Job) -> Option<Known> {
         let l: Last = serde_json::from_slice(&fs::read(self.dir(id).join("last.json")).ok()?).ok()?;

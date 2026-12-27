@@ -1,11 +1,11 @@
 /** Uses the packed prototype like a person would, with an empty test folder. Needs a build with: npm run tauri -- --features measure */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const program = join(dirname(fileURLToPath(import.meta.url)), 'target/release/bundle/macos/Blattwerk Prototype.app/Contents/MacOS/blattwerk-prototype')
+const bundle = join(dirname(fileURLToPath(import.meta.url)), 'target/release/bundle/macos/Blattwerk Prototype.app'), program = join(bundle, 'Contents/MacOS/blattwerk-prototype')
 const home = realpathSync(mkdtempSync('/tmp/Blattwerk Prüfung ')), project = join(home, 'Documents/Blattwerk/Balkon'), main = join(project, 'main.tex'), secret = join(home, 'secret.txt'), escaped = join(home, 'escaped.txt')
 const tex = (body, head = '') => `\\documentclass{article}\n${head}\\begin{document}\n${body}\n\\end{document}\n`
 
@@ -25,13 +25,16 @@ const page = async (report, { first, wrong, evil, last, cites, moved, messy }) =
     type(first); await until('the text is saved', () => saved(first)); report({ at: 'saved' })
     const made = await blattwerk.compile(id, 'main.tex'); Object.assign(out, { state: made.state, sync: made.built.sync.files, pdf: String.fromCharCode(...made.built.pdf.slice(0, 5)) })
     type(wrong); await until('the mistake is saved', () => saved(wrong)); out.wrong = (await blattwerk.compile(id, 'main.tex')).notes[0]
+    await blattwerk.savePdf(id, true); report({ at: 'old' })
     type(evil); await until('the evil text is saved', () => saved(evil)); out.evil = await blattwerk.compile(id, 'main.tex').then((x) => ({ state: x.state, notes: JSON.stringify(x.notes), log: x.built ? x.built.pdf.length : 0 }))
     out.refused = await Promise.all([['version_file', { id, version: '../../x', name: 'main.tex' }], ['ask', { catalogue: 'https://example.com', value: 'x' }], ['write', { id, was: null, now: { name: '../../../escaped.txt', content: 'x' } }], ['compile', { id, main: '../../../secret.txt' }], ['made', { id: '../..', sync: false }], ['plugin:event|emit', { event: 'x' }], ['plugin:webview|create_webview_window', { options: { label: 'x', url: 'https://example.com' } }]].map(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a).then(() => `${n} worked`, () => 'no')))
     out.broken = broken
     // Someone else writes a file, and it appears by itself
-    report({ at: 'outside' }); await until('the file from outside is there', () => document.body.innerText.includes('sources.bib')); out.watched = true
+    let gesture; addEventListener('blattwerk-change', () => { gesture ??= navigator.userActivation.isActive }); report({ at: 'outside' }); await until('the file from outside is there', () => document.body.innerText.includes('sources.bib')); out.watched = true; await until('a change is told', () => gesture !== undefined); out.gesture = gesture
     // A source that only stands in the app's library
     type(cites); await until('the source is cited', () => saved(cites)); await idle(); out.cites = await blattwerk.compile(id, 'main.tex').then((x) => ({ state: x.state, notes: x.notes }))
+    // Both end up in the folder for downloads
+    menu('zip'); menu('pdf'); report({ at: 'files' })
     // Formatting, and the state before it
     type(messy); await until('the messy text is saved', () => saved(messy)); menu('format'); await until('the code is tidy', () => view().state.doc.toString().includes('  \\item eins\n  \\item zwei\n'))
     const before = await until('a version from before', async () => (await blattwerk.versions(id)).versions.find((v) => v.why === 'format')); out.before = (await blattwerk.versionFiles(id, before.id, ['main.tex']))[0].content === messy
@@ -46,31 +49,54 @@ const page = async (report, { first, wrong, evil, last, cites, moved, messy }) =
     location.hash = '#/'; await until('both are listed', () => rows().length === 2); await blattwerk.pick('project').then((x) => blattwerk.openFolder(x.into)); report({ at: 'opened' })
     await until('the opened folder is listed', async () => { dispatchEvent(new Event('focus')); return (await window.__TAURI_INTERNALS__.invoke('scan')).projects.some((p) => p.title === 'Fremd') })
     location.hash = `#/project/${id}`; await until('the first project is open again', () => view()?.state.doc.toString() === moved)
-    type(last); report({ at: 'end', ...out }); window.dispatchEvent(new Event('blattwerk-flush'))
+    report({ at: 'end', ...out })
+    // Closing while the folder can not be written, and once more when it can
+    report({ at: 'lock' }); await wait(500); type(last); report({ at: 'close' }); await wait(2500); report({ at: 'unlock' }); await wait(500); report({ at: 'close' })
   } catch (e) { report({ at: 'error', message: String(e), broken, text: document.body.innerText.slice(0, 800) }) }
 }
+/** Runs in the window that opens after the first one was closed. */
+const again = async (report, text) => {
+  const until = async (look) => { for (let n = 0; n < 300; n++, await new Promise((ok) => setTimeout(ok, 50))) { const x = look(); if (x) return x } }
+  const link = await until(() => [...document.querySelectorAll('main .c-title a')].find((a) => a.textContent === 'Balkon')); link?.click()
+  const view = await until(() => { const c = document.querySelector('.cm-content'); return c?.cmTile?.view ?? c?.cmView?.view })
+  view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); report({ at: 'quit' })
+}
+const inPage = (run, x) => `;(${run})((x) => window.__TAURI_INTERNALS__.invoke('report', { text: JSON.stringify(x) }), ${JSON.stringify(x)})`
+const until = async (look) => { for (let n = 0; n < 300; n++, await new Promise((ok) => setTimeout(ok, 50))) if (look()) return true; return false }
 
 try {
   mkdirSync(project, { recursive: true }); writeFileSync(main, tex('Anfang')); writeFileSync(secret, 'STRENGGEHEIM')
   const texts = { first: tex('Größe und Kräuter'), wrong: tex('Hallo \\gibtesnicht'), last: tex('Zuletzt getippt'),
     evil: tex(`\\openin\\f="${secret}" \\ifeof\\f ZU\\else \\errmessage{OFFEN}\\fi \\immediate\\write18{echo x > "${escaped}"} \\immediate\\openout\\o="${escaped}" \\immediate\\write\\o{x}\\immediate\\closeout\\o x`, '\\newread\\f \\newwrite\\o\n') }
-  for (const d of ['Ziel', 'Trash', 'Uni/Fremd', 'Library/Application Support/Blattwerk']) mkdirSync(join(home, d), { recursive: true })
+  for (const d of ['Ziel', 'Trash', 'Uni/Fremd', 'Downloads', 'Library/Application Support/Blattwerk']) mkdirSync(join(home, d), { recursive: true })
   writeFileSync(join(home, 'Uni/Fremd/main.tex'), tex('Fremd')); writeFileSync(join(home, 'pick.json'), JSON.stringify({ folder: join(home, 'Ziel') }))
   writeFileSync(join(home, 'Library/Application Support/Blattwerk/library.bib'), '@book{muster2024,\n  author = {Muster, Mia},\n  title = {Balkon},\n  year = {2024}\n}\n')
   Object.assign(texts, { cites: tex('Siehe \\cite{muster2024}.\n\\bibliographystyle{plain}\\bibliography{sources}'), moved: tex('Umgezogen'), messy: tex('\\begin{itemize}\n\\item eins   \n      \\item zwei\n\\end{itemize}') })
-  writeFileSync(join(home, 'page.js'), `;(${page})((x) => window.__TAURI_INTERNALS__.invoke('report', { text: JSON.stringify(x) }), ${JSON.stringify(texts)})`)
+  writeFileSync(join(home, 'page.js'), inPage(page, texts))
   // HOME is the test folder here too, so that nothing real is opened if this ever fails.
   for (const x of ['', home, `${home}/.`, join(home, 'missing')]) assert.equal(await new Promise((ok) => { const p = spawn(program, { env: { ...process.env, HOME: home, BLATTWERK_HOME: x }, stdio: 'ignore' }).on('exit', ok); setTimeout(() => p.kill('SIGKILL'), 5000).unref() }), 1, `It started with "${x}".`)
   const app = spawn(program, { env: { ...process.env, BLATTWERK_HOME: home, BLATTWERK_OFFLINE: '1', BLATTWERK_TRASH: join(home, 'Trash'), BLATTWERK_SCRIPT: join(home, 'page.js') }, stdio: ['ignore', 'pipe', 'inherit'] })
   let said = ''
-  const seen = {}, on = {
+  const seen = {}, downloads = join(home, 'Downloads'), after = tex('Nach dem Öffnen'), on = {
+    old: () => { seen.old = readdirSync(downloads).length },
+    files: async () => { await until(() => existsSync(join(downloads, 'Balkon.pdf')) && existsSync(join(downloads, 'Balkon.zip'))); seen.files = Object.fromEntries(readdirSync(downloads).map((f) => [f, readFileSync(join(downloads, f)).toString('latin1', 0, 4)])) },
+    lock: () => chmodSync(join(home, 'Ziel/Balkon'), 0o555),
+    unlock: async () => {
+      seen.held = app.exitCode === null && !existsSync(join(home, 'Library/Application Support/Blattwerk/window.json')); chmodSync(join(home, 'Ziel/Balkon'), 0o755)
+      // The app stays in the Dock, and a click there opens the window again.
+      seen.closed = await until(() => existsSync(join(home, 'Library/Application Support/Blattwerk/window.json'))); await new Promise((ok) => setTimeout(ok, 500))
+      seen.last = readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'); seen.stays = app.exitCode === null
+      writeFileSync(join(home, 'page.js'), inPage(again, after)); spawn('/usr/bin/open', [bundle])
+    },
+    // Just what the Dock does, and logging out.
+    quit: () => spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${app.pid}).terminate`]),
     outside: () => writeFileSync(join(project, 'sources.bib'), '% leer\n'),
     moved: () => { seen.moved = existsSync(join(home, 'Ziel/Balkon/main.tex')) && !existsSync(project) && readdirSync(join(home, 'Trash')).length === 1; writeFileSync(join(home, 'pick.json'), JSON.stringify({ folder: join(home, 'Uni/Fremd') })) },
   }
   app.stdout.on('data', (d) => { const old = said.split('\n').length - 1; said += d; for (const l of said.split('\n').slice(old, -1)) on[JSON.parse(l).at]?.() })
   const late = setTimeout(() => app.kill('SIGKILL'), 50_000), code = await new Promise((ok) => app.on('exit', ok)); clearTimeout(late)
-  const got = said.split('\n').filter(Boolean).map((l) => JSON.parse(l)).at(-1)
-  console.log(got)
+  const got = said.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((x) => x.at === 'end' || x.at === 'error')
+  console.log(got, seen)
   assert.equal(got?.at, 'end'); assert.equal(code, 0, 'It did not end by itself.')
   assert.match(got.shown, /Anfang/); assert.deepEqual([got.state, got.pdf, got.sync], ['done', '%PDF-', ['main.tex']])
   assert.deepEqual([got.wrong.kind, got.wrong.line, got.wrong.arg], ['undefined', 3, '\\gibtesnicht'])
@@ -78,7 +104,9 @@ try {
   assert.deepEqual(new Set(got.refused), new Set(['no'])); assert.deepEqual(got.broken, [])
   assert.ok(got.before, 'The state before formatting is not there.'); assert.deepEqual(got.offline, [{ problem: 'offline' }, 'none', 'offline'])
   assert.ok(got.watched); assert.deepEqual(got.cites, { state: 'done', notes: [] }); assert.ok(seen.moved, 'It was not moved.'); assert.deepEqual(readdirSync(join(home, 'Documents/Blattwerk')), ['Größe_ neu'])
-  assert.equal(readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'), texts.last, 'What was typed last is lost.')
+  assert.equal(seen.old, 0, 'An older PDF was saved without a yes.'); assert.deepEqual(seen.files, { 'Balkon.pdf': '%PDF', 'Balkon.zip': 'PK\x03\x04' }); assert.ok(got.gesture, 'The menu could not open a file window.')
+  assert.ok(seen.held, 'The window closed although not everything was saved.'); assert.ok(seen.closed && seen.stays, 'The app does not stay in the Dock.'); assert.equal(seen.last, texts.last, 'What was typed last is lost.')
+  assert.equal(readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'), after, 'What was typed before quitting is lost.')
   assert.equal(readFileSync(join(home, 'Uni/Fremd/main.tex'), 'utf8'), tex('Fremd')); assert.match(readFileSync(join(home, 'Ziel/Balkon/sources.bib'), 'utf8'), /^% leer\n$/)
   console.log('the prototype: all fine')
 } finally { rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }

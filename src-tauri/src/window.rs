@@ -1,0 +1,295 @@
+//! The menu bar, the one window and its end, and the windows of the system, like electron/main.ts.
+use crate::{disk, App};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{atomic::{AtomicBool, AtomicI32, Ordering::SeqCst}, mpsc::{channel, Sender}, Mutex};
+use std::time::Duration;
+use tauri::menu::{AboutMetadata, IsMenuItem, MenuBuilder, MenuItem, PredefinedMenuItem as Usual, Submenu};
+use tauri::webview::{Color, DownloadEvent, NewWindowResponse, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Theme, Url, WebviewUrl, WebviewWindow, WindowEvent, Wry};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+#[derive(Default)]
+pub struct Frame {
+    items: Mutex<Vec<MenuItem<Wry>>>,
+    /// What stands behind the # in the page's address, and whether the open file is one that can be formatted. Only the page knows.
+    at: Mutex<(String, bool)>,
+    zoom: AtomicI32,
+    closing: AtomicBool,
+    quitting: AtomicBool,
+    pub flushed: Mutex<Option<Sender<bool>>>,
+    /// Files the page has made, on their way: where they lie for now and what they are called.
+    coming: Mutex<HashMap<String, (PathBuf, String)>>,
+}
+
+pub fn tell(h: &AppHandle, name: &str, detail: Value) { if let Some(w) = h.get_webview_window("main") { let _ = w.eval(format!("dispatchEvent(new CustomEvent('blattwerk-{name}', {{ detail: {detail} }}))")); } }
+fn open(args: &[&Path]) -> bool { Command::new("/usr/bin/open").args(args).status().is_ok_and(|s| s.success()) }
+pub fn reveal(dir: &Path) -> bool { open(&[Path::new("-R"), dir]) }
+fn outside(url: &Url) { if ["http", "https", "mailto"].contains(&url.scheme()) { let _ = Command::new("/usr/bin/open").arg(url.as_str()).spawn(); } }
+
+// ---- Windows of the system. A test can not use them; then a file in its folder says what the person chooses.
+impl App {
+    pub fn chosen(&self) -> Option<Value> { std::fs::read(self.home.join("pick.json")).ok().and_then(|x| serde_json::from_slice(&x).ok()) }
+    /// Asks before something that can go wrong. The return key stands for the safe answer.
+    pub fn confirm(&self, w: &WebviewWindow, key: &str, title: &str, text: &str, safe: &str, risky: &str) -> bool {
+        if let Some(t) = self.chosen() { return t[key] == true }
+        !w.dialog().message(text).title(title).kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom(safe.into(), risky.into())).parent(w).blocking_show()
+    }
+    fn complain(&self, w: &WebviewWindow, title: &str, text: &str) {
+        if self.chosen().is_some() { eprintln!("{title} {text}") } else { w.dialog().message(text).title(title).kind(MessageDialogKind::Error).parent(w).blocking_show(); }
+    }
+    /// Asks where to save a finished file and puts a copy there.
+    fn hand_out(&self, w: &WebviewWindow, from: &Path, name: &str) {
+        let downloads = self.home.join("Downloads");
+        let to = if self.chosen().is_some() { Some(downloads.join(name)) } else {
+            let end = name.rsplit('.').next().unwrap_or_default();
+            w.dialog().file().set_parent(w).set_directory(downloads).set_file_name(name).add_filter(end.to_uppercase(), &[end]).blocking_save_file().and_then(|x| x.into_path().ok())
+        };
+        if let Some(to) = to { if disk::copy_whole(from, &to).is_err() { self.complain(w, self.say("The file could not be saved.", "Die Datei konnte nicht gesichert werden."), &to.display().to_string()) } }
+    }
+    pub fn save_pdf(&self, w: &WebviewWindow, id: &str, title: &str, old: bool) {
+        let pdf = self.tex.pdf(id);
+        if !pdf.exists() { return self.complain(w, self.say("There is no PDF yet.", "Es gibt noch kein PDF."), self.say("LaTeX found a mistake in the document. It is shown under “Notes”.", "LaTeX hat im Dokument einen Fehler gefunden. Er steht unter „Hinweise“.")) }
+        if old && !self.confirm(w, "old", self.say("This text could not be turned into a PDF.", "Aus dem jetzigen Text ließ sich kein PDF erstellen."), self.say("The last PDF that worked is older than your text.", "Das letzte funktionierende PDF ist älter als dein Text."), self.say("Cancel", "Abbrechen"), self.say("Save the older PDF", "Älteres PDF sichern")) { return }
+        self.hand_out(w, &pdf, &pdf_name(title));
+    }
+}
+fn pdf_name(title: &str) -> String {
+    let name: String = title.chars().map(|c| if matches!(c, '/' | ':' | '\\') || c.is_control() { '_' } else { c }).collect::<String>().trim_start_matches('.').chars().take(100).collect();
+    format!("{}.pdf", if name.is_empty() { "Blattwerk" } else { &name })
+}
+
+// ---- Menu bar
+/// What works everywhere. All the rest needs an open project.
+const ALWAYS: &[&str] = &["settings", "new", "openFolder", "export", "restore", "finder", "undo", "redo", "zoomReset", "zoomIn", "zoomOut", "help", "licenses"];
+fn enabled(name: &str, at: &str, formattable: bool) -> bool {
+    let inside = at.strip_prefix("#/project/").is_some_and(|x| !x.is_empty());
+    ALWAYS.contains(&name) || match name { "lookup" => inside || at.starts_with("#/library"), "format" => inside && formattable, _ => inside }
+}
+fn refresh(app: &App) { let at = app.frame.at.lock().unwrap().clone(); for i in app.frame.items.lock().unwrap().iter() { let _ = i.set_enabled(enabled(i.id().as_ref(), &at.0, at.1)); } }
+pub fn here(app: &App, hash: String) { app.frame.at.lock().unwrap().0 = hash; refresh(app) }
+pub fn formattable(app: &App, on: bool) { app.frame.at.lock().unwrap().1 = on; refresh(app) }
+
+pub fn build_menu(h: &AppHandle) -> tauri::Result<()> {
+    let app = h.state::<App>();
+    let (mut items, at, say) = (vec![], app.frame.at.lock().unwrap().clone(), |en, de| app.say(en, de));
+    let mut go = |en, de, name: &str, key: &str| -> tauri::Result<MenuItem<Wry>> {
+        let i = MenuItem::with_id(h, name, say(en, de), enabled(name, &at.0, at.1), Some(key).filter(|k| !k.is_empty()))?;
+        items.push(i.clone());
+        Ok(i)
+    };
+    let line = Usual::separator(h)?;
+    let menu = |label: &str, all: &[&dyn IsMenuItem<Wry>]| Submenu::with_items(h, label, true, all);
+    let about = AboutMetadata { name: Some("Blattwerk".into()), version: Some(h.package_info().version.to_string()), copyright: Some(say("Your LaTeX writing space", "Dein Platz für LaTeX-Texte").into()), ..Default::default() };
+    let own = menu("Blattwerk", &[
+        &Usual::about(h, Some(say("About Blattwerk", "Über Blattwerk")), Some(about))?, &line, &go("Settings…", "Einstellungen…", "settings", "Cmd+,")?, &line,
+        &Usual::services(h, Some(say("Services", "Dienste")))?, &line,
+        &Usual::hide(h, Some(say("Hide Blattwerk", "Blattwerk ausblenden")))?, &Usual::hide_others(h, Some(say("Hide Others", "Andere ausblenden")))?, &Usual::show_all(h, Some(say("Show All", "Alle einblenden")))?, &line,
+        &Usual::quit(h, Some(say("Quit Blattwerk", "Blattwerk beenden")))?,
+    ])?;
+    let file = menu(say("File", "Ablage"), &[
+        &go("New Project…", "Neues Projekt…", "new", "Cmd+N")?, &go("New File…", "Neue Datei…", "newFile", "Shift+Cmd+N")?, &go("Upload Files…", "Dateien hochladen…", "upload", "Cmd+O")?, &go("Version History…", "Versionsverlauf…", "history", "")?, &line,
+        &go("Open Folder…", "Ordner öffnen…", "openFolder", "Shift+Cmd+O")?, &go("Move Project…", "Projekt verschieben…", "move", "")?, &line,
+        &go("Export Backup…", "Backup exportieren…", "export", "")?, &go("Import Backup…", "Backup importieren…", "restore", "")?, &line,
+        &go("Save as PDF…", "Als PDF sichern…", "pdf", "Cmd+P")?, &go("Save as .zip…", "Als .zip sichern…", "zip", "")?, &line,
+        &go("Show in Finder", "Im Finder zeigen", "finder", "Shift+Cmd+R")?, &line,
+        &Usual::close_window(h, Some(say("Close Window", "Fenster schließen")))?,
+    ])?;
+    let edit = menu(say("Edit", "Bearbeiten"), &[
+        &go("Undo", "Widerrufen", "undo", "Cmd+Z")?, &go("Redo", "Wiederholen", "redo", "Shift+Cmd+Z")?, &line,
+        &Usual::cut(h, Some(say("Cut", "Ausschneiden")))?, &Usual::copy(h, Some(say("Copy", "Kopieren")))?, &Usual::paste(h, Some(say("Paste", "Einsetzen")))?, &Usual::select_all(h, Some(say("Select All", "Alles auswählen")))?, &line,
+        &go("Find and Replace…", "Suchen und ersetzen…", "find", "Cmd+F")?, &go("Search All Files…", "Alle Dateien durchsuchen…", "searchAll", "Shift+Cmd+F")?, &line,
+        &go("Add Source by DOI or ISBN…", "Quelle per DOI oder ISBN hinzufügen…", "lookup", "")?, &go("Count Words…", "Wörter zählen…", "words", "")?, &go("Grammar Check", "Grammatikprüfung", "grammar", "")?,
+    ])?;
+    let format = menu("Format", &[&go("Format Code", "Code formatieren", "format", "Shift+Cmd+I")?])?;
+    let view = menu(say("View", "Darstellung"), &[
+        &go("Create PDF", "PDF erstellen", "compile", "Cmd+S")?, &go("Stop", "Abbrechen", "cancel", "")?, &line,
+        &go("Show PDF", "PDF zeigen", "real", "")?, &go("Show Quick Preview", "Schnelle Vorschau zeigen", "quick", "")?, &line,
+        &go("Actual Size", "Originalgröße", "zoomReset", "Cmd+0")?, &go("Zoom In", "Vergrößern", "zoomIn", "Cmd+=")?, &go("Zoom Out", "Verkleinern", "zoomOut", "Cmd+-")?, &line,
+        &Usual::fullscreen(h, Some(say("Toggle Full Screen", "Vollbild ein/aus")))?,
+    ])?;
+    let window = menu(say("Window", "Fenster"), &[
+        &Usual::minimize(h, Some(say("Minimize", "Im Dock ablegen")))?, &Usual::maximize(h, Some(say("Zoom", "Zoomen")))?, &line, &Usual::bring_all_to_front(h, Some(say("Bring All to Front", "Alle nach vorne bringen")))?,
+    ])?;
+    let help = menu(say("Help", "Hilfe"), &[&go("How It Works", "So funktioniert es", "help", "")?, &go("Licenses", "Lizenzen", "licenses", "")?])?;
+    h.set_menu(MenuBuilder::new(h).items(&[&own, &file, &edit, &format, &view, &window, &help]).build()?)?;
+    #[cfg(target_os = "macos")]
+    { window.set_as_windows_menu_for_nsapp()?; help.set_as_help_menu_for_nsapp()? }
+    *app.frame.items.lock().unwrap() = items;
+    // The page can have moved on in the meantime.
+    refresh(&app);
+    Ok(())
+}
+pub fn picked(h: &AppHandle, name: &str) {
+    let (h, name) = (h.clone(), name.to_string());
+    match name.as_str() {
+        "zoomIn" => zoom(&h, 1), "zoomOut" => zoom(&h, -1), "zoomReset" => zoom(&h, 0),
+        "licenses" => { if let Ok(d) = h.path().resource_dir() { open(&[&d.join("licenses")]); } }
+        // The disk can be busy for long, and the menu must not wait for it.
+        "finder" => { std::thread::spawn(move || {
+            let (app, at) = (h.state::<App>(), h.state::<App>().frame.at.lock().unwrap().0.clone());
+            let d = app.disk.lock().unwrap();
+            let (dir, all) = (at.strip_prefix("#/project/").and_then(|id| d.folder_of(id.split('/').next()?)), d.home_for_new().0);
+            drop(d);
+            match dir { Some(dir) => reveal(&dir), None => open(&[&all]) }
+        }); }
+        _ => match h.get_webview_window("main") { Some(w) => { let _ = w.eval(format!("dispatchEvent(new CustomEvent('menu-command', {{ detail: {} }}))", json!(name))); } None => open_window(&h) },
+    }
+}
+/// One step larger or smaller, 0 for the usual size.
+pub fn zoom(h: &AppHandle, step: i32) {
+    let z = &h.state::<App>().frame.zoom;
+    let now = if step == 0 { 0 } else { (z.load(SeqCst) + step.signum()).clamp(-6, 8) };
+    z.store(now, SeqCst);
+    if let Some(w) = h.get_webview_window("main") { let _ = w.set_zoom(1.2f64.powf(now as f64 / 2.0)); }
+}
+
+// ---- One window
+pub fn dress(h: &AppHandle) {
+    let theme = match h.state::<App>().prefs.lock().unwrap()["theme"].as_str() { Some("light") => Some(Theme::Light), Some("system") => None, _ => Some(Theme::Dark) };
+    h.set_theme(theme);
+}
+/// Where the window was, as long as one can still get hold of it there.
+fn last_place(h: &AppHandle) -> Option<[f64; 4]> {
+    let v: Value = serde_json::from_slice(&std::fs::read(h.state::<App>().own.join("window.json")).ok()?).ok()?;
+    let [x, y, width, height] = ["x", "y", "width", "height"].map(|k| v[k].as_f64());
+    let (at, seen) = ([x?, y?, width?, height?], h.available_monitors().ok()?);
+    seen.iter().any(|m| {
+        let (s, a) = (m.scale_factor(), m.work_area());
+        let (l, t, w, b) = (a.position.x as f64 / s, a.position.y as f64 / s, a.size.width as f64 / s, a.size.height as f64 / s);
+        at[0] < l + w - 80.0 && at[0] + at[2] > l + 80.0 && at[1] >= t - 5.0 && at[1] < t + b - 40.0
+    }).then_some(at)
+}
+fn note_place(w: &WebviewWindow, own: &Path) -> tauri::Result<()> {
+    if w.is_fullscreen()? || w.is_minimized()? { return Ok(()) }
+    let (s, at, size) = (w.scale_factor()?, w.outer_position()?, w.inner_size()?);
+    // Not being able to remember it is no reason to stay open.
+    let _ = disk::put_whole(&own.join("window.json"), json!({ "x": at.x as f64 / s, "y": at.y as f64 / s, "width": size.width as f64 / s, "height": size.height as f64 / s }).to_string().as_bytes());
+    Ok(())
+}
+pub fn open_window(h: &AppHandle) {
+    if let Some(w) = h.get_webview_window("main") { let _ = w.unminimize().and_then(|()| w.show()).and_then(|()| w.set_focus()); return }
+    if let Err(e) = new_window(h) { eprintln!("The window could not be opened: {e}") }
+}
+fn new_window(h: &AppHandle) -> tauri::Result<()> {
+    let mut script = include_str!("../../dist-tauri/bridge.js").to_string();
+    if cfg!(feature = "measure") { if let Some(f) = std::env::var_os("BLATTWERK_SCRIPT") { script += &std::fs::read_to_string(f)? } }
+    let mut b = WebviewWindowBuilder::new(h, "main", WebviewUrl::App("index.html".into())).title("Blattwerk").inner_size(1360.0, 880.0).min_inner_size(480.0, 400.0)
+        .background_color(Color(0x1b, 0x22, 0x2c, 255))
+        // macOS draws nothing in a window behind others, and a check would wait for ever.
+        .always_on_top(cfg!(feature = "measure")).visible_on_all_workspaces(cfg!(feature = "measure")).focused(!cfg!(feature = "measure")).disable_drag_drop_handler().initialization_script(script)
+        .on_navigation(|u| { let own = u.scheme() == "tauri" && u.host_str() == Some("localhost"); if !own { outside(u) } own })
+        .on_new_window(|u, _| { outside(&u); NewWindowResponse::Deny })
+        .on_download(|w, e| {
+            let h = w.app_handle().clone();
+            match e {
+                // Only what the page has made itself. It waits in the app's own folder until the person has said where to put it.
+                DownloadEvent::Requested { url, destination } if url.scheme() == "blob" => {
+                    let (app, name) = (h.state::<App>(), destination.file_name().unwrap_or_default().to_string_lossy().into_owned());
+                    *destination = app.tex.work.join(format!("download-{}", uuid::Uuid::new_v4()));
+                    app.frame.coming.lock().unwrap().insert(url.to_string(), (destination.clone(), name));
+                    std::fs::create_dir_all(&app.tex.work).is_ok()
+                }
+                DownloadEvent::Finished { url, success, .. } => {
+                    std::thread::spawn(move || {
+                        let app = h.state::<App>();
+                        let come = app.frame.coming.lock().unwrap().remove(url.as_str());
+                        let (Some((file, name)), Some(w)) = (come, h.get_webview_window("main")) else { return };
+                        if success { app.hand_out(&w, &file, &name) } else { app.complain(&w, app.say("The file could not be saved.", "Die Datei konnte nicht gesichert werden."), &name) }
+                        let _ = std::fs::remove_file(file);
+                    });
+                    true
+                }
+                _ => false,
+            }
+        });
+    if let Some([x, y, width, height]) = last_place(h) { b = b.position(x, y).inner_size(width, height) }
+    let w = b.build()?;
+    h.state::<App>().frame.zoom.store(0, SeqCst);
+    let h = h.clone();
+    w.on_window_event(move |e| if let WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); finish(&h, false) });
+    Ok(())
+}
+
+// ---- Closing only after everything is stored
+/// `quit`: the whole app ends. Otherwise, as usual on the Mac, it stays in the Dock.
+pub fn finish(h: &AppHandle, quit: bool) {
+    let (h, app) = (h.clone(), h.state::<App>());
+    let Some(w) = h.get_webview_window("main") else { if quit { h.exit(0) } return };
+    if quit { app.frame.quitting.store(true, SeqCst) }
+    if app.frame.closing.swap(true, SeqCst) { return }
+    app.halt.store(true, SeqCst);
+    let (done, heard) = channel();
+    *app.frame.flushed.lock().unwrap() = Some(done);
+    tell(&h, "flush", Value::Null);
+    std::thread::spawn(move || {
+        let app = h.state::<App>();
+        if !heard.recv_timeout(Duration::from_secs(15)).unwrap_or(false) && !app.confirm(&w, "close", app.say("Not everything is saved yet.", "Es ist noch nicht alles gespeichert."), app.say("If you close now, the latest changes are lost.", "Wenn du jetzt schließt, gehen die letzten Änderungen verloren."), app.say("Go back", "Zurück"), app.say("Close anyway", "Trotzdem schließen")) {
+            app.frame.quitting.store(false, SeqCst);
+            app.frame.closing.store(false, SeqCst);
+            return;
+        }
+        // The last state of every project that was worked on. A slow disk does not keep the window open for ever.
+        if let Ok(mut d) = app.disk.lock() { d.keep(true) }
+        app.keeper.ask(Duration::from_secs(10), |_| ());
+        app.grammar.end();
+        let _ = note_place(&w, &app.own);
+        let _ = w.destroy();
+        here(&app, String::new());
+        app.frame.closing.store(false, SeqCst);
+        // Looked at last, because ⌘Q can come while the window is closing.
+        if app.frame.quitting.load(SeqCst) { h.exit(0) }
+    });
+}
+
+#[cfg(target_os = "macos")]
+pub mod mac {
+    use super::*;
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use objc2::{class, ffi::class_addMethod, msg_send, sel};
+    use objc2_foundation::{NSDictionary, NSLocale, NSNumber, NSString, NSUserDefaults};
+    use std::sync::OnceLock;
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+    extern "C-unwind" fn should_end(_: &AnyObject, _: Sel, _: *mut AnyObject) -> usize {
+        if let Some(h) = APP.get() { finish(h, true) }
+        0 // not now; the app ends itself as soon as everything is stored
+    }
+    /// The Dock, the menu bar and logging out would end the app at once. Tauri has no way to be asked first, so it is taught here.
+    pub fn ask_before_the_end(h: &AppHandle) {
+        let _ = APP.set(h.clone());
+        // SAFETY: runs in the main thread, after the delegate was set. The function has the form of applicationShouldTerminate:, and nothing else has a method of that name.
+        unsafe {
+            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let delegate: *mut AnyObject = msg_send![app, delegate];
+            let Some(d) = delegate.as_ref() else { return };
+            let f = std::mem::transmute::<extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> usize, Imp>(should_end);
+            class_addMethod(d.class() as *const AnyClass as *mut AnyClass, sel!(applicationShouldTerminate:), f, c"Q@:@".as_ptr());
+            // It looks only once at what its delegate can do.
+            let _: () = msg_send![app, setDelegate: std::ptr::null_mut::<AnyObject>()];
+            let _: () = msg_send![app, setDelegate: delegate];
+        }
+    }
+    /// macOS checks the spelling, but never changes what was typed: LaTeX needs its straight quotes and its --.
+    pub fn typing() {
+        let keys = ["WebContinuousSpellCheckingEnabled", "WebAutomaticQuoteSubstitutionEnabled", "WebAutomaticDashSubstitutionEnabled", "WebAutomaticTextReplacementEnabled", "WebAutomaticSpellingCorrectionEnabled", "WebAutomaticLinkDetectionEnabled", "NSAutomaticQuoteSubstitutionEnabled", "NSAutomaticDashSubstitutionEnabled", "NSAutomaticPeriodSubstitutionEnabled", "NSAutomaticTextReplacementEnabled", "NSAutomaticSpellingCorrectionEnabled", "NSAutomaticCapitalizationEnabled"];
+        let (names, values): (Vec<_>, Vec<_>) = keys.iter().enumerate().map(|(i, k)| (NSString::from_str(k), NSNumber::new_bool(i == 0))).unzip();
+        let all = NSDictionary::<NSString, AnyObject>::from_slices(&names.iter().map(|x| &**x).collect::<Vec<_>>(), &values.iter().map(|x| -> &AnyObject { x }).collect::<Vec<_>>());
+        // SAFETY: names with numbers, as macOS expects them.
+        unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&all) }
+    }
+    pub fn german() -> bool { NSLocale::preferredLanguages().firstObject().is_some_and(|l| l.to_string().starts_with("de")) }
+}
+
+#[test]
+fn names_and_menu() {
+    for (title, want) in [("Größe: 1/2", "Größe_ 1_2.pdf"), ("..", "Blattwerk.pdf"), ("a\nb", "a_b.pdf")] { assert_eq!(pdf_name(title), want) }
+    for (name, at, f, want) in [("new", "", false, true), ("pdf", "#/", false, false), ("pdf", "#/project/a", false, true), ("pdf", "#/project/", false, false), ("format", "#/project/a", false, false), ("format", "#/project/a", true, true), ("lookup", "#/library", false, true)] { assert_eq!(enabled(name, at, f), want, "{name} {at}") }
+    // Every command of the menu is one the page knows.
+    let (own, page) = (include_str!("window.rs"), [include_str!("../../src/Editor.tsx"), include_str!("../../src/Projects.tsx"), include_str!("../../src/Places.tsx"), include_str!("../../src/Backup.tsx"), include_str!("../../src/Pages.tsx"), include_str!("../../src/Shell.tsx")].concat());
+    let names: Vec<&str> = own.split("&go(\"").skip(1).filter_map(|x| x.split('"').nth(4)).collect();
+    assert!(names.len() > 25, "{names:?}");
+    for n in names { assert!(page.contains(&format!("useCommand('{n}'")) || ["finder", "licenses", "help", "zoomIn", "zoomOut", "zoomReset"].contains(&n), "{n}") }
+}

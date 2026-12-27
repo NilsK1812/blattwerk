@@ -18,6 +18,7 @@
   "bundle": {
     "active": true,
     "targets": ["app"],
+    "category": "Productivity",
     "icon": ["../electron/assets/icon.icns", "../electron/assets/icon.png"],
     "resources": {
       "../electron/vendor/darwin-arm64/tectonic": "tex/bin/tectonic",

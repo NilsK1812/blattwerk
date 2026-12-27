@@ -87,13 +87,12 @@ async function lookup(typed: string): Promise<Looked> {
 }
 
 const on = <T,>(name: string, run: (x: T) => void) => { const f = (e: Event) => run((e as CustomEvent<T>).detail); addEventListener(`blattwerk-${name}`, f); return () => removeEventListener(`blattwerk-${name}`, f) }
-const none = () => Promise.resolve()
 const bridge: Bridge = {
   load: async () => {
     const [outcome, prefs] = await call<[Told, Partial<Prefs>]>('load')
     data = { projects: [], tags: [], library: '' }
     const { problem } = await take(outcome)
-    return { data, prefs: { lang: navigator.language.startsWith('de') ? 'de' : 'en', ...prefs }, problem }
+    return { data, prefs, problem }
   },
   scan: () => placed('scan'),
   prefs: (prefs) => call('prefs', { prefs }),
@@ -132,7 +131,15 @@ const bridge: Bridge = {
   nameVersion: (id, version, name) => call('name_version', { id, version, name }),
   dropVersion: (id, version) => call('drop_version', { id, version }),
   lookup: (id) => lookup(id.value),
-  // These two come with the menus and dialogs.
-  formattable: none, savePdf: () => Promise.reject(new Error('not there yet')),
+  formattable: (on) => call('formattable', { on }),
+  savePdf: (id, old) => call('save_pdf', { id, old }),
 }
 Object.defineProperty(window, 'blattwerk', { value: bridge })
+
+// ---- What Electron did by itself
+const here = () => void call('here', { hash: location.hash })
+here(); addEventListener('hashchange', here)
+// Without anything to copy, WebKit only offers to load the page again.
+addEventListener('contextmenu', (e) => { if (!getSelection()?.toString() && !(e.target as Element).closest('input, textarea, [contenteditable=true]')) e.preventDefault() })
+// The menu only knows ⌘=, which is another key on many keyboards.
+addEventListener('keydown', (e) => { if (e.metaKey && e.key === '+') { e.preventDefault(); void call('zoom', { step: 1 }) } })

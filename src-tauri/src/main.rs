@@ -6,6 +6,7 @@ mod history;
 mod net;
 mod place;
 mod tex;
+mod window;
 use disk::{Disk, Entry, Outcome, Patch};
 use grammar::{Grammar, LANGS};
 use history::{good_title, good_version, listed, History, Keeper, Shown};
@@ -13,14 +14,12 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc::{channel, RecvTimeoutError}, Arc, Mutex};
 use std::time::Duration;
-use tauri::menu::{MenuBuilder, MenuItem, SubmenuBuilder};
-use tauri::webview::{Color, NewWindowResponse, WebviewWindowBuilder};
-use tauri::{ipc::Response, AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WindowEvent};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri::{ipc::Response, AppHandle, Manager, RunEvent, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
 use tex::{Job, Known, Made, Tex};
+use window::{tell, Frame};
 
 struct App {
     disk: Mutex<Disk>,
@@ -34,8 +33,11 @@ struct App {
     spots: Mutex<HashMap<String, PathBuf>>,
     choosing: Mutex<()>,
     prefs: Mutex<Value>,
-    settings: PathBuf,
+    own: PathBuf,
     home: PathBuf,
+    frame: Frame,
+    /// Held as long as the app runs.
+    _lock: std::fs::File,
 }
 type Answer<T> = Result<T, &'static str>;
 const BAD: &str = "bad request";
@@ -58,8 +60,6 @@ impl App {
         if fine { Ok(Job { dir, files, main, more }) } else { Err(BAD) }
     }
 }
-fn tell(w: &WebviewWindow, name: &str, detail: Value) { let _ = w.eval(format!("dispatchEvent(new CustomEvent('blattwerk-{name}', {{ detail: {detail} }}))")); }
-
 #[tauri::command(async)]
 fn load(app: Here) -> (Outcome, Value) {
     let (out, ids) = { let mut d = app.disk.lock().unwrap(); let out = d.load(); (out, d.ids()) };
@@ -73,19 +73,22 @@ fn file(app: Here, id: &str, name: &str) -> Option<Entry> { app.disk.lock().unwr
 #[tauri::command(async)]
 fn save(app: Here, patch: Patch) -> Answer<Outcome> { let spots = app.spots.lock().unwrap().clone(); app.disk.lock().unwrap().save(patch, &spots).map_err(|e| e.kind()) }
 #[tauri::command(async)]
-fn prefs(app: Here, prefs: Value) -> Answer<()> {
-    let new = taken(&prefs);
+fn prefs(handle: AppHandle, app: Here, prefs: Value) -> Answer<()> {
+    let mut new = taken(&prefs);
+    // The menu needs one, and the page always has one.
+    if new["lang"].is_null() { new["lang"] = app.prefs.lock().unwrap()["lang"].clone() }
     *app.prefs.lock().unwrap() = new.clone();
-    disk::put_whole(&app.settings, new.to_string().as_bytes()).map_err(|_| "other")
+    window::dress(&handle);
+    let _ = window::build_menu(&handle);
+    disk::put_whole(&app.own.join("settings.json"), new.to_string().as_bytes()).map_err(|_| "other")
 }
 
-/// Asks for a folder. A test can not use the window of the system; then a file in its folder says what the person chooses.
+/// Asks for a folder.
 #[tauri::command(async)]
 fn pick(window: WebviewWindow, app: Here, what: &str, id: Option<&str>) -> Answer<Option<Value>> {
     let (Ok(_one), project) = (app.choosing.try_lock(), what == "project") else { return Err(BAD) };
     if !project && what != "place" { return Err(BAD) }
-    let test: Option<Value> = std::fs::read(app.home.join("pick.json")).ok().and_then(|x| serde_json::from_slice(&x).ok());
-    let dir = match &test {
+    let dir = match app.chosen() {
         Some(t) => t["folder"].as_str().map(PathBuf::from),
         None => window.dialog().file().set_parent(&window).set_title(if project { app.say("Choose the folder with your LaTeX files.", "Wähle den Ordner mit deinen LaTeX-Dateien.") } else { app.say("Choose the folder the project folder is put into.", "Wähle den Ordner, in den der Projektordner kommt.") }).blocking_pick_folder().and_then(|x| x.into_path().ok()),
     };
@@ -93,14 +96,7 @@ fn pick(window: WebviewWindow, app: Here, what: &str, id: Option<&str>) -> Answe
     let (label, no) = { let d = app.disk.lock().unwrap(); (d.label(&dir), d.refuse(&dir, project, id).err().map(|e| e.kind())) };
     // A folder that is in the list already is simply opened.
     if no.is_some() && (no != Some("taken") || id.is_some()) { return Ok(Some(json!({ "label": label, "no": no }))) }
-    if project && no.is_none() && Disk::big(&dir) {
-        let go = match &test {
-            Some(t) => t["big"] == true,
-            None => window.dialog().message(app.say("Blattwerk reads all files in it and can get slow. A folder with only one document is better.", "Blattwerk liest alle Dateien darin und kann langsam werden. Besser ist ein Ordner mit nur einem Dokument.")).title(app.say("This folder is very large.", "Dieser Ordner ist sehr groß.")).kind(MessageDialogKind::Warning)
-                .buttons(MessageDialogButtons::OkCancelCustom(app.say("Open anyway", "Trotzdem öffnen").into(), app.say("Cancel", "Abbrechen").into())).parent(&window).blocking_show(),
-        };
-        if !go { return Ok(None) }
-    }
+    if project && no.is_none() && Disk::big(&dir) && !app.confirm(&window, "big", app.say("This folder is very large.", "Dieser Ordner ist sehr groß."), app.say("Blattwerk reads all files in it and can get slow. A folder with only one document is better.", "Blattwerk liest alle Dateien darin und kann langsam werden. Besser ist ein Ordner mit nur einem Dokument."), app.say("Cancel", "Abbrechen"), app.say("Open anyway", "Trotzdem öffnen")) { return Ok(None) }
     let into = uuid::Uuid::new_v4().to_string();
     app.spots.lock().unwrap().insert(into.clone(), dir);
     Ok(Some(json!({ "into": into, "label": label })))
@@ -114,17 +110,17 @@ fn open_folder(app: Here, into: &str) -> Answer<Outcome> { let dir = app.spot(in
 #[tauri::command(async)]
 fn locate(app: Here, id: &str, into: &str) -> Answer<Outcome> { let dir = app.spot(into)?; Ok(app.disk.lock().unwrap().locate(id, &dir)) }
 #[tauri::command(async)]
-fn shift(window: WebviewWindow, app: Here, id: &str, into: &str) -> Answer<Outcome> { let dir = app.spot(into)?; Ok(app.disk.lock().unwrap().shift(id, &dir, &|done| tell(&window, "moving", json!(done)))) }
+fn shift(handle: AppHandle, app: Here, id: &str, into: &str) -> Answer<Outcome> { let dir = app.spot(into)?; Ok(app.disk.lock().unwrap().shift(id, &dir, &|done| tell(&handle, "moving", json!(done)))) }
 #[tauri::command(async)]
 fn stop_move(app: Here) { app.halt.store(true, SeqCst) }
 #[tauri::command(async)]
 fn leave(app: Here, ids: Vec<String>) -> Outcome { app.disk.lock().unwrap().leave(&ids) }
 #[tauri::command(async)]
-fn reveal(app: Here, id: &str) -> bool { app.disk.lock().unwrap().folder_of(id).is_some_and(|d| Command::new("/usr/bin/open").arg("-R").arg(d).status().is_ok_and(|s| s.success())) }
+fn reveal(app: Here, id: &str) -> bool { app.disk.lock().unwrap().folder_of(id).is_some_and(|d| window::reveal(&d)) }
 
 #[tauri::command(async)]
-fn compile(window: WebviewWindow, app: Here, id: &str, main: String, more: Option<Entry>) -> Answer<Made> {
-    Ok(app.tex.compile(id, &app.job(id, main, more)?, |step, name| tell(&window, "step", json!([id, { "step": step, "name": name }]))))
+fn compile(handle: AppHandle, app: Here, id: &str, main: String, more: Option<Entry>) -> Answer<Made> {
+    Ok(app.tex.compile(id, &app.job(id, main, more)?, |step, name| tell(&handle, "step", json!([id, { "step": step, "name": name }]))))
 }
 #[tauri::command(async)]
 fn last(app: Here, id: &str, main: String, more: Option<Entry>) -> Answer<Option<Known>> { Ok(app.tex.last(id, &app.job(id, main, more)?)) }
@@ -186,19 +182,23 @@ async fn ask(app: Here<'_>, catalogue: String, value: String) -> Answer<Option<S
     got
 }
 
-/// The window only closes when everything is stored; otherwise it stays open. A slow disk does not keep it open for ever.
+// ---- The window
+/// The page has stored everything, or could not.
 #[tauri::command(async)]
-fn flushed(handle: AppHandle, app: Here, ok: bool) {
-    if !ok { return }
-    app.disk.lock().unwrap().keep(true);
-    app.keeper.ask(Duration::from_secs(10), |_| ());
-    app.grammar.end();
-    handle.exit(0)
-}
-#[tauri::command]
-fn report(text: &str) { if cfg!(feature = "measure") { println!("{text}") } }
+fn flushed(app: Here, ok: bool) { if let Some(t) = app.frame.flushed.lock().unwrap().take() { let _ = t.send(ok); } }
+/// What the page shows; the menu depends on it.
+#[tauri::command(async)]
+fn here(app: Here, hash: String) { window::here(&app, hash) }
+#[tauri::command(async)]
+fn formattable(app: Here, on: bool) { window::formattable(&app, on) }
+#[tauri::command(async)]
+fn zoom(handle: AppHandle, step: i32) { window::zoom(&handle, step) }
+#[tauri::command(async)]
+fn save_pdf(window: WebviewWindow, app: Here, id: &str, old: bool) -> Answer<()> { let title = app.disk.lock().unwrap().title(id).ok_or(BAD)?; app.save_pdf(&window, id, &title, old); Ok(()) }
+/// Only for checks: what a script in the page has found out. One of them also has to close the window.
+#[tauri::command(async)]
+fn report(window: WebviewWindow, text: &str) { if cfg!(feature = "measure") { println!("{text}"); if text == r#"{"at":"close"}"# { let _ = window.close(); } } }
 
-fn outside(url: &Url) { if ["http", "https", "mailto"].contains(&url.scheme()) { let _ = Command::new("/usr/bin/open").arg(url.as_str()).spawn(); } }
 /// Is it the home folder itself, however its path is written? Nothing when that can not be told.
 fn real_home(dir: &Path) -> Option<bool> {
     let [a, b] = [std::fs::metadata(dir).ok()?, std::fs::metadata(std::env::var_os("HOME")?).ok()?];
@@ -219,44 +219,44 @@ fn main() {
         eprintln!("This version only runs with a test folder: set BLATTWERK_HOME to one.");
         std::process::exit(1);
     };
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, flushed, report])
+        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, flushed, here, formattable, zoom, save_pdf, report])
+        .on_menu_event(|h, e| window::picked(h, e.id().as_ref()))
+        // Without its process the page is only an empty window. What was stored comes back.
+        .on_web_content_process_terminate(|w| { let _ = w.reload(); })
         .setup(move |app| {
-            let (own, parts) = (home.join("Library/Application Support/Blattwerk"), app.path().resource_dir()?);
+            let (own, parts, work) = (home.join("Library/Application Support/Blattwerk"), app.path().resource_dir()?, home.join("Library/Caches/Blattwerk"));
             let (tools, offline, handle) = (parts.join("tex"), std::env::var_os("BLATTWERK_OFFLINE").is_some(), app.handle().clone());
             std::fs::create_dir_all(&own)?;
+            // Two of them would write over each other's list.
+            let lock = std::fs::File::create(own.join("lock"))?;
+            if lock.try_lock().is_err() { eprintln!("Blattwerk is running already."); std::process::exit(0) }
+            for d in std::fs::read_dir(&work).into_iter().flatten().flatten() { if d.file_name().to_string_lossy().starts_with("download-") { let _ = std::fs::remove_file(d.path()); } }
             let (changed, heard) = channel();
             let mut disk = Disk::new(home.join("Documents/Blattwerk"), own.clone(), home.clone(), Box::new(trash), changed);
             // Tests may ask for versions more often.
             if let Some(ms) = std::env::var("BLATTWERK_HISTORY_MS").ok().and_then(|x| x.parse().ok()) { disk.every = Duration::from_millis(ms) }
-            let settings = own.join("settings.json");
+            let mut prefs = taken(&std::fs::read(own.join("settings.json")).ok().and_then(|x| serde_json::from_slice(&x).ok()).unwrap_or_default());
+            if prefs["lang"].is_null() { prefs["lang"] = json!(if window::mac::german() { "de" } else { "en" }) }
             app.manage(App {
-                grammar: Grammar::new(own.join("Grammar"), parts.join("grammar"), offline, Box::new(move |s| if let Some(w) = handle.get_webview_window("main") { tell(&w, "grammar", s) })),
+                frame: Frame::default(), _lock: lock,
+                grammar: Grammar::new(own.join("Grammar"), parts.join("grammar"), offline, Box::new(move |s| tell(&handle, "grammar", s))),
                 keeper: disk.keeper.clone(), asking: AtomicBool::new(false), halt: disk.halt.clone(), disk: Mutex::new(disk), spots: Mutex::default(), choosing: Mutex::default(),
-                prefs: Mutex::new(taken(&std::fs::read(&settings).ok().and_then(|x| serde_json::from_slice(&x).ok()).unwrap_or_default())), settings,
-                tex: Tex { bin: tools.join("bin"), packages: tools.join("packages"), support: tools.join("support"), work: home.join("Library/Caches/Blattwerk"), hide: home.clone(),
+                prefs: Mutex::new(prefs), own,
+                tex: Tex { bin: tools.join("bin"), packages: tools.join("packages"), support: tools.join("support"), work, hide: home.clone(),
                     offline, busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None) },
                 home,
             });
-            // Without this menu macOS knows no ⌘C and ⌘V. The usual end would not wait for the last save.
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, Some("Cmd+Q"))?;
-            let menu = MenuBuilder::new(app).item(&SubmenuBuilder::new(app, "Blattwerk").item(&quit).build()?).item(&SubmenuBuilder::new(app, "Edit").cut().copy().paste().select_all().build()?).build()?;
-            app.set_menu(menu)?;
-            app.on_menu_event(|app, _| { if let Some(w) = app.get_webview_window("main") { let _ = w.close(); } });
-            let mut script = include_str!("../../dist-tauri/bridge.js").to_string();
-            if cfg!(feature = "measure") { if let Some(f) = std::env::var_os("BLATTWERK_SCRIPT") { script += &std::fs::read_to_string(f)? } }
-            let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into())).title("Blattwerk").inner_size(1360.0, 880.0).min_inner_size(480.0, 400.0)
-                .background_color(Color(0x1b, 0x22, 0x2c, 255))
-                // macOS draws nothing in a window behind others, and a check would wait for ever.
-                .always_on_top(cfg!(feature = "measure")).visible_on_all_workspaces(cfg!(feature = "measure")).focused(!cfg!(feature = "measure")).disable_drag_drop_handler().initialization_script(script)
-                .on_navigation(|u| { let own = u.scheme() == "tauri" && u.host_str() == Some("localhost"); if !own { outside(u) } own })
-                .on_new_window(|u, _| { outside(&u); NewWindowResponse::Deny }).build()?;
-            let page = w.clone();
-            w.on_window_event(move |e| if let WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); page.state::<App>().halt.store(true, SeqCst); tell(&page, "flush", Value::Null) });
+            let h = app.handle().clone();
+            window::mac::typing();
+            window::mac::ask_before_the_end(&h);
+            window::dress(&h);
+            window::build_menu(&h)?;
+            window::open_window(&h);
             // Many changes in a row are told once. A drive that comes or goes tells nobody, so that is looked for.
             std::thread::spawn(move || loop {
-                let app = w.state::<App>();
+                let app = h.state::<App>();
                 if let Ok(mut d) = app.disk.try_lock() { d.keep(false) }
                 app.grammar.rest();
                 match heard.recv_timeout(Duration::from_secs(5)) {
@@ -264,10 +264,16 @@ fn main() {
                     Err(RecvTimeoutError::Timeout) => if !app.disk.try_lock().is_ok_and(|d| d.peek()) { continue },
                     Err(_) => return,
                 }
-                tell(&w, "change", Value::Null);
+                tell(&h, "change", Value::Null);
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("the window could not be opened");
+        .build(tauri::generate_context!())
+        .expect("Blattwerk could not start");
+    app.run(|h, e| match e {
+        // As usual on the Mac, the app stays in the Dock when its window is closed, and a click there opens it again.
+        RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+        RunEvent::Reopen { .. } => window::open_window(h),
+        _ => {}
+    });
 }

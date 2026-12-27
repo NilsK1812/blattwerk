@@ -173,6 +173,8 @@ dependencies = [
  "fs4",
  "libc",
  "notify",
+ "objc2",
+ "objc2-foundation",
  "reqwest",
  "serde",
  "serde_json",
