@@ -17,10 +17,14 @@ const wall = join(top, 'wall.exe'); execFileSync('gcc', ['-O2', '-o', wall, join
 const java = join(home, 'java/bin/java.exe'), tmp = join(home, 'tmp')
 const go = (title, more, walled) => {
   rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp)
-  const args = ['-Xmx512m', '-XX:+UseSerialGC', '-Djava.awt.headless=true', '-Djava.io.tmpdir=tmp', '-Duser.home=tmp', '-Djna.debug_load=true', '-Djna.debug_load.jna=true', ...more, '-cp', ['diag', ...jars].join(';'), 'Diagnose']
+  const front = more[0] === 'native' ? more.splice(0, 1) : []
+  const args = ['-Xmx512m', '-XX:+UseSerialGC', '-Djava.awt.headless=true', '-Djava.io.tmpdir=tmp', '-Duser.home=tmp', '-Djna.debug_load=true', '-Djna.debug_load.jna=true', ...more, '-cp', [...front, 'diag', ...jars].join(';'), 'Diagnose']
   const r = spawnSync(walled ? wall : java, walled ? ['--read', home, '--write', tmp, '--run', java, '--', java, ...args] : args, { cwd: home, env: { HOME: tmp }, encoding: 'utf8', timeout: 90_000 })
   console.log(`\n===== ${title}\n${r.stdout}${r.stderr}ended with ${r.status ?? r.signal}; left in tmp: ${readdirSync(tmp, { recursive: true }).join(', ')}`)
 }
-go('no wall', [], false)
 go('wall', [], true)
-go('wall, whole path for tmp', [`-Djava.io.tmpdir=${tmp}`], true)
+const tar = join(process.env.SystemRoot, 'System32/tar.exe'), native = join(home, 'native'); mkdirSync(native)
+execFileSync(tar, ['-xf', jars.find((n) => n.startsWith('jna-')), '-C', 'native', 'com/sun/jna/win32-x86-64'], { cwd: home, stdio: 'inherit' })
+execFileSync(tar, ['-xf', jars.find((n) => n.startsWith('hunspell-')), '-C', 'native', 'win32-x86-64'], { cwd: home, stdio: 'inherit' })
+console.log(readdirSync(native, { recursive: true }).join(', '))
+go('wall, libraries unpacked before', ['native'], true)

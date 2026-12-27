@@ -26,6 +26,9 @@ const SILENT = 30_000, LONGEST = 120_000
 /** Ends within this time count together. It has to be longer than a few texts that each take LONGEST. */
 const CRASHES = 15 * 60_000
 
+/** What is unpacked for Windows: the archive and the folder in it. */
+const NATIVE = [['jna-', 'com/sun/jna/win32-x86-64'], ['hunspell-', 'win32-x86-64']]
+
 class Trouble extends Error { constructor(public kind: NonNullable<GrammarState['no']>) { super(kind) } }
 
 const WALL = (up: number) => `(version 1)
@@ -79,6 +82,12 @@ export class Grammar {
       // For Windows Java comes as .zip, which its tar knows too.
       await new Promise<void>((ok, fail) => spawn(tar, [WIN ? '-xf' : '-xzf', 'java.tar.gz', '-C', 'java', '--strip-components', '1'], { cwd: part, stdio: 'ignore', signal: stopper.signal, windowsHide: true }).on('error', fail).on('close', (c) => (c ? fail(new Error('tar')) : ok())))
       await fs.access(join(part, 'java', JAVA.program))
+      // The German check needs two libraries out of these archives. Java would unpack them while it runs, which it may not do inside the wall of Windows.
+      if (WIN) for (const [name, what] of NATIVE) {
+        const from = PARTS.find((p) => p.name.startsWith(name))!.name
+        await fs.mkdir(join(part, 'native'), { recursive: true })
+        await new Promise<void>((ok, fail) => spawn(tar, ['-xf', from, '-C', 'native', what], { cwd: part, stdio: 'ignore', signal: stopper.signal, windowsHide: true }).on('error', fail).on('close', (c) => (c ? fail(new Error('tar')) : ok())))
+      }
       await fs.rm(join(part, 'java.tar.gz'))
       stopper.signal.throwIfAborted()
       await this.end()
@@ -152,7 +161,7 @@ export class Grammar {
     await fs.mkdir(tmp)
     // Measured with long texts: the simple collector needs 60 MB less for itself than G1, and with a small space for new things its peak is lower too.
     // Every path is seen from its own folder: Java and hunspell only understand umlauts in them if the system's old character set has them.
-    const near = relative(home, bridge), args = [`-Xmx${this.at.room ?? 512}m`, '-Xmn32m', '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1', '-XX:+ExitOnOutOfMemoryError', '-XX:MaxHeapFreeRatio=20', '-XX:MinHeapFreeRatio=10', '-XX:-UsePerfData', '-Djava.awt.headless=true', '-Djava.io.tmpdir=tmp', '-Duser.home=tmp', `-Dparts=${[near, ...list.parts.map((p) => basename(p.path))].join(delimiter)}`, '-cp', near, 'Bridge']
+    const near = relative(home, bridge), args = [`-Xmx${this.at.room ?? 512}m`, '-Xmn32m', '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1', '-XX:+ExitOnOutOfMemoryError', '-XX:MaxHeapFreeRatio=20', '-XX:MinHeapFreeRatio=10', '-XX:-UsePerfData', '-Djava.awt.headless=true', '-Djava.io.tmpdir=tmp', '-Duser.home=tmp', `-Dparts=${[near, ...(WIN ? ['native'] : []), ...list.parts.map((p) => basename(p.path))].join(delimiter)}`, '-cp', near, 'Bridge']
     const up = new Set<string>()
     for (const p of [home, bridge]) for (let d = dirname(p); d !== dirname(d); d = dirname(d)) up.add(d)
     const [command, all] = MAC ? ['/usr/bin/sandbox-exec', [...Object.entries({ JAVA: java, HOME: home, BRIDGE: bridge, TMP: tmp, ...Object.fromEntries([...up].map((d, i) => [`UP${i}`, d])) }).flatMap(([k, v]) => ['-D', `${k}=${v}`]), '-p', WALL(up.size), java, ...args]] : behind({ read: [home, bridge], write: [tmp], run: [java] }, java, args)
