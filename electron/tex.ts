@@ -217,6 +217,8 @@ export class Tex {
       // In a container Windows takes the folder of that container for the local one; its name comes from wall/windows.c.
       if (WIN) for (const d of ['Roaming', 'Local/Packages/Blattwerk.tectonic/AC']) await fs.mkdir(join(tmp, 'AppData', d), { recursive: true })
       const src = await fs.realpath(await this.copy(id, files, main))
+      // What Tectonic gives biber as input instead of the device NUL, see tools/fetch.mjs. A file of the project with this name is as good.
+      if (WIN) await fs.writeFile(join(src, 'empty.0'), '', { flag: 'a' }).catch(() => {})
       const unpacked = [...texts.values()].some((t) => t.includes('biblatex')) ? await this.unpack(run) : join(this.at.work, `biber-${BIBER}`)
       const [bin, work] = await Promise.all([fs.realpath(this.at.bin), fs.realpath(this.at.work)])
       const real = { OUT: await fs.realpath(out), TMP: await fs.realpath(tmp), UNPACKED: join(work, basename(unpacked)), PACKAGES: join(work, 'packages') }

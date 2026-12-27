@@ -16,7 +16,7 @@ No other program, font or package is in the repository. The build downloads them
 | Part | Licence | Source code |
 | --- | --- | --- |
 | Electron 45.8.2 with Chromium, Node.js and FFmpeg | MIT, BSD, LGPL 2.1 (FFmpeg) and others: `LICENSE.electron.txt` and `LICENSES.chromium.html` in the app's folder (on a Mac `Contents/Resources`) | <https://github.com/electron/electron/tree/v45.8.2>, its file `DEPS` names the exact Chromium and FFmpeg |
-| Tectonic 0.17.0 | MIT; the part that writes the PDF (xdvipdfmx) is under the GNU GPL 2 or later; its libraries have licences of their own | <https://github.com/tectonic-typesetting/tectonic/tree/tectonic%400.17.0> |
+| Tectonic 0.17.0; on Windows with one file name changed, see `electron/tools/fetch.mjs` | MIT; the part that writes the PDF (xdvipdfmx) is under the GNU GPL 2 or later; its libraries have licences of their own | <https://github.com/tectonic-typesetting/tectonic/tree/tectonic%400.17.0> |
 | Rust packages in Tectonic and tex-fmt, among them `option-ext` 0.2.0 and `colored` 2.2.0 (MPL 2.0) | Listed in `Tectonic.txt` and `tex-fmt.txt` | `https://static.crates.io/crates/NAME/NAME-VERSION.crate` |
 | tex-fmt 0.6.0 | MIT | <https://github.com/WGUNDERWOOD/tex-fmt/tree/v0.6.0> |
 | biber 2.17 | Artistic License 2.0 | <https://github.com/plk/biber/tree/v2.17> |

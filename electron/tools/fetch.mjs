@@ -31,6 +31,16 @@ function slice(raw, arch) {
   for (let i = 0; i < raw.readUInt32BE(4); i++) if (raw.readUInt32BE(8 + i * 20) === wanted) { const at = raw.readUInt32BE(16 + i * 20); return raw.subarray(at, at + raw.readUInt32BE(20 + i * 20)) }
   return stop(`No ${arch} part found.`)
 }
+/**
+ * Tectonic opens the device NUL as the input of biber, and Windows closes that one to every program in a container. So it gets the
+ * empty file of this name in its current folder instead, see tex.ts. It is as long as the old name, nothing else in the program moves.
+ */
+const NOTHING = 'empty.0'
+function without(raw) {
+  const old = Buffer.from('\\\\.\\NUL'), at = raw.indexOf(old)
+  if (at < 0 || raw.indexOf(old, at + 1) >= 0 || old.length !== NOTHING.length) stop('tectonic: the place where it opens NUL is not where it was.')
+  const now = Buffer.from(raw); now.write(NOTHING, at, 'latin1'); return now
+}
 for (const [name, t] of Object.entries(tools)) {
   const archive = join(loads, `${name}-${t.version}-${SYSTEM}${t.url.endsWith('.zip') ? '.zip' : '.tar.gz'}`), mark = join(bin, `${name}.from`), to = join(bin, t.file ? name : name + exe)
   if (existsSync(to) && existsSync(mark) && readFileSync(mark, 'utf8') === `${t.sha256} ${sha(to)}`) { console.log(`${name} ${t.version}: ready`); continue }
@@ -43,7 +53,7 @@ for (const [name, t] of Object.entries(tools)) {
   const tmp = mkdtempSync(join(tmpdir(), 'blattwerk-'))
   execFileSync(tar, ['-xf', archive, '-C', tmp])
   const raw = readFileSync(join(tmp, t.file ?? name + exe))
-  writeFileSync(to, t.slice ? slice(raw, t.slice) : raw)
+  writeFileSync(to, t.slice ? slice(raw, t.slice) : WIN && name === 'tectonic' ? without(raw) : raw)
   chmodSync(to, 0o755)
   rmSync(tmp, { recursive: true, maxRetries: 5 })
   writeFileSync(mark, `${t.sha256} ${sha(to)}`)
@@ -83,7 +93,7 @@ else {
   execFileSync(join(bin, `biber${exe}`), ['--version'], { env })
   const failed = []
   const set = async (name) => {
-    const dir = join(tmp, name); cpSync(join(HERE, '../support'), dir, { recursive: true }); writeFileSync(join(dir, 'main.tex'), samples[name])
+    const dir = join(tmp, name); cpSync(join(HERE, '../support'), dir, { recursive: true }); writeFileSync(join(dir, 'main.tex'), samples[name]); if (WIN) writeFileSync(join(dir, NOTHING), '')
     for (let n = 1; ; n++) try { await promisify(execFile)(join(bin, `tectonic${exe}`), ['-X', 'compile', '--untrusted', '--keep-logs', 'main.tex'], { cwd: dir, env, maxBuffer: 1e8 }); return } catch (e) {
       // A run that lost the connection can simply be repeated.
       if (n < 3 && /network|download/i.test(e.stderr.slice(-3000))) continue
