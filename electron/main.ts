@@ -326,7 +326,7 @@ if (BARE) void app.whenReady().then(() => {
   const de = app.getPreferredSystemLanguages()[0]?.startsWith('de'), title = de ? 'Blattwerk startet nicht ohne seinen Schutz.' : 'Blattwerk does not start without its protection.'
   const text = de ? 'Dieses System lässt den Sandkasten von Chromium nicht zu, oder er wurde abgeschaltet. Unter Ubuntu ab 24.04 hilft das .deb-Paket: Es meldet Blattwerk beim System an. Die AppImage-Datei kann das nicht.' : 'This system does not allow the sandbox of Chromium, or it was switched off. On Ubuntu 24.04 and newer, use the .deb package: it registers Blattwerk with the system. The AppImage can not do that.'
   console.error(`${title}\n${text}`)
-  dialog.showErrorBox(title, text)
+  if (!TEST) dialog.showErrorBox(title, text)
   app.exit(1)
 })
 else if (!app.requestSingleInstanceLock()) app.quit()

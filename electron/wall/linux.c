@@ -82,6 +82,8 @@ static void allow(int set, const char *path, uint64_t access) {
 #define WHEN(nr, lines) BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (nr), 0, (lines))
 #define IF(nr) WHEN(nr, 1)
 #define REFUSE(name) IF(__NR_##name), NO
+/* Says yes and does nothing. */
+#define IGNORE SAY(SECCOMP_RET_ERRNO | 0)
 /* Goes past `yes` lines if the value is `x`, otherwise past `no`. */
 #define IS(x, yes, no) BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (x), (yes), (no))
 #define OK SAY(SECCOMP_RET_ALLOW)
@@ -122,10 +124,10 @@ static void quiet(int abi) {
 #ifdef __x86_64__
     REFUSE(inotify_init),
 #endif
-    /* Landlock does not look after the notes about a file: rights, owner, times, attributes. */
-    REFUSE(fchmodat), IF(452), NO, REFUSE(fchownat), REFUSE(setxattr), REFUSE(lsetxattr), REFUSE(removexattr), REFUSE(lremovexattr), IF(463), NO, IF(466), NO,
+    /* Landlock does not look after the notes about a file: rights, owner, times, attributes. biber gives up if it can not set the rights of what it unpacks. */
+    IF(__NR_fchmodat), IGNORE, IF(452), IGNORE, REFUSE(fchownat), REFUSE(setxattr), REFUSE(lsetxattr), REFUSE(removexattr), REFUSE(lremovexattr), IF(463), NO, IF(466), NO,
 #ifdef __x86_64__
-    REFUSE(chmod), REFUSE(chown), REFUSE(lchown), REFUSE(utime), REFUSE(utimes), REFUSE(futimesat),
+    IF(__NR_chmod), IGNORE, REFUSE(chown), REFUSE(lchown), REFUSE(utime), REFUSE(utimes), REFUSE(futimesat),
 #endif
     /* The times of an open file are fine; those of a path are not. */
     WHEN(__NR_utimensat, 6), ARG(1), IS(0, 0, 2), BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[1]) + 4), IS(0, 1, 0), NO, OK,

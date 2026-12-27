@@ -7,7 +7,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, promises as fs } from 'node:fs'
-import { basename, delimiter, dirname, join } from 'node:path'
+import { basename, delimiter, dirname, join, relative } from 'node:path'
 import list from './grammar/parts.json'
 import { readAnswer, REST, type Found, type Lang } from '../src/latex/prose'
 import type { GrammarState } from '../src/mac'
@@ -151,11 +151,12 @@ export class Grammar {
     await fs.rm(tmp, { recursive: true, force: true })
     await fs.mkdir(tmp)
     // Measured with long texts: the simple collector needs 60 MB less for itself than G1, and with a small space for new things its peak is lower too.
-    const args = [`-Xmx${this.at.room ?? 512}m`, '-Xmn32m', '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1', '-XX:+ExitOnOutOfMemoryError', '-XX:MaxHeapFreeRatio=20', '-XX:MinHeapFreeRatio=10', '-XX:-UsePerfData', '-Djava.awt.headless=true', `-Djava.io.tmpdir=${tmp}`, `-Duser.home=${tmp}`, `-Dparts=${[bridge, ...list.parts.map((p) => join(home, basename(p.path)))].join(delimiter)}`, '-cp', bridge, 'Bridge']
+    // Every path is seen from its own folder: Java and hunspell only understand umlauts in them if the system's old character set has them.
+    const near = relative(home, bridge), args = [`-Xmx${this.at.room ?? 512}m`, '-Xmn32m', '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1', '-XX:+ExitOnOutOfMemoryError', '-XX:MaxHeapFreeRatio=20', '-XX:MinHeapFreeRatio=10', '-XX:-UsePerfData', '-Djava.awt.headless=true', '-Djava.io.tmpdir=tmp', '-Duser.home=tmp', `-Dparts=${[near, ...list.parts.map((p) => basename(p.path))].join(delimiter)}`, '-cp', near, 'Bridge']
     const up = new Set<string>()
     for (const p of [home, bridge]) for (let d = dirname(p); d !== dirname(d); d = dirname(d)) up.add(d)
     const [command, all] = MAC ? ['/usr/bin/sandbox-exec', [...Object.entries({ JAVA: java, HOME: home, BRIDGE: bridge, TMP: tmp, ...Object.fromEntries([...up].map((d, i) => [`UP${i}`, d])) }).flatMap(([k, v]) => ['-D', `${k}=${v}`]), '-p', WALL(up.size), java, ...args]] : behind({ read: [home, bridge], write: [tmp], run: [java] }, java, args)
-    const child = this.child = spawn(command, all, { cwd: home, env: { HOME: tmp }, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+    const child = this.child = spawn(command, all, { cwd: home, env: { HOME: tmp, ...(MAC || WIN ? {} : { LANG: 'C.UTF-8' }) }, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
     let rest = ''
     child.stdout!.setEncoding('utf8').on('data', (d: string) => {
       const lines = (rest + d).split('\n')

@@ -1,6 +1,6 @@
 /**
  * Uses the packed app like a person would, with an empty test folder: write, make a PDF, make a mistake, stop, format, look at old versions, move,
- * crash, check the grammar, and open a document that wants to get out. Only the grammar check and its download need the internet.
+ * crash, check the grammar, and open a document that wants to get out. Only a package that does not come with the app and the grammar check need the internet.
  * Usage: node tools/app.check.mjs [path of the program]. If something fails, a picture, the texts and the messages are in release/check.
  */
 import { strict as assert } from 'node:assert'
@@ -168,6 +168,11 @@ try {
   await type(writes, join(moved, 'main.tex')); await quiet(); await run(`blattwerk.compile(${JSON.stringify(await id())}, 'main.tex').then((x) => x.state)`)
   assert.ok(!existsSync(ESCAPED), 'A document wrote outside of its folder.')
   step(`a document that wants to get out${got.pdf ? '' : ` (${JSON.stringify(got.notes[0])})`}`)
+
+  // Tectonic itself does get to the internet: this package does not come with the app.
+  await type('\\documentclass{article}\n\\usepackage{cooking-units}\n\\begin{document}\nMehl\n\\end{document}\n', join(moved, 'main.tex')); await quiet()
+  const fetched = await run(`blattwerk.compile(${JSON.stringify(await id())}, 'main.tex').then((x) => ({ state: x.state, notes: x.notes }))`); assert.equal(fetched.state, 'done', JSON.stringify(fetched.notes))
+  step('a package from the internet')
 
   await run('blattwerk.setupGrammar()')
   const state = await until('the grammar check is set up', async () => { const s = await run('blattwerk.grammarState()'); return s.state !== 'loading' && s }, 900_000)
