@@ -81,7 +81,7 @@ fn asks_once_and_names_everything() {
     let all: Vec<String> = wall(Some(Ok(true))).line(doors(), Path::new("/p"), ["x".into()]).unwrap().into_iter().map(|x| x.into_string().unwrap()).collect();
     let (text, own) = (all.join(" "), |x: &str| if WIN { x.replace('/', "\\") } else { x.into() });
     assert!(all[1..3] == ["--parent".to_string(), std::process::id().to_string()] && text.contains(" --net ") && text.contains(&own(" --read /r/a --write /w ")) && text.ends_with(&own(" --run /p -- /p x")), "{text}");
-    assert_eq!(wall(Some(Ok(false))).line(doors(), Path::new("/p"), ["x".into()]).unwrap(), [own("/p"), "x".into()]);
+    assert_eq!(wall(Some(Ok(false))).line(doors(), Path::new("/p"), ["x".into()]).unwrap(), [OsString::from(own("/p")), "x".into()]);
     if MAC { return }
     let none = wall(None);
     for _ in 0..2 { assert_eq!(none.line(doors(), Path::new("/p"), []).unwrap_err().to_string(), NONE) }
