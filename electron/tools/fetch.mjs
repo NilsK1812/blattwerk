@@ -77,6 +77,8 @@ else {
   const env = { HOME: tmp, PATH: [bin, '/usr/bin', '/bin'].join(delimiter), TECTONIC_CACHE_DIR: packs, PAR_GLOBAL_TEMP: join(tmp, 'biber'), TMPDIR: tmp, ...(WIN ? { SystemRoot: process.env.SystemRoot, TEMP: tmp, TMP: tmp, USERPROFILE: tmp, APPDATA: tmp, LOCALAPPDATA: tmp } : {}) }
   // Always from nothing, so that the list says exactly what the samples need.
   rmSync(packs, { recursive: true, force: true }); mkdirSync(packs, { recursive: true }); mkdirSync(env.PAR_GLOBAL_TEMP)
+  // Windows only names the folders of a person that exist, and Tectonic does not start without them.
+  if (WIN) for (const d of ['Roaming', 'Local']) mkdirSync(join(tmp, 'AppData', d), { recursive: true })
   console.log(`packages: collecting from ${names.length} samples, this takes some minutes`)
   execFileSync(join(bin, `biber${exe}`), ['--version'], { env })
   const failed = []

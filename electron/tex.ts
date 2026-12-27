@@ -213,6 +213,8 @@ export class Tex {
       await this.room()
       await this.seed()
       for (const d of [out, tmp]) { await fs.rm(d, { recursive: true, force: true, maxRetries: 3 }); await fs.mkdir(d, { recursive: true }) }
+      // Tectonic does not start when Windows can not name the folders of the person. Behind the wall the real ones are closed, so it gets empty ones.
+      if (WIN) for (const d of ['Roaming', 'Local']) await fs.mkdir(join(tmp, 'AppData', d), { recursive: true })
       const src = await fs.realpath(await this.copy(id, files, main))
       const unpacked = [...texts.values()].some((t) => t.includes('biblatex')) ? await this.unpack(run) : join(this.at.work, `biber-${BIBER}`)
       const [bin, work] = await Promise.all([fs.realpath(this.at.bin), fs.realpath(this.at.work)])
@@ -223,7 +225,7 @@ export class Tex {
       ran = true
       const { code, out: said } = await this.start(run, join(bin, `tectonic${EXE}`), ['-X', 'compile', join(src, main), '--outdir', real.OUT, '--untrusted', '--keep-logs', '--synctex'], {
         cwd: src,
-        env: { HOME: real.TMP, PATH: beside, LANG: 'en_US.UTF-8', TMPDIR: real.TMP, TECTONIC_CACHE_DIR: real.PACKAGES, TECTONIC_UNTRUSTED_MODE: '1', PAR_GLOBAL_TEMP: real.UNPACKED, ...(MAC ? {} : { BLATTWERK_BIBER: join(bin, `biber${EXE}`), TEMP: real.TMP, TMP: real.TMP }) },
+        env: { HOME: real.TMP, PATH: beside, LANG: 'en_US.UTF-8', TMPDIR: real.TMP, TECTONIC_CACHE_DIR: real.PACKAGES, TECTONIC_UNTRUSTED_MODE: '1', PAR_GLOBAL_TEMP: real.UNPACKED, ...(MAC ? {} : { BLATTWERK_BIBER: join(bin, `biber${EXE}`), TEMP: real.TMP, TMP: real.TMP }), ...(WIN ? { USERPROFILE: real.TMP } : {}) },
         wall: { ...real, LOCK: join(real.UNPACKED, 'inc.lock'), BIN: bin, SRC: src, HOME: await fs.realpath(homedir()), HIDE: await fs.realpath(this.at.hide).catch(() => work), FONTS: join(homedir(), 'Library/Fonts'), TECTONIC: join(bin, `tectonic${EXE}`), BIBER: join(bin, `biber${EXE}`), ...(MAC ? {} : { STAND_IN: join(beside, `biber${EXE}`) }) },
         line: (l) => {
           const got = /^note: downloading (.+)$/.exec(l)
