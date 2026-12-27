@@ -1,7 +1,7 @@
 /** Uses the packed prototype like a person would, with an empty test folder. Needs a build with: npm run tauri -- --features measure */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -10,10 +10,13 @@ const home = realpathSync(mkdtempSync('/tmp/Blattwerk Prüfung ')), project = jo
 const tex = (body, head = '') => `\\documentclass{article}\n${head}\\begin{document}\n${body}\n\\end{document}\n`
 
 /** Runs in the page. */
-const page = async (report, { first, wrong, evil, last }) => {
+const page = async (report, { first, wrong, evil, last, cites, moved, uni }) => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms)), until = async (what, look) => { for (let n = 0; n < 600; n++, await wait(50)) { const x = await look(); if (x) return x } throw new Error(`Waited in vain: ${what}`) }
   const view = () => { const c = document.querySelector('.cm-content'); return c?.cmTile?.view ?? c?.cmView?.view }, type = (text) => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: text } })
-  const saved = async (text) => { const d = await blattwerk.scan().then(() => window.__TAURI_INTERNALS__.invoke('load')); return d[0].files.find((f) => f.name === 'main.tex').content === text }
+  const saved = async (text) => { const id = decodeURIComponent(location.hash.split('/')[2]); return (await window.__TAURI_INTERNALS__.invoke('load'))[0].files[id]?.['main.tex']?.content === text }
+  const click = (what, find) => until(what, () => { const x = find(); if (!x || x.disabled) return false; x.click(); return true }), menu = (name) => dispatchEvent(new CustomEvent('menu-command', { detail: name })), rows = () => [...document.querySelectorAll('main .c-title a')].map((a) => a.textContent)
+  const name = (x) => until('a name can be given', () => { const i = document.querySelector('dialog[open] input'); if (!i) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, x); i.dispatchEvent(new Event('input', { bubbles: true })); return true })
+  const send = () => click('the dialog can be confirmed', () => [...document.querySelectorAll('dialog[open] footer button')].at(-1)), shut = () => until('the dialog is closed', () => !document.querySelector('dialog[open]')), idle = () => until('LaTeX is through', () => !document.querySelector('.running'))
   const broken = []; addEventListener('securitypolicyviolation', (e) => broken.push(`${e.violatedDirective} ${e.blockedURI}`)); addEventListener('error', (e) => broken.push(e.message))
   try {
     (await until('the project is listed', () => document.querySelector('main .c-title a'))).click()
@@ -25,6 +28,19 @@ const page = async (report, { first, wrong, evil, last }) => {
     type(evil); await until('the evil text is saved', () => saved(evil)); out.evil = await blattwerk.compile(id, 'main.tex').then((x) => ({ state: x.state, notes: JSON.stringify(x.notes), log: x.built ? x.built.pdf.length : 0 }))
     out.refused = await Promise.all([['write', { id, was: null, now: { name: '../../../escaped.txt', content: 'x' } }], ['compile', { id, main: '../../../secret.txt' }], ['made', { id: '../..', sync: false }], ['plugin:event|emit', { event: 'x' }], ['plugin:webview|create_webview_window', { options: { label: 'x', url: 'https://example.com' } }]].map(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a).then(() => `${n} worked`, () => 'no')))
     out.broken = broken
+    // Someone else writes a file, and it appears by itself
+    report({ at: 'outside' }); await until('the file from outside is there', () => document.body.innerText.includes('sources.bib')); out.watched = true
+    // A source that only stands in the app's library
+    type(cites); await until('the source is cited', () => saved(cites)); await idle(); out.cites = await blattwerk.compile(id, 'main.tex').then((x) => ({ state: x.state, notes: x.notes }))
+    // Moving, and then writing in the new place
+    menu('move'); await click('a folder can be chosen', () => [...document.querySelectorAll('dialog[open] .spot button')].at(-1)); await send(); await shut()
+    type(moved); await until('the moved project is saved', () => saved(moved)); report({ at: 'moved' })
+    // A new project, a folder from elsewhere, and one into the Trash
+    location.hash = '#/'; await click('the button for a new project', () => document.querySelector('.new')); await click('an empty project', () => document.querySelector('.menu-list [role=menuitem]')); await name('Größe: neu'); await send()
+    await until('the new project is open', () => view() && location.hash !== `#/project/${id}`); await idle()
+    location.hash = '#/'; await until('both are listed', () => rows().length === 2); await blattwerk.pick('project').then((x) => blattwerk.openFolder(x.into)); report({ at: 'opened' })
+    await until('the opened folder is listed', async () => { dispatchEvent(new Event('focus')); return (await window.__TAURI_INTERNALS__.invoke('scan')).projects.some((p) => p.title === 'Fremd') })
+    location.hash = `#/project/${id}`; await until('the first project is open again', () => view()?.state.doc.toString() === moved)
     type(last); report({ at: 'end', ...out }); window.dispatchEvent(new Event('blattwerk-flush'))
   } catch (e) { report({ at: 'error', message: String(e), broken, text: document.body.innerText.slice(0, 800) }) }
 }
@@ -33,11 +49,20 @@ try {
   mkdirSync(project, { recursive: true }); writeFileSync(main, tex('Anfang')); writeFileSync(secret, 'STRENGGEHEIM')
   const texts = { first: tex('Größe und Kräuter'), wrong: tex('Hallo \\gibtesnicht'), last: tex('Zuletzt getippt'),
     evil: tex(`\\openin\\f="${secret}" \\ifeof\\f ZU\\else \\errmessage{OFFEN}\\fi \\immediate\\write18{echo x > "${escaped}"} \\immediate\\openout\\o="${escaped}" \\immediate\\write\\o{x}\\immediate\\closeout\\o x`, '\\newread\\f \\newwrite\\o\n') }
+  for (const d of ['Ziel', 'Trash', 'Uni/Fremd', 'Library/Application Support/Blattwerk']) mkdirSync(join(home, d), { recursive: true })
+  writeFileSync(join(home, 'Uni/Fremd/main.tex'), tex('Fremd')); writeFileSync(join(home, 'pick.json'), JSON.stringify({ folder: join(home, 'Ziel') }))
+  writeFileSync(join(home, 'Library/Application Support/Blattwerk/library.bib'), '@book{muster2024,\n  author = {Muster, Mia},\n  title = {Balkon},\n  year = {2024}\n}\n')
+  Object.assign(texts, { cites: tex('Siehe \\cite{muster2024}.\n\\bibliographystyle{plain}\\bibliography{sources}'), moved: tex('Umgezogen') })
   writeFileSync(join(home, 'page.js'), `;(${page})((x) => window.__TAURI_INTERNALS__.invoke('report', { text: JSON.stringify(x) }), ${JSON.stringify(texts)})`)
   // HOME is the test folder here too, so that nothing real is opened if this ever fails.
   for (const x of ['', home, `${home}/.`, join(home, 'missing')]) assert.equal(await new Promise((ok) => { const p = spawn(program, { env: { ...process.env, HOME: home, BLATTWERK_HOME: x }, stdio: 'ignore' }).on('exit', ok); setTimeout(() => p.kill('SIGKILL'), 5000).unref() }), 1, `It started with "${x}".`)
-  const app = spawn(program, { env: { ...process.env, BLATTWERK_HOME: home, BLATTWERK_OFFLINE: '1', BLATTWERK_SCRIPT: join(home, 'page.js') }, stdio: ['ignore', 'pipe', 'inherit'] })
-  let said = ''; app.stdout.on('data', (d) => { said += d })
+  const app = spawn(program, { env: { ...process.env, BLATTWERK_HOME: home, BLATTWERK_OFFLINE: '1', BLATTWERK_TRASH: join(home, 'Trash'), BLATTWERK_SCRIPT: join(home, 'page.js') }, stdio: ['ignore', 'pipe', 'inherit'] })
+  let said = ''
+  const seen = {}, on = {
+    outside: () => writeFileSync(join(project, 'sources.bib'), '% leer\n'),
+    moved: () => { seen.moved = existsSync(join(home, 'Ziel/Balkon/main.tex')) && !existsSync(project) && readdirSync(join(home, 'Trash')).length === 1; writeFileSync(join(home, 'pick.json'), JSON.stringify({ folder: join(home, 'Uni/Fremd') })) },
+  }
+  app.stdout.on('data', (d) => { const old = said.split('\n').length - 1; said += d; for (const l of said.split('\n').slice(old, -1)) on[JSON.parse(l).at]?.() })
   const late = setTimeout(() => app.kill('SIGKILL'), 50_000), code = await new Promise((ok) => app.on('exit', ok)); clearTimeout(late)
   const got = said.split('\n').filter(Boolean).map((l) => JSON.parse(l)).at(-1)
   console.log(got)
@@ -46,6 +71,8 @@ try {
   assert.deepEqual([got.wrong.kind, got.wrong.line, got.wrong.arg], ['undefined', 3, '\\gibtesnicht'])
   assert.ok(!/OFFEN|STRENG/.test(got.evil.notes)); assert.ok(!existsSync(escaped), 'A document wrote outside of its folder.')
   assert.deepEqual(new Set(got.refused), new Set(['no'])); assert.deepEqual(got.broken, [])
-  assert.equal(readFileSync(main, 'utf8'), texts.last, 'What was typed last is lost.')
+  assert.ok(got.watched); assert.deepEqual(got.cites, { state: 'done', notes: [] }); assert.ok(seen.moved, 'It was not moved.'); assert.deepEqual(readdirSync(join(home, 'Documents/Blattwerk')), ['Größe_ neu'])
+  assert.equal(readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'), texts.last, 'What was typed last is lost.')
+  assert.equal(readFileSync(join(home, 'Uni/Fremd/main.tex'), 'utf8'), tex('Fremd')); assert.match(readFileSync(join(home, 'Ziel/Balkon/sources.bib'), 'utf8'), /^% leer\n$/)
   console.log('the prototype: all fine')
 } finally { rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }

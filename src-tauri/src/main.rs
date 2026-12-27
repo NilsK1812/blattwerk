@@ -1,48 +1,128 @@
-//! A small prototype: Blattwerk with Tauri in the place of Electron. It opens, saves and typesets projects, and it only runs with a test folder.
-mod files;
+//! Blattwerk with Tauri in the place of Electron. Until everything of electron/ is here, it only runs with a test folder.
+mod disk;
+mod place;
 mod tex;
-use files::{Entry, Project};
-use serde_json::json;
+use disk::{Disk, Entry, Outcome, Patch};
+use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{atomic::AtomicU64, Mutex};
+use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc::{channel, RecvTimeoutError}, Arc, Mutex};
+use std::time::Duration;
 use tauri::menu::{MenuBuilder, MenuItem, SubmenuBuilder};
 use tauri::webview::{Color, NewWindowResponse, WebviewWindowBuilder};
 use tauri::{ipc::Response, AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WindowEvent};
-use tex::{Known, Made, Tex};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tex::{Job, Known, Made, Tex};
 
-struct Root(PathBuf);
+struct App {
+    disk: Mutex<Disk>,
+    /// Apart from the disk, because that one is busy while a project moves.
+    halt: Arc<AtomicBool>,
+    tex: Tex,
+    /// Folders the person has chosen. The page gets a key and can never name a folder itself.
+    spots: Mutex<HashMap<String, PathBuf>>,
+    choosing: Mutex<()>,
+    prefs: Mutex<Value>,
+    settings: PathBuf,
+    home: PathBuf,
+}
 type Answer<T> = Result<T, &'static str>;
-fn no(e: std::io::Error) -> &'static str {
-    match e.kind() { std::io::ErrorKind::StorageFull => "full", std::io::ErrorKind::PermissionDenied => "denied", _ => "other" }
+const BAD: &str = "bad request";
+type Here<'a> = State<'a, App>;
+
+/// Only what the settings know, and only in words they know.
+fn taken(p: &Value) -> Value {
+    let mut out = json!({});
+    for (k, fine) in [("lang", matches!(p["lang"].as_str(), Some("de" | "en"))), ("theme", matches!(p["theme"].as_str(), Some("light" | "dark" | "system"))), ("banner", p["banner"].is_boolean()),
+        ("name", p["name"].as_str().is_some_and(|x| x.len() < 500)), ("mail", p["mail"].as_str().is_some_and(|x| x.len() < 500))] { if fine { out[k] = p[k].clone() } }
+    out
 }
-/// Only a .tex file the project really has can be typeset.
-fn asked(root: &Path, id: &str, main: &str) -> Answer<PathBuf> {
-    let dir = files::folder(root, id).map_err(no)?;
-    if main.to_lowercase().ends_with(".tex") && files::walk(&dir).map_err(no)?.iter().any(|f| f == main) { Ok(dir) } else { Err("bad request") }
+impl App {
+    fn say(&self, en: &'static str, de: &'static str) -> &'static str { if self.prefs.lock().unwrap()["lang"] == "de" { de } else { en } }
+    fn spot(&self, key: &str) -> Answer<PathBuf> { self.spots.lock().unwrap().get(key).cloned().ok_or(BAD) }
+    /// Only a .tex file the project really has can be typeset. What the library adds is only ever a list of sources.
+    fn job(&self, id: &str, main: String, more: Option<Entry>) -> Answer<Job> {
+        let (dir, files) = self.disk.lock().unwrap().files(id).ok_or(BAD)?;
+        let fine = files.contains_key(&main) && main.to_lowercase().ends_with(".tex") && more.as_ref().is_none_or(|m| place::good(&m.name) && m.name.to_lowercase().ends_with(".bib") && m.data.is_none());
+        if fine { Ok(Job { dir, files, main, more }) } else { Err(BAD) }
+    }
 }
+fn tell(w: &WebviewWindow, name: &str, detail: Value) { let _ = w.eval(format!("dispatchEvent(new CustomEvent('blattwerk-{name}', {{ detail: {detail} }}))")); }
 
 #[tauri::command(async)]
-fn load(root: State<Root>) -> Answer<Vec<Project>> { files::load(&root.0).map_err(no) }
-#[tauri::command(async)]
-fn write(root: State<Root>, saving: State<Mutex<()>>, id: &str, was: Option<Entry>, now: Entry) -> Answer<bool> {
-    let _one = saving.lock().unwrap();
-    files::write(&root.0, id, was, now).map_err(no)
+fn load(app: Here) -> (Outcome, Value) {
+    let (out, ids) = { let mut d = app.disk.lock().unwrap(); let out = d.load(); (out, d.ids()) };
+    if out.problem.is_none() { app.tex.tidy(&ids) }
+    (out, app.prefs.lock().unwrap().clone())
 }
 #[tauri::command(async)]
-fn compile(window: WebviewWindow, root: State<Root>, tex: State<Tex>, id: &str, main: &str) -> Answer<Made> {
-    let dir = asked(&root.0, id, main)?;
-    Ok(tex.compile(id, &dir, main, |step, name| {
-        let _ = window.eval(format!("dispatchEvent(new CustomEvent('blattwerk-step', {{ detail: {} }}))", json!([id, { "step": step, "name": name }])));
-    }))
+fn scan(app: Here) -> Outcome { app.disk.lock().unwrap().scan() }
+#[tauri::command(async)]
+fn file(app: Here, id: &str, name: &str) -> Option<Entry> { app.disk.lock().unwrap().file(id, name) }
+#[tauri::command(async)]
+fn save(app: Here, patch: Patch) -> Answer<Outcome> { let spots = app.spots.lock().unwrap().clone(); app.disk.lock().unwrap().save(patch, &spots).map_err(|e| e.kind()) }
+#[tauri::command(async)]
+fn prefs(app: Here, prefs: Value) -> Answer<()> {
+    let new = taken(&prefs);
+    *app.prefs.lock().unwrap() = new.clone();
+    disk::put_whole(&app.settings, new.to_string().as_bytes()).map_err(|_| "other")
+}
+
+/// Asks for a folder. A test can not use the window of the system; then a file in its folder says what the person chooses.
+#[tauri::command(async)]
+fn pick(window: WebviewWindow, app: Here, what: &str, id: Option<&str>) -> Answer<Option<Value>> {
+    let (Ok(_one), project) = (app.choosing.try_lock(), what == "project") else { return Err(BAD) };
+    if !project && what != "place" { return Err(BAD) }
+    let test: Option<Value> = std::fs::read(app.home.join("pick.json")).ok().and_then(|x| serde_json::from_slice(&x).ok());
+    let dir = match &test {
+        Some(t) => t["folder"].as_str().map(PathBuf::from),
+        None => window.dialog().file().set_parent(&window).set_title(if project { app.say("Choose the folder with your LaTeX files.", "Wähle den Ordner mit deinen LaTeX-Dateien.") } else { app.say("Choose the folder the project folder is put into.", "Wähle den Ordner, in den der Projektordner kommt.") }).blocking_pick_folder().and_then(|x| x.into_path().ok()),
+    };
+    let Some(dir) = dir.map(|d| std::fs::canonicalize(&d).unwrap_or(d)) else { return Ok(None) };
+    let (label, no) = { let d = app.disk.lock().unwrap(); (d.label(&dir), d.refuse(&dir, project, id).err().map(|e| e.kind())) };
+    // A folder that is in the list already is simply opened.
+    if no.is_some() && (no != Some("taken") || id.is_some()) { return Ok(Some(json!({ "label": label, "no": no }))) }
+    if project && no.is_none() && Disk::big(&dir) {
+        let go = match &test {
+            Some(t) => t["big"] == true,
+            None => window.dialog().message(app.say("Blattwerk reads all files in it and can get slow. A folder with only one document is better.", "Blattwerk liest alle Dateien darin und kann langsam werden. Besser ist ein Ordner mit nur einem Dokument.")).title(app.say("This folder is very large.", "Dieser Ordner ist sehr groß.")).kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::OkCancelCustom(app.say("Open anyway", "Trotzdem öffnen").into(), app.say("Cancel", "Abbrechen").into())).parent(&window).blocking_show(),
+        };
+        if !go { return Ok(None) }
+    }
+    let into = uuid::Uuid::new_v4().to_string();
+    app.spots.lock().unwrap().insert(into.clone(), dir);
+    Ok(Some(json!({ "into": into, "label": label })))
 }
 #[tauri::command(async)]
-fn last(root: State<Root>, tex: State<Tex>, id: &str, main: &str) -> Answer<Option<Known>> { Ok(tex.last(id, &asked(&root.0, id, main)?, main)) }
+fn place_for_new(app: Here) -> Value { let d = app.disk.lock().unwrap(); let (dir, own, away) = d.home_for_new(); json!({ "label": d.label(&dir), "own": own, "away": away }) }
 #[tauri::command(async)]
-fn made(tex: State<Tex>, id: &str, sync: bool) -> Answer<Response> { tex.made(id, sync).map(Response::new).map_err(no) }
+fn set_base(app: Here, into: Option<&str>) -> Answer<Outcome> { let dir = into.map(|k| app.spot(k)).transpose()?; Ok(app.disk.lock().unwrap().set_base(dir.as_deref())) }
 #[tauri::command(async)]
-fn cancel(tex: State<Tex>) { tex.cancel() }
+fn open_folder(app: Here, into: &str) -> Answer<Outcome> { let dir = app.spot(into)?; Ok(app.disk.lock().unwrap().open(&dir)) }
+#[tauri::command(async)]
+fn locate(app: Here, id: &str, into: &str) -> Answer<Outcome> { let dir = app.spot(into)?; Ok(app.disk.lock().unwrap().locate(id, &dir)) }
+#[tauri::command(async)]
+fn shift(window: WebviewWindow, app: Here, id: &str, into: &str) -> Answer<Outcome> { let dir = app.spot(into)?; Ok(app.disk.lock().unwrap().shift(id, &dir, &|done| tell(&window, "moving", json!(done)))) }
+#[tauri::command(async)]
+fn stop_move(app: Here) { app.halt.store(true, SeqCst) }
+#[tauri::command(async)]
+fn leave(app: Here, ids: Vec<String>) -> Outcome { app.disk.lock().unwrap().leave(&ids) }
+#[tauri::command(async)]
+fn reveal(app: Here, id: &str) -> bool { app.disk.lock().unwrap().folder_of(id).is_some_and(|d| Command::new("/usr/bin/open").arg("-R").arg(d).status().is_ok_and(|s| s.success())) }
+
+#[tauri::command(async)]
+fn compile(window: WebviewWindow, app: Here, id: &str, main: String, more: Option<Entry>) -> Answer<Made> {
+    Ok(app.tex.compile(id, &app.job(id, main, more)?, |step, name| tell(&window, "step", json!([id, { "step": step, "name": name }]))))
+}
+#[tauri::command(async)]
+fn last(app: Here, id: &str, main: String, more: Option<Entry>) -> Answer<Option<Known>> { Ok(app.tex.last(id, &app.job(id, main, more)?)) }
+#[tauri::command(async)]
+fn made(app: Here, id: &str, sync: bool) -> Answer<Response> { app.tex.made(id, sync).map(Response::new).map_err(|_| "missing") }
+#[tauri::command(async)]
+fn cancel(app: Here) { app.tex.cancel() }
 /// The window only closes when everything is stored; otherwise it stays open.
 #[tauri::command]
 fn flushed(app: AppHandle, ok: bool) { if ok { app.exit(0) } }
@@ -50,27 +130,42 @@ fn flushed(app: AppHandle, ok: bool) { if ok { app.exit(0) } }
 fn report(text: &str) { if cfg!(feature = "measure") { println!("{text}") } }
 
 fn outside(url: &Url) { if ["http", "https", "mailto"].contains(&url.scheme()) { let _ = Command::new("/usr/bin/open").arg(url.as_str()).spawn(); } }
-
 /// Is it the home folder itself, however its path is written? Nothing when that can not be told.
 fn real_home(dir: &Path) -> Option<bool> {
     let [a, b] = [std::fs::metadata(dir).ok()?, std::fs::metadata(std::env::var_os("HOME")?).ok()?];
     Some((a.dev(), a.ino()) == (b.dev(), b.ino()))
 }
+/// Tests must not fill the person's Trash, so they can name a folder in its place.
+fn trash(path: &Path) -> bool {
+    if let Some(bin) = std::env::var_os("BLATTWERK_TRASH") { return std::fs::rename(path, Path::new(&bin).join(uuid::Uuid::new_v4().to_string())).is_ok() }
+    let mut t = trash::TrashContext::default();
+    // The other way asks the Finder, which needs a permission of its own.
+    #[cfg(target_os = "macos")]
+    trash::macos::TrashContextExtMacos::set_delete_method(&mut t, trash::macos::DeleteMethod::NsFileManager);
+    t.delete(path).is_ok()
+}
 
 fn main() {
     let Some(home) = std::env::var_os("BLATTWERK_HOME").map(PathBuf::from).filter(|h| h.is_absolute() && real_home(h) == Some(false)) else {
-        eprintln!("This prototype only runs with a test folder: set BLATTWERK_HOME to one.");
+        eprintln!("This version only runs with a test folder: set BLATTWERK_HOME to one.");
         std::process::exit(1);
     };
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![load, write, compile, last, made, cancel, flushed, report])
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, flushed, report])
         .setup(move |app| {
-            let (root, tools) = (home.join("Documents/Blattwerk"), app.path().resource_dir()?.join("tex"));
-            std::fs::create_dir_all(&root)?;
-            app.manage(Root(root));
-            app.manage(Mutex::new(()));
-            app.manage(Tex { bin: tools.join("bin"), packages: tools.join("packages"), support: tools.join("support"), work: home.join("Library/Caches/Blattwerk"), hide: home.clone(),
-                offline: std::env::var_os("BLATTWERK_OFFLINE").is_some(), busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None) });
+            let (own, tools) = (home.join("Library/Application Support/Blattwerk"), app.path().resource_dir()?.join("tex"));
+            std::fs::create_dir_all(&own)?;
+            let (changed, heard) = channel();
+            let disk = Disk::new(home.join("Documents/Blattwerk"), own.clone(), home.clone(), Box::new(trash), changed);
+            let settings = own.join("settings.json");
+            app.manage(App {
+                halt: disk.halt.clone(), disk: Mutex::new(disk), spots: Mutex::default(), choosing: Mutex::default(),
+                prefs: Mutex::new(taken(&std::fs::read(&settings).ok().and_then(|x| serde_json::from_slice(&x).ok()).unwrap_or_default())), settings,
+                tex: Tex { bin: tools.join("bin"), packages: tools.join("packages"), support: tools.join("support"), work: home.join("Library/Caches/Blattwerk"), hide: home.clone(),
+                    offline: std::env::var_os("BLATTWERK_OFFLINE").is_some(), busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None) },
+                home,
+            });
             // Without this menu macOS knows no ⌘C and ⌘V. The usual end would not wait for the last save.
             let quit = MenuItem::with_id(app, "quit", "Quit", true, Some("Cmd+Q"))?;
             let menu = MenuBuilder::new(app).item(&SubmenuBuilder::new(app, "Blattwerk").item(&quit).build()?).item(&SubmenuBuilder::new(app, "Edit").cut().copy().paste().select_all().build()?).build()?;
@@ -83,7 +178,16 @@ fn main() {
                 .on_navigation(|u| { let own = u.scheme() == "tauri" && u.host_str() == Some("localhost"); if !own { outside(u) } own })
                 .on_new_window(|u, _| { outside(&u); NewWindowResponse::Deny }).build()?;
             let page = w.clone();
-            w.on_window_event(move |e| if let WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); let _ = page.eval("dispatchEvent(new Event('blattwerk-flush'))"); });
+            w.on_window_event(move |e| if let WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); page.state::<App>().halt.store(true, SeqCst); tell(&page, "flush", Value::Null) });
+            // Many changes in a row are told once. A drive that comes or goes tells nobody, so that is looked for.
+            std::thread::spawn(move || loop {
+                match heard.recv_timeout(Duration::from_secs(5)) {
+                    Ok(()) => while heard.recv_timeout(Duration::from_millis(300)).is_ok() {},
+                    Err(RecvTimeoutError::Timeout) => if !w.state::<App>().disk.try_lock().is_ok_and(|d| d.peek()) { continue },
+                    Err(_) => return,
+                }
+                tell(&w, "change", Value::Null);
+            });
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -1,9 +1,10 @@
 //! Makes PDFs with Tectonic and biber, with the rules of electron/tex.ts: LaTeX works on a copy and never sees the project folder,
 //! a document can not start programs, read the person's files or write outside of its own folder, and the last good PDF stays until a new one is there.
-use crate::files::{key, walk};
+use crate::disk::{encode, hex, key, Entry};
+use crate::place::hidden;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, BufRead, BufReader, Error, ErrorKind, Read};
 use std::os::unix::{fs::PermissionsExt, process::CommandExt};
@@ -51,6 +52,31 @@ struct Last { main: String, mark: String, src: PathBuf }
 pub struct Known { main: String, src: PathBuf, fresh: bool }
 enum End { Code(Option<i32>, String), Stopped, Late }
 
+/// What LaTeX gets to see of a project. `more`: sources from the app's library, which stand in for a file or join the others, only in the copy.
+pub struct Job { pub dir: PathBuf, pub files: BTreeMap<String, [u8; 32]>, pub main: String, pub more: Option<Entry> }
+impl Job {
+    /// Changes whenever the PDF would have to be made again.
+    fn mark(&self) -> String {
+        let mut h = Sha256::new_with_prefix(&self.main);
+        for (f, x) in &self.files { h.update(format!("\0{f}\0")); h.update(x) }
+        if let Some(m) = &self.more { h.update(format!("\0{}\0{}", m.name, m.content)) }
+        hex(&h.finalize())
+    }
+}
+
+fn walk(dir: &Path) -> io::Result<Vec<String>> {
+    fn go(dir: &Path, before: &str, out: &mut Vec<String>) -> io::Result<()> {
+        for d in fs::read_dir(dir)? {
+            let d = d?;
+            let Ok(n) = d.file_name().into_string() else { continue };
+            if d.file_type()?.is_dir() { go(&d.path(), &format!("{before}{n}/"), out)? } else if !hidden(&n) { out.push(format!("{before}{n}")) }
+        }
+        Ok(())
+    }
+    let mut out = vec![];
+    go(dir, "", &mut out)?;
+    Ok(out)
+}
 /// Tectonic's own notes stay writable; packages do not, so that no document can change them for the others.
 fn open(f: &str) -> bool { f.ends_with(".lock") || f.ends_with(".prefetch") || f.starts_with("bundles/hashes/") }
 fn mode(p: &Path, m: u32) -> io::Result<()> { fs::set_permissions(p, Permissions::from_mode(m)) }
@@ -61,11 +87,23 @@ impl Tex {
     fn dir(&self, id: &str) -> PathBuf { self.work.join("build").join(key(id)) }
     pub fn cancel(&self) { self.turn.fetch_add(1, SeqCst); *self.leash.lock().unwrap() = None }
     pub fn made(&self, id: &str, sync: bool) -> io::Result<Vec<u8>> { fs::read(self.dir(id).join(if sync { "last.synctex.gz" } else { "last.pdf" })) }
-    pub fn last(&self, id: &str, project: &Path, main: &str) -> Option<Known> {
+    pub fn last(&self, id: &str, job: &Job) -> Option<Known> {
         let l: Last = serde_json::from_slice(&fs::read(self.dir(id).join("last.json")).ok()?).ok()?;
-        Some(Known { fresh: l.mark == mark(project, main).ok()?, main: l.main, src: l.src })
+        Some(Known { fresh: l.mark == job.mark(), main: l.main, src: l.src })
     }
 
+    /// Copies of projects that are gone for good are not kept.
+    pub fn tidy(&self, ids: &[String]) {
+        let keep: HashSet<PathBuf> = ids.iter().map(|x| self.dir(x)).collect();
+        for d in fs::read_dir(self.work.join("build")).into_iter().flatten().flatten() { if !keep.contains(&d.path()) { let _ = fs::remove_dir_all(d.path()); } }
+    }
+
+    /// Saving texts comes first: LaTeX never takes the last space on the disk.
+    fn room(&self) -> io::Result<()> {
+        fs::create_dir_all(&self.work)?;
+        let ready = self.work.join("packages/formats").exists() && self.work.join(BIBER).exists();
+        if fs4::available_space(&self.work)? < if ready { 100_000_000 } else { 600_000_000 } { Err(ErrorKind::StorageFull.into()) } else { Ok(()) }
+    }
     /// Copies the packages that came with the app to where Tectonic can add more. On a Mac such copies take no extra space.
     fn seed(&self) -> io::Result<()> {
         let to = self.work.join("packages");
@@ -151,15 +189,15 @@ impl Tex {
         Ok(if self.turn.load(SeqCst) != mine { End::Stopped } else if late { End::Late } else { End::Code(code, said) })
     }
 
-    /// `project` is the folder on the disk; `step` hears what LaTeX is doing.
-    pub fn compile(&self, id: &str, project: &Path, main: &str, step: impl Fn(&str, Option<&str>)) -> Made {
+    /// `step` hears what LaTeX is doing.
+    pub fn compile(&self, id: &str, job: &Job, step: impl Fn(&str, Option<&str>)) -> Made {
         // Only the open project is of interest. A run that is no longer wanted ends first.
         self.cancel();
         let mine = self.turn.fetch_add(1, SeqCst) + 1;
         let mut seeded = self.busy.lock().unwrap_or_else(|e| e.into_inner());
         let mut fresh = HashSet::new();
         step("prepare", None);
-        let made = if *seeded { Ok(()) } else { self.seed() }.and_then(|()| { *seeded = true; self.make(mine, id, project, main, &step, &mut fresh) });
+        let made = self.room().and_then(|()| if *seeded { Ok(()) } else { self.seed() }).and_then(|()| { *seeded = true; self.make(mine, id, job, &step, &mut fresh) });
         let stopped = self.turn.load(SeqCst) != mine;
         let _ = self.settle((!stopped).then_some(&fresh));
         let _ = remove(&self.dir(id).join("tmp"));
@@ -167,16 +205,22 @@ impl Tex {
             Made { state: "failed", kind: Some(if e.kind() == ErrorKind::StorageFull { "full" } else { "start" }), said: e.to_string(), ..Made::default() }
         })
     }
-    fn make(&self, mine: u64, id: &str, project: &Path, main: &str, step: &impl Fn(&str, Option<&str>), fresh: &mut HashSet<String>) -> io::Result<Made> {
-        // shortcut: no look at the free space first as in electron/tex.ts room(), add it before real documents share the disk with LaTeX.
-        let (dir, files, mark) = (self.dir(id), walk(project)?, mark(project, main)?);
+    fn make(&self, mine: u64, id: &str, job: &Job, step: &impl Fn(&str, Option<&str>), fresh: &mut HashSet<String>) -> io::Result<Made> {
+        let (main, files) = (job.main.as_str(), &job.files);
+        let (dir, mark) = (self.dir(id), job.mark());
         let [src, out, tmp] = ["src", "out", "tmp"].map(|x| dir.join(x));
         for d in [&src, &out, &tmp] { remove(d)?; fs::create_dir_all(d)? }
-        for f in &files { let to = src.join(f); fs::create_dir_all(to.parent().unwrap())?; fs::copy(project.join(f), to)?; }
+        for f in files.keys() { let to = src.join(f); fs::create_dir_all(to.parent().unwrap())?; fs::copy(job.dir.join(f), to)?; }
+        if let Some(m) = &job.more {
+            let to = src.join(&m.name);
+            fs::create_dir_all(to.parent().unwrap())?;
+            let _ = fs::remove_file(&to);
+            fs::write(to, encode(m, false).map_err(|e| Error::other(e.kind()))?)?;
+        }
         // The app's own support for Unicode text lies next to the main file, unless the project has a file of that name.
         let beside = src.join(main).parent().unwrap().to_path_buf();
         for n in walk(&self.support)? { if !beside.join(&n).exists() { fs::copy(self.support.join(&n), beside.join(&n))?; } }
-        if files.iter().filter(|f| [".tex", ".sty", ".cls"].iter().any(|x| f.to_lowercase().ends_with(x))).any(|f| text(src.join(f)).contains("biblatex")) { self.unpack(mine)? }
+        if files.keys().filter(|f| [".tex", ".sty", ".cls"].iter().any(|x| f.to_lowercase().ends_with(x))).any(|f| text(src.join(f)).contains("biblatex")) { self.unpack(mine)? }
 
         let real = |p: &Path| fs::canonicalize(p);
         let (bin, work, src, out, tmp) = (real(&self.bin)?, real(&self.work)?, real(&src)?, real(&out)?, real(&tmp)?);
@@ -218,12 +262,6 @@ impl Tex {
         Ok(Made { state: "done", kind: None, said, log: text(made("log")), sources: text(made("blg")), src })
     }
 }
-/// Changes whenever the PDF would have to be made again.
-fn mark(project: &Path, main: &str) -> io::Result<String> {
-    let mut h = Sha256::new_with_prefix(main);
-    for f in walk(project)? { let raw = fs::read(project.join(&f))?; h.update(format!("\0{f}\0{}\0", raw.len())); h.update(raw) }
-    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
-}
 
 #[cfg(test)]
 mod tests {
@@ -234,6 +272,7 @@ mod tests {
     fn tex(top: &Path, offline: bool) -> Tex {
         Tex { bin: top.join("bin"), packages: top.join("none"), support: top.join("none"), work: top.join("work"), hide: std::env::var_os("HOME").unwrap().into(), offline, busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None) }
     }
+    fn job(dir: &Path) -> Job { Job { dir: dir.into(), files: walk(dir).unwrap().into_iter().map(|f| (f, [0; 32])).collect(), main: "main.tex".into(), more: None } }
     #[test]
     fn same_wall_as_electron() {
         let ts = include_str!("../../electron/tex.ts");
@@ -262,7 +301,7 @@ mod tests {
         fs::write(project.join("biber.txt"), &tries).unwrap();
         fs::write(project.join("tectonic.txt"), format!("{tries}write ../out/new.txt\nchild biber\n")).unwrap();
         for offline in [true, false] {
-            let said = tex(&top, offline).compile("one", &project, "main.tex", |_, _| {}).said;
+            let said = tex(&top, offline).compile("one", &job(&project), |_, _| {}).said;
             for who in ["tectonic", "biber"] {
                 for t in &closed { assert!(said.contains(&format!("{who} {t}: no\n")), "{who} {t}\n{said}") }
                 assert!(said.contains(&format!("{who} read main.tex: yes\n")), "{said}");
@@ -279,7 +318,7 @@ mod tests {
         fs::write(project.join("biber.txt"), "sleep 60\n").unwrap();
         let alive = || String::from_utf8(Command::new("ps").args(["-axo", "args"]).output().unwrap().stdout).unwrap().lines().filter(|l| l.trim() == "biber x" || l.starts_with(probe.to_str().unwrap())).count();
         let tex = Arc::new(tex(&top, true));
-        let run = { let (tex, project) = (tex.clone(), project.clone()); std::thread::spawn(move || tex.compile("two", &project, "main.tex", |_, _| {}).state) };
+        let run = { let (tex, project) = (tex.clone(), project.clone()); std::thread::spawn(move || tex.compile("two", &job(&project), |_, _| {}).state) };
         let began = Instant::now();
         while alive() < 2 { assert!(began.elapsed() < Duration::from_secs(10), "biber never started"); std::thread::sleep(Duration::from_millis(50)) }
         tex.cancel();
