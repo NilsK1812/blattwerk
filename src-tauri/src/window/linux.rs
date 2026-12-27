@@ -17,7 +17,7 @@ pub fn demand_sandbox() {
 }
 /// Tries what WebKitGTK is about to do. It would only end without a word.
 pub fn sandbox_works() -> bool {
-    Path::new("/usr/bin/xdg-dbus-proxy").exists() && Command::new("/usr/bin/bwrap").args(["--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--unshare-all", "/bin/true"]).stdin(Stdio::null()).status().is_ok_and(|s| s.success())
+    Path::new("/usr/bin/xdg-dbus-proxy").exists() && Command::new("/usr/bin/bwrap").args(["--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--unshare-all", "--", "/bin/true"]).stdin(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 /// Whether every process with a page of ours really is shut in: other files and processes around it, and only a part of what a program may ask of the system.
 fn shut_in() -> Result<(), String> {
@@ -40,14 +40,23 @@ fn shut_in() -> Result<(), String> {
 }
 /// Called before the page gets anything. Ends the app if the page is not shielded.
 pub fn shielded(w: &WebviewWindow) {
-    let Err(why) = shut_in() else { if cfg!(feature = "measure") { println!("{{\"at\":\"shielded\"}}") } return };
+    if let Err(why) = shut_in() { refuse(w.app_handle(), &why); loop { std::thread::park() } }
+    if cfg!(feature = "measure") { println!("{{\"at\":\"shielded\"}}") }
+    UP.store(true, SeqCst);
+}
+static UP: AtomicBool = AtomicBool::new(false);
+fn refuse(h: &AppHandle, why: &str) {
     eprintln!("The page is not shielded: {why}");
-    let h = w.app_handle().clone();
-    let _ = w.run_on_main_thread(move || { let app = h.state::<App>(); crate::give_up(&app.home, NO_SANDBOX[german() as usize]) });
-    loop { std::thread::park() }
+    let app = h.clone();
+    let _ = h.run_on_main_thread(move || crate::give_up(&app.state::<App>().home, NO_SANDBOX[german() as usize]));
 }
 
-pub fn begin(_: &AppHandle) {}
+/// Without its page the app would wait for ever, and nobody could see it.
+pub fn begin(h: &AppHandle) {
+    let h = h.clone();
+    // shortcut: a minute is meant for the slowest computer, longer if one ever needs more.
+    std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(60)); if !UP.load(SeqCst) { refuse(&h, &format!("it did not come up in time, {:?}", shut_in())) } });
+}
 pub fn let_others_forward() {}
 pub fn answer(_: bool) {}
 pub fn run(w: &WebviewWindow, script: String) { let _ = w.eval(script); }

@@ -98,8 +98,20 @@ jobs:
 
       # The attempts to break out of the wall are among them, and so are the tests that need the internet. None is ever skipped.
       - name: Test the Rust code
+        if: runner.os != 'Windows'
         timeout-minutes: 15
         run: cd src-tauri && cargo test --locked -- --include-ignored 2>&1 | tee ../release/check/rust.txt
+
+      # The bash there hands on the right of an administrator to write everywhere, so a protected folder would not be one.
+      - name: Test the Rust code on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          whoami /priv
+          cd src-tauri
+          cargo test --locked -- --include-ignored 2>&1 | Tee-Object ../release/check/rust.txt
+          exit $LASTEXITCODE
 
       # With the part for checks: only so can a script use the window. It is no package for others.
       - name: Build the package

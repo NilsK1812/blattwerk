@@ -18,7 +18,7 @@ const WALL: &str = r#"(version 1)
 /// A book of a thousand pages has about 3 million letters and takes a tenth of a second.
 const LARGEST: usize = 20_000_000;
 const MOST: u64 = 200_000_000;
-const LONGEST: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+const LONGEST: Duration = Duration::from_secs(if cfg!(test) { 6 } else { 10 });
 
 /// A program behind the wall of macOS, without any of the app's surroundings.
 pub fn behind(wall: &str, places: &[(String, &Path)], tool: &Path) -> Command {

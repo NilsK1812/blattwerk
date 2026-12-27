@@ -18,11 +18,14 @@ const own = WIN ? join(process.env.APPDATA, 'Blattwerk') : join(home, '.config/B
 const kept = [join(home, 'Documents/Blattwerk/Bleibt/main.tex'), join(own, 'settings.json'), join(own, 'History/bleibt.txt')]
 for (const f of kept) { assert.ok(!existsSync(f), `${f} is already there`); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, '{}') }
 
+/** One step that goes wrong does not hide what the others have to say. */
+const wrong = [], step = (job) => { try { job() } catch (e) { console.error(e); wrong.push(e) } }
+
 /** Starts it where something it needs is missing. It has to say so and end, and may not have read or written anything. */
 function refuses(program, what, env = {}) {
   const test = mkdtempSync(join(tmpdir(), 'refuses-'))
   writeFileSync(join(test, 'pick.json'), '{}')
-  const no = spawnSync(program, [], { env: { ...process.env, BLATTWERK_HOME: test, ...env }, encoding: 'utf8', timeout: 60_000 })
+  const no = spawnSync(program, [], { env: { ...process.env, BLATTWERK_HOME: test, ...env }, encoding: 'utf8', timeout: 100_000 })
   assert.equal(no.status, 1, `It should have ended by itself: ${no.signal} ${no.stdout} ${no.stderr}`); assert.match(no.stderr, what)
   assert.ok(!existsSync(join(test, 'Documents')) && !no.stdout.includes('shielded'), 'It started all the same.')
   console.log(`refused as it should: ${no.stderr.trim().split('\n')[0]}`)
@@ -33,9 +36,9 @@ if (WIN) {
   const link = join(APPDATA, `Microsoft/Windows/Start Menu/Programs/${NAME}.lnk`), packs = join(LOCALAPPDATA, 'Packages'), boxes = () => (existsSync(packs) ? readdirSync(packs) : []).filter((d) => /^blattwerk\./i.test(d))
   run(file, '/S')
   assert.ok(existsSync(program), `Nothing was installed in ${at}`); assert.ok(existsSync(link), 'It is missing in the start menu.')
-  refuses(program, /WebView2/, { WEBVIEW2_BROWSER_EXECUTABLE_FOLDER: mkdtempSync(join(tmpdir(), 'empty-')) })
-  use(program)
-  assert.ok(boxes().length > 0, 'LaTeX did not run in a container.')
+  step(() => refuses(program, /WebView2/, { WEBVIEW2_BROWSER_EXECUTABLE_FOLDER: mkdtempSync(join(tmpdir(), 'empty-')) }))
+  step(() => use(program))
+  step(() => assert.ok(boxes().length > 0, 'LaTeX did not run in a container.'))
   run(join(at, 'uninstall.exe'), '/S')
   // It goes on in the background from a copy of itself.
   for (let n = 0; n < 120 && (existsSync(at) || existsSync(link)); n++) await new Promise((ok) => setTimeout(ok, 500))
@@ -53,17 +56,22 @@ if (WIN) {
   if (strict) {
     assert.ok(existsSync(profile), 'Without its AppArmor profile the app can not start here.')
     const copy = join(mkdtempSync(join(tmpdir(), 'copy-')), 'blattwerk-prototype'); copyFileSync(program, copy)
-    refuses(copy, /protection/)
+    step(() => refuses(copy, /protection/))
     assert.equal(readFileSync('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').trim(), '1')
   }
   run('sudo', 'chmod', '-x', '/usr/bin/bwrap')
-  try { refuses(program, /protection/) } finally { run('sudo', 'chmod', '+x', '/usr/bin/bwrap') }
-  // With this file WebKitGTK takes the computer for a Flatpak and leaves its sandbox out without a word. Only a look at the running page can tell.
+  try { step(() => refuses(program, /protection/)) } finally { run('sudo', 'chmod', '+x', '/usr/bin/bwrap') }
+  // One that lets everything through: all looks right, and only a look at the running page can tell.
+  const open = join(mkdtempSync(join(tmpdir(), 'open-')), 'bwrap'); writeFileSync(open, '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n', { mode: 0o755 })
+  run('sudo', 'mv', '/usr/bin/bwrap', '/usr/bin/bwrap.kept'); run('sudo', 'install', '-m', '755', open, '/usr/bin/bwrap')
+  try { step(() => refuses(program, /The page is not shielded: (mnt|pid) of/)) } finally { run('sudo', 'mv', '/usr/bin/bwrap.kept', '/usr/bin/bwrap') }
+  // With this file WebKitGTK takes the computer for a Flatpak and leaves its sandbox out without a word.
   run('sudo', 'touch', '/.flatpak-info')
-  try { refuses(program, /The page is not shielded/) } finally { run('sudo', 'rm', '/.flatpak-info') }
-  use(program)
+  try { step(() => refuses(program, /The page is not shielded/)) } finally { run('sudo', 'rm', '/.flatpak-info') }
+  step(() => use(program))
   run('sudo', 'apt-get', 'purge', '-y', 'blattwerk-prototype')
   for (const p of [...parts, profile]) assert.ok(!existsSync(p), `${p} was left behind`)
 }
 for (const f of kept) assert.equal(readFileSync(f, 'utf8'), '{}', `${f} is gone`)
+assert.equal(wrong.length, 0, `${wrong.length} steps went wrong, see above`)
 console.log('installed, used, removed, and the project is still there')

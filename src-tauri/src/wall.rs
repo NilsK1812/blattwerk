@@ -54,15 +54,17 @@ impl Wall {
     /// The start line for a program behind the wall, or without it if the person agreed.
     pub fn line(&self, d: Doors, program: &Path, args: impl IntoIterator<Item = OsString>) -> io::Result<Vec<OsString>> {
         let mut out: Vec<OsString> = vec![];
+        // The helper on Windows takes names apart at \ and compares them, so no / may be left in them.
+        let own = |p: &Path| p.components().collect::<PathBuf>().into_os_string();
         if self.held()? {
             out.extend([self.tool().into(), "--parent".into(), std::process::id().to_string().into()]);
             if d.net { out.push("--net".into()) }
-            if let Some(b) = d.biber.filter(|_| WIN) { out.extend(["--biber".into(), b.into()]) }
+            if let Some(b) = d.biber.filter(|_| WIN) { out.extend(["--biber".into(), own(&b)]) }
             let some = |x: &[&str]| x.iter().map(PathBuf::from).collect::<Vec<_>>();
-            for (name, all) in [("--read", [some(LIBRARIES), d.read].concat()), ("--write", d.write), ("--run", [some(LOADERS), d.run].concat())] { for x in all { out.extend([name.into(), x.into()]) } }
+            for (name, all) in [("--read", [some(LIBRARIES), d.read].concat()), ("--write", d.write), ("--run", [some(LOADERS), d.run].concat())] { for x in all { out.extend([name.into(), own(&x)]) } }
             out.push("--".into());
         }
-        out.push(program.into());
+        out.push(own(program));
         out.extend(args);
         Ok(out)
     }
@@ -75,11 +77,11 @@ fn asks_once_and_names_everything() {
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
     static ASKED: AtomicUsize = AtomicUsize::new(0);
     let wall = |held| Wall { bin: "/b".into(), ask: Box::new(|_| { ASKED.fetch_add(1, SeqCst); false }), missing: true, held: Mutex::new(held) };
-    let doors = || Doors { read: vec!["/r".into()], write: vec!["/w".into()], run: vec!["/p".into()], net: true, biber: None };
+    let doors = || Doors { read: vec!["/r/a".into()], write: vec!["/w".into()], run: vec!["/p".into()], net: true, biber: None };
     let all: Vec<String> = wall(Some(Ok(true))).line(doors(), Path::new("/p"), ["x".into()]).unwrap().into_iter().map(|x| x.into_string().unwrap()).collect();
-    let text = all.join(" ");
-    assert!(all[1..3] == ["--parent".to_string(), std::process::id().to_string()] && text.contains(" --net ") && text.contains(" --read /r --write /w ") && text.ends_with(" --run /p -- /p x"), "{text}");
-    assert_eq!(wall(Some(Ok(false))).line(doors(), Path::new("/p"), ["x".into()]).unwrap(), ["/p", "x"]);
+    let (text, own) = (all.join(" "), |x: &str| if WIN { x.replace('/', "\\") } else { x.into() });
+    assert!(all[1..3] == ["--parent".to_string(), std::process::id().to_string()] && text.contains(" --net ") && text.contains(&own(" --read /r/a --write /w ")) && text.ends_with(&own(" --run /p -- /p x")), "{text}");
+    assert_eq!(wall(Some(Ok(false))).line(doors(), Path::new("/p"), ["x".into()]).unwrap(), [own("/p"), "x".into()]);
     if MAC { return }
     let none = wall(None);
     for _ in 0..2 { assert_eq!(none.line(doors(), Path::new("/p"), []).unwrap_err().to_string(), NONE) }
