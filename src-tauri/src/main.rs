@@ -195,9 +195,9 @@ fn formattable(app: Here, on: bool) { window::formattable(&app, on) }
 fn zoom(handle: AppHandle, step: i32) { window::zoom(&handle, step) }
 #[tauri::command(async)]
 fn save_pdf(window: WebviewWindow, app: Here, id: &str, old: bool) -> Answer<()> { let title = app.disk.lock().unwrap().title(id).ok_or(BAD)?; app.save_pdf(&window, id, &title, old); Ok(()) }
-/// Only for checks: what a script in the page has found out. One of them also has to close the window.
+/// Only for checks: what a script in the page has found out. Two of them also close the window, or a dialog without a click.
 #[tauri::command(async)]
-fn report(window: WebviewWindow, text: &str) { if cfg!(feature = "measure") { println!("{text}"); if text == r#"{"at":"close"}"# { let _ = window.close(); } } }
+fn report(window: WebviewWindow, text: &str) { if cfg!(feature = "measure") { println!("{text}"); if text == r#"{"at":"close"}"# { let _ = window.close(); } if text == r#"{"at":"dismiss"}"# { window::mac::dismiss(&window) } } }
 
 /// Is it the home folder itself, however its path is written? Nothing when that can not be told.
 fn real_home(dir: &Path) -> Option<bool> {

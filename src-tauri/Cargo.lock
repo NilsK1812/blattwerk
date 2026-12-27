@@ -169,11 +169,13 @@ name = "blattwerk-prototype"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "block2",
  "flate2",
  "fs4",
  "libc",
  "notify",
  "objc2",
+ "objc2-app-kit",
  "objc2-foundation",
  "reqwest",
  "serde",

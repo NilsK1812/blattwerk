@@ -9,7 +9,7 @@ use std::time::Duration;
 use tauri::menu::{AboutMetadata, IsMenuItem, MenuBuilder, MenuItem, PredefinedMenuItem as Usual, Submenu};
 use tauri::webview::{Color, DownloadEvent, NewWindowResponse, WebviewWindowBuilder};
 use tauri::{AppHandle, Manager, Theme, Url, WebviewUrl, WebviewWindow, WindowEvent, Wry};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 #[derive(Default)]
 pub struct Frame {
@@ -35,7 +35,7 @@ impl App {
     /// Asks before something that can go wrong. The return key stands for the safe answer.
     pub fn confirm(&self, w: &WebviewWindow, key: &str, title: &str, text: &str, safe: &str, risky: &str) -> bool {
         if let Some(t) = self.chosen() { return t[key] == true }
-        !w.dialog().message(text).title(title).kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom(safe.into(), risky.into())).parent(w).blocking_show()
+        mac::confirm(w, [title, text, safe, risky])
     }
     fn complain(&self, w: &WebviewWindow, title: &str, text: &str) {
         if self.chosen().is_some() { eprintln!("{title} {text}") } else { w.dialog().message(text).title(title).kind(MessageDialogKind::Error).parent(w).blocking_show(); }
@@ -209,53 +209,88 @@ fn new_window(h: &AppHandle) -> tauri::Result<()> {
     let w = b.build()?;
     h.state::<App>().frame.zoom.store(0, SeqCst);
     let h = h.clone();
-    w.on_window_event(move |e| if let WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); finish(&h, false) });
+    w.on_window_event(move |e| if let WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); finish(&h, false); });
     Ok(())
 }
 
 // ---- Closing only after everything is stored
-/// `quit`: the whole app ends. Otherwise, as usual on the Mac, it stays in the Dock.
-pub fn finish(h: &AppHandle, quit: bool) {
+/// `quit`: the whole app ends. Otherwise, as usual on the Mac, it stays in the Dock. Runs in the main thread. Says whether something has to be stored first.
+pub fn finish(h: &AppHandle, quit: bool) -> bool {
     let (h, app) = (h.clone(), h.state::<App>());
-    let Some(w) = h.get_webview_window("main") else { if quit { h.exit(0) } return };
+    let Some(w) = h.get_webview_window("main") else { return false };
     if quit { app.frame.quitting.store(true, SeqCst) }
-    if app.frame.closing.swap(true, SeqCst) { return }
+    if app.frame.closing.swap(true, SeqCst) { return true }
     app.halt.store(true, SeqCst);
     let (done, heard) = channel();
     *app.frame.flushed.lock().unwrap() = Some(done);
     tell(&h, "flush", Value::Null);
     std::thread::spawn(move || {
         let app = h.state::<App>();
-        if !heard.recv_timeout(Duration::from_secs(15)).unwrap_or(false) && !app.confirm(&w, "close", app.say("Not everything is saved yet.", "Es ist noch nicht alles gespeichert."), app.say("If you close now, the latest changes are lost.", "Wenn du jetzt schließt, gehen die letzten Änderungen verloren."), app.say("Go back", "Zurück"), app.say("Close anyway", "Trotzdem schließen")) {
-            app.frame.quitting.store(false, SeqCst);
-            app.frame.closing.store(false, SeqCst);
-            return;
+        let go = heard.recv_timeout(Duration::from_secs(15)).unwrap_or(false) || app.confirm(&w, "close", app.say("Not everything is saved yet.", "Es ist noch nicht alles gespeichert."), app.say("If you close now, the latest changes are lost.", "Wenn du jetzt schließt, gehen die letzten Änderungen verloren."), app.say("Go back", "Zurück"), app.say("Close anyway", "Trotzdem schließen"));
+        if go {
+            // The last state of every project that was worked on. A slow disk does not keep the window open for ever.
+            if let Ok(mut d) = app.disk.lock() { d.keep(true) }
+            app.keeper.ask(Duration::from_secs(10), |_| ());
+            app.grammar.end();
+            let _ = note_place(&w, &app.own);
         }
-        // The last state of every project that was worked on. A slow disk does not keep the window open for ever.
-        if let Ok(mut d) = app.disk.lock() { d.keep(true) }
-        app.keeper.ask(Duration::from_secs(10), |_| ());
-        app.grammar.end();
-        let _ = note_place(&w, &app.own);
-        let _ = w.destroy();
-        here(&app, String::new());
-        app.frame.closing.store(false, SeqCst);
-        // Looked at last, because ⌘Q can come while the window is closing.
-        if app.frame.quitting.load(SeqCst) { h.exit(0) }
+        // In the main thread, where ⌘Q comes in too, so that macOS always gets exactly one answer.
+        let main = h.clone();
+        let _ = h.run_on_main_thread(move || {
+            let frame = &main.state::<App>().frame;
+            frame.closing.store(false, SeqCst);
+            if frame.quitting.swap(false, SeqCst) { mac::answer(go) } else if go { let _ = w.destroy(); }
+        });
+        if go { here(&app, String::new()) }
     });
+    true
 }
 
 #[cfg(target_os = "macos")]
 pub mod mac {
     use super::*;
     use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
-    use objc2::{class, ffi::class_addMethod, msg_send, sel};
+    use objc2::{class, ffi::class_addMethod, msg_send, sel, MainThreadMarker};
+    use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication, NSWindow};
     use objc2_foundation::{NSDictionary, NSLocale, NSNumber, NSString, NSUserDefaults};
     use std::sync::OnceLock;
 
     static APP: OnceLock<AppHandle> = OnceLock::new();
     extern "C-unwind" fn should_end(_: &AnyObject, _: Sel, _: *mut AnyObject) -> usize {
-        if let Some(h) = APP.get() { finish(h, true) }
-        0 // not now; the app ends itself as soon as everything is stored
+        // Later, as soon as everything is stored; or now. A no at this point would also stop a logout.
+        if APP.get().is_some_and(|h| finish(h, true)) { 2 } else { 1 }
+    }
+    /// What macOS is waiting for since `should_end`. Only in the main thread.
+    pub fn answer(yes: bool) {
+        if let Some(m) = MainThreadMarker::new() { NSApplication::sharedApplication(m).replyToApplicationShouldTerminate(yes) }
+    }
+    /// Only a click on the risky button is a yes. The dialog plugin can not tell: macOS reports a dialog that ended without a click as its second button,
+    /// so the risky one has to be the first here. The return key still stands for the safe one.
+    pub fn confirm(w: &WebviewWindow, words: [&str; 4]) -> bool {
+        let ([title, text, safe, risky], (tell, heard), window) = (words.map(String::from), channel(), w.clone());
+        let _ = w.run_on_main_thread(move || {
+            let (Some(m), Ok(parent)) = (MainThreadMarker::new(), window.ns_window()) else { return };
+            let alert = NSAlert::new(m);
+            alert.setAlertStyle(NSAlertStyle::Warning);
+            alert.setMessageText(&NSString::from_str(&title));
+            alert.setInformativeText(&NSString::from_str(&text));
+            for (label, key) in [(risky, ""), (safe, "\r")] { alert.addButtonWithTitle(&NSString::from_str(&label)).setKeyEquivalent(&NSString::from_str(key)) }
+            // It has to live until it was answered.
+            let shown = alert.clone();
+            let done = block2::RcBlock::new(move |answer| { let _ = (&shown, tell.send(answer == NSAlertFirstButtonReturn)); });
+            // SAFETY: the window is open, and this is the main thread.
+            alert.beginSheetModalForWindow_completionHandler(unsafe { &*(parent as *const NSWindow) }, Some(&done));
+        });
+        heard.recv().unwrap_or(false)
+    }
+    /// For checks: ends an open dialog without a click.
+    pub fn dismiss(w: &WebviewWindow) {
+        let window = w.clone();
+        let _ = w.run_on_main_thread(move || if let Ok(p) = window.ns_window() {
+            // SAFETY: the window is open, and this is the main thread.
+            let p = unsafe { &*(p as *const NSWindow) };
+            if let Some(sheet) = p.attachedSheet() { println!("{{\"at\":\"dismissed\"}}"); p.endSheet(&sheet) }
+        });
     }
     /// The Dock, the menu bar and logging out would end the app at once. Tauri has no way to be asked first, so it is taught here.
     pub fn ask_before_the_end(h: &AppHandle) {

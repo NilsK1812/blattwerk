@@ -59,7 +59,10 @@ const again = async (report, text) => {
   const until = async (look) => { for (let n = 0; n < 300; n++, await new Promise((ok) => setTimeout(ok, 50))) { const x = look(); if (x) return x } }
   const link = await until(() => [...document.querySelectorAll('main .c-title a')].find((a) => a.textContent === 'Balkon')); link?.click()
   const view = await until(() => { const c = document.querySelector('.cm-content'); return c?.cmTile?.view ?? c?.cmView?.view })
-  view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); report({ at: 'quit' })
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms))
+  // Quitting while the folder can not be written, with the real dialog, which ends without a click and has to be a no, and once more when it can
+  report({ at: 'lock' }); await wait(500); view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); report({ at: 'quit' })
+  await wait(1500); report({ at: 'dismiss' }); await wait(1000); report({ at: 'unlock' }); await wait(500); report({ at: 'quit' })
 }
 const inPage = (run, x) => `;(${run})((x) => window.__TAURI_INTERNALS__.invoke('report', { text: JSON.stringify(x) }), ${JSON.stringify(x)})`
 const until = async (look) => { for (let n = 0; n < 300; n++, await new Promise((ok) => setTimeout(ok, 50))) if (look()) return true; return false }
@@ -80,9 +83,11 @@ try {
   const seen = {}, downloads = join(home, 'Downloads'), after = tex('Nach dem Öffnen'), on = {
     old: () => { seen.old = readdirSync(downloads).length },
     files: async () => { await until(() => existsSync(join(downloads, 'Balkon.pdf')) && existsSync(join(downloads, 'Balkon.zip'))); seen.files = Object.fromEntries(readdirSync(downloads).map((f) => [f, readFileSync(join(downloads, f)).toString('latin1', 0, 4)])) },
-    lock: () => chmodSync(join(home, 'Ziel/Balkon'), 0o555),
+    dismissed: () => { seen.dismissed = true },
+    lock: () => { if (seen.stays) rmSync(join(home, 'pick.json')); chmodSync(join(home, 'Ziel/Balkon'), 0o555) },
     unlock: async () => {
-      seen.held = app.exitCode === null && !existsSync(join(home, 'Library/Application Support/Blattwerk/window.json')); chmodSync(join(home, 'Ziel/Balkon'), 0o755)
+      // Only a page that is still there can say this: once after closing, once after quitting.
+      seen.held = (seen.held ?? 0) + 1; chmodSync(join(home, 'Ziel/Balkon'), 0o755)
       // The app stays in the Dock, and a click there opens the window again.
       seen.closed = await until(() => existsSync(join(home, 'Library/Application Support/Blattwerk/window.json'))); await new Promise((ok) => setTimeout(ok, 500))
       seen.last = readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'); seen.stays = app.exitCode === null
@@ -96,7 +101,7 @@ try {
   app.stdout.on('data', (d) => { const old = said.split('\n').length - 1; said += d; for (const l of said.split('\n').slice(old, -1)) on[JSON.parse(l).at]?.() })
   const late = setTimeout(() => app.kill('SIGKILL'), 50_000), code = await new Promise((ok) => app.on('exit', ok)); clearTimeout(late)
   const got = said.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((x) => x.at === 'end' || x.at === 'error')
-  console.log(got, seen)
+  console.log(got, seen, said.match(/(?<=^{"at":")\w+/gm)?.join(' '))
   assert.equal(got?.at, 'end'); assert.equal(code, 0, 'It did not end by itself.')
   assert.match(got.shown, /Anfang/); assert.deepEqual([got.state, got.pdf, got.sync], ['done', '%PDF-', ['main.tex']])
   assert.deepEqual([got.wrong.kind, got.wrong.line, got.wrong.arg], ['undefined', 3, '\\gibtesnicht'])
@@ -105,7 +110,7 @@ try {
   assert.ok(got.before, 'The state before formatting is not there.'); assert.deepEqual(got.offline, [{ problem: 'offline' }, 'none', 'offline'])
   assert.ok(got.watched); assert.deepEqual(got.cites, { state: 'done', notes: [] }); assert.ok(seen.moved, 'It was not moved.'); assert.deepEqual(readdirSync(join(home, 'Documents/Blattwerk')), ['Größe_ neu'])
   assert.equal(seen.old, 0, 'An older PDF was saved without a yes.'); assert.deepEqual(seen.files, { 'Balkon.pdf': '%PDF', 'Balkon.zip': 'PK\x03\x04' }); assert.ok(got.gesture, 'The menu could not open a file window.')
-  assert.ok(seen.held, 'The window closed although not everything was saved.'); assert.ok(seen.closed && seen.stays, 'The app does not stay in the Dock.'); assert.equal(seen.last, texts.last, 'What was typed last is lost.')
+  assert.ok(seen.dismissed, 'There was no dialog.'); assert.equal(seen.held, 2, 'It closed or ended although not everything was saved.'); assert.ok(seen.closed && seen.stays, 'The app does not stay in the Dock.'); assert.equal(seen.last, texts.last, 'What was typed last is lost.')
   assert.equal(readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'), after, 'What was typed before quitting is lost.')
   assert.equal(readFileSync(join(home, 'Uni/Fremd/main.tex'), 'utf8'), tex('Fremd')); assert.match(readFileSync(join(home, 'Ziel/Balkon/sources.bib'), 'utf8'), /^% leer\n$/)
   console.log('the prototype: all fine')

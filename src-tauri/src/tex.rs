@@ -5,9 +5,11 @@ use crate::place::hidden;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
-use std::fs::{self, OpenOptions, Permissions};
+use std::ffi::CString;
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, BufRead, BufReader, Error, ErrorKind, Read};
-use std::os::unix::{fs::PermissionsExt, process::CommandExt};
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::{ffi::OsStrExt, fs::{OpenOptionsExt, PermissionsExt}, process::CommandExt};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::{atomic::{AtomicU64, Ordering::SeqCst}, mpsc, Mutex};
@@ -83,6 +85,25 @@ fn mode(p: &Path, m: u32) -> io::Result<()> { fs::set_permissions(p, Permissions
 fn remove(dir: &Path) -> io::Result<()> { match fs::remove_dir_all(dir) { Err(e) if e.kind() != ErrorKind::NotFound => Err(e), _ => Ok(()) } }
 fn text(p: PathBuf) -> String { fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default() }
 
+/// Copies a file of the project without ever following a link, not even one that took the place of the project, a folder or the file a moment ago.
+fn copy_inside(dir: &Path, name: &str, to: &Path) -> io::Result<()> {
+    let mut at = File::from(OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(dir)?);
+    let mut parts = name.split('/').peekable();
+    while let Some(part) = parts.next() {
+        if matches!(part, "" | "." | "..") { return Err(ErrorKind::InvalidInput.into()) }
+        // Not waiting, because a pipe in the place of the file would never answer.
+        let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | if parts.peek().is_some() { libc::O_DIRECTORY } else { libc::O_NONBLOCK };
+        let part = CString::new(part)?;
+        // SAFETY: the folder is open and the name ends with a zero; a file that was opened belongs to nobody else yet.
+        at = unsafe { match libc::openat(at.as_raw_fd(), part.as_ptr(), flags) { -1 => return Err(Error::last_os_error()), n => File::from_raw_fd(n) } };
+    }
+    if !at.metadata()?.is_file() { return Err(ErrorKind::InvalidInput.into()) }
+    // Shares the space on the disk where that is possible, as fs::copy does.
+    #[cfg(target_os = "macos")]
+    // SAFETY: the file is open and the path ends with a zero.
+    if unsafe { libc::fclonefileat(at.as_raw_fd(), libc::AT_FDCWD, CString::new(to.as_os_str().as_bytes())?.as_ptr(), 0) } == 0 { return Ok(()) }
+    io::copy(&mut at, &mut File::create_new(to)?).map(|_| ())
+}
 impl Tex {
     fn dir(&self, id: &str) -> PathBuf { self.work.join("build").join(key(id)) }
     pub fn cancel(&self) { self.turn.fetch_add(1, SeqCst); *self.leash.lock().unwrap() = None }
@@ -211,7 +232,7 @@ impl Tex {
         let (dir, mark) = (self.dir(id), job.mark());
         let [src, out, tmp] = ["src", "out", "tmp"].map(|x| dir.join(x));
         for d in [&src, &out, &tmp] { remove(d)?; fs::create_dir_all(d)? }
-        for f in files.keys() { let to = src.join(f); fs::create_dir_all(to.parent().unwrap())?; fs::copy(job.dir.join(f), to)?; }
+        for f in files.keys() { let to = src.join(f); fs::create_dir_all(to.parent().unwrap())?; copy_inside(&job.dir, f, &to)?; }
         if let Some(m) = &job.more {
             let to = src.join(&m.name);
             fs::create_dir_all(to.parent().unwrap())?;
@@ -274,6 +295,33 @@ mod tests {
         Tex { bin: top.join("bin"), packages: top.join("none"), support: top.join("none"), work: top.join("work"), hide: std::env::var_os("HOME").unwrap().into(), offline, busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None) }
     }
     fn job(dir: &Path) -> Job { Job { dir: dir.into(), files: walk(dir).unwrap().into_iter().map(|f| (f, [0; 32])).collect(), main: "main.tex".into(), more: None } }
+    /// Everything is swapped after the app has read the project, just before LaTeX gets its copy.
+    #[test]
+    fn no_links_into_the_copy() {
+        use std::os::unix::fs::symlink;
+        let top = std::env::temp_dir().join(format!("blattwerk-links-{}", std::process::id()));
+        let (project, other, to) = (top.join("Balkon"), top.join("other"), top.join("copy"));
+        for d in [project.join("a/b"), other.join("b")] { fs::create_dir_all(d).unwrap() }
+        for (f, x) in [(project.join("a/b/x.tex"), "mine"), (other.join("b/x.tex"), "secret"), (other.join("x.tex"), "secret")] { fs::write(f, x).unwrap() }
+        let copy = |dir: &Path, name: &str| { let _ = fs::remove_file(&to); copy_inside(dir, name, &to).map(|()| fs::read_to_string(&to).unwrap()) };
+        assert_eq!(copy(&project, "a/b/x.tex").unwrap(), "mine");
+        symlink(other.join("x.tex"), project.join("file.tex")).unwrap();
+        symlink(&other, project.join("folder")).unwrap();
+        symlink(&other, top.join("Link")).unwrap();
+        assert!(Command::new("mkfifo").arg(project.join("pipe.tex")).status().unwrap().success());
+        for (dir, name) in [(&project, "file.tex"), (&project, "folder/x.tex"), (&project, "folder/b/x.tex"), (&top.join("Link"), "x.tex"), (&project, "../other/x.tex"), (&project, "pipe.tex"), (&project, "a")] {
+            assert!(copy(dir, name).is_err(), "{name}");
+            assert!(!to.exists(), "{name}");
+        }
+        // The same through a whole run, with the list from before the swap.
+        fs::write(project.join("main.tex"), "x").unwrap();
+        let mut job = job(&project);
+        job.files = ["main.tex", "file.tex"].map(|f| (f.into(), [0; 32])).into();
+        let tex = tex(&top, true);
+        assert_eq!(tex.compile("one", &job, |_, _| {}).state, "failed");
+        assert!(!tex.dir("one").join("src/file.tex").exists());
+        remove(&top).unwrap();
+    }
     #[test]
     fn same_wall_as_electron() {
         let ts = include_str!("../../electron/tex.ts");
