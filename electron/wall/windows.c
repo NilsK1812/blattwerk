@@ -147,6 +147,19 @@ static void tidy(PSID sid) {
   LocalFree(text);
 }
 
+/* Windows does not start a program in a container (error 203) when these are missing in the environment, and the app hands over almost nothing. */
+static void environment(PSID sid) {
+  LPWSTR text = NULL, dir = NULL;
+  wchar_t temp[MAX_PATH + 20];
+  MUST(ConvertSidToStringSidW(sid, &text), "folder of the container");
+  const HRESULT no = GetAppContainerFolderPath(text, &dir);
+  if (FAILED(no)) stop(L"folder of the container", (DWORD)no);
+  swprintf(temp, MAX_PATH + 20, L"%ls\\Temp", dir);
+  const struct { const wchar_t *name, *value; } all[] = { { L"LOCALAPPDATA", dir }, { L"TEMP", temp }, { L"TMP", temp } };
+  for (int i = 0; i < 3; i++) if (!GetEnvironmentVariableW(all[i].name, NULL, 0)) MUST(SetEnvironmentVariableW(all[i].name, all[i].value), "environment");
+  CoTaskMemFree(dir); LocalFree(text);
+}
+
 /* ---- Programs */
 /* One argument the way programs on Windows take their line apart again. */
 static wchar_t *quote(wchar_t *to, const wchar_t *arg) {
@@ -230,6 +243,7 @@ static DWORD start(struct run *r) {
   if (n) MUST(UpdateProcThreadAttribute(s.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, take, n * sizeof *take, NULL, NULL), "start");
   if (single) MUST(UpdateProcThreadAttribute(s.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &alone, sizeof alone, NULL, NULL), "start");
 
+  environment(r->sid);
   PROCESS_INFORMATION p;
   if (!CreateProcessW(r->program, r->line, NULL, NULL, n > 0, EXTENDED_STARTUPINFO_PRESENT | (single ? 0 : DEBUG_PROCESS), NULL, r->dir, &s.StartupInfo, &p)) stop(r->program, GetLastError());
   DWORD code = 125;

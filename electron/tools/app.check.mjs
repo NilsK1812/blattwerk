@@ -34,7 +34,9 @@ const open = new Map()
 /** Talks to the window. */
 const send = (method, params) => new Promise((done) => { open.set(++n, done); line.send(JSON.stringify({ id: n, method, params })) })
 const run = async (expression) => {
-  const x = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+  // A window with a message holds the page, and then there would never be an answer.
+  let timer; const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`No answer for five minutes: ${expression.slice(0, 200)}`)), 300_000) })
+  const x = await Promise.race([send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }), late]).finally(() => clearTimeout(timer))
   if (x.error || x.result.exceptionDetails) throw new Error(`${expression.slice(0, 200)}: ${JSON.stringify(x.error ?? x.result.exceptionDetails).slice(0, 800)}`)
   return x.result.result.value
 }

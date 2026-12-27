@@ -78,16 +78,17 @@ jobs:
 
       # Whatever comes out of the cache is compared with its checksum again by npm, Electron and electron/tools/fetch.mjs.
       # A version for others is always built without it.
-      - name: Keep downloads
+      - name: Bring back earlier downloads
+        id: cache
         if: github.ref_type != 'tag'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.npm
             electron/vendor/downloads
             electron/vendor/packages
             ${{ matrix.caches }}
-          key: ${{ matrix.name }}-${{ hashFiles('package-lock.json', 'electron/package-lock.json', 'electron/tools/tools.json', 'electron/tools/packages.sha256', 'electron/tools/samples.mjs', 'electron/tools/fetch.mjs', 'electron/support/**', 'electron/wall/*.c') }}
+          key: ${{ matrix.name }}-${{ hashFiles('package-lock.json', 'electron/package-lock.json', 'electron/tools/tools.json', 'electron/tools/packages.sha256', 'electron/tools/samples.mjs', 'electron/tools/fetch.mjs', 'electron/support/**') }}
 
       # What the tests say is kept in release/check as well, for the case that one fails.
       - name: Install packages
@@ -100,8 +101,20 @@ jobs:
         id: tools
         run: npm --prefix electron run tools 2>&1 | tee release/check/tools.txt
 
+      # Right away, so that the next run also has them when a test below fails.
+      - name: Keep downloads
+        if: github.ref_type != 'tag' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.npm
+            electron/vendor/downloads
+            electron/vendor/packages
+            ${{ matrix.caches }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      # The steps below also run when getting LaTeX worked and one of them fail. The whole job fails all the same.
       # Starts with the attempts to break out of the wall. They are never skipped: where there is no wall, this fails.
-      # The steps below also run when this one or each other fail. The whole job fails all the same.
       - name: Test
         timeout-minutes: 10
         run: npm --prefix electron run check 2>&1 | tee release/check/test.txt
