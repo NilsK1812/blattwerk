@@ -3,8 +3,10 @@
 //! texts go to the program over its standard input and come back over its standard output, there is no port and no file with them;
 //! a wall around it leaves nothing but its own folder and the system's libraries: no internet, no projects, no other programs.
 use crate::disk::{hash_file, hex};
-use crate::format::behind;
+use crate::format::{behind, started};
 use crate::net::closed;
+use crate::sys::{bare, clear, place, real, MAC, WIN};
+use crate::wall::{Doors, Wall};
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -34,6 +36,8 @@ const SILENT: Duration = Duration::from_secs(30);
 const LONGEST: Duration = Duration::from_secs(120);
 /// Ends within this time count together. It has to be longer than a few texts that each take LONGEST.
 const CRASHES: Duration = Duration::from_secs(15 * 60);
+/// Java can not load them out of their archives behind the wall of Windows, so they are unpacked before.
+const NATIVE: &[(&str, &str)] = if WIN { &[("jna-", "com/sun/jna/win32-x86-64"), ("hunspell-", "win32-x86-64")] } else { &[] };
 /// After this long without a new text the program ends and gives its memory back.
 const REST: Duration = Duration::from_secs(120);
 
@@ -72,6 +76,7 @@ struct Run {
 pub struct Grammar {
     dir: PathBuf,
     bridge: PathBuf,
+    wall: Arc<Wall>,
     offline: bool,
     tell: Box<dyn Fn(Value) + Send + Sync>,
     /// Whether it is being set up, and why the last time did not work.
@@ -81,11 +86,18 @@ pub struct Grammar {
     run: Mutex<Run>,
 }
 fn kind(e: Error) -> &'static str { if matches!(e.kind(), ErrorKind::StorageFull | ErrorKind::QuotaExceeded) { "full" } else { "other" } }
-fn clear(dir: &Path) -> io::Result<()> { match fs::remove_dir_all(dir) { Err(e) if e.kind() == ErrorKind::NotFound => Ok(()), x => x } }
+/// Every system Blattwerk runs on brings a tar that can do this. What is in the archives is fixed by their checksums.
+fn unpack(dir: &Path, args: &[&str]) -> Result<(), &'static str> {
+    let tar = if WIN { PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32/tar.exe") } else { ["/usr/bin/tar", "/bin/tar"].iter().map(PathBuf::from).find(|x| x.exists()).ok_or("other")? };
+    let mut run = bare(&tar);
+    // For an archive with gzip, tar on Linux starts that program.
+    if !WIN { run.env("PATH", "/usr/bin:/bin"); }
+    if run.args(args).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().map_err(kind)?.success() { Ok(()) } else { Err("other") }
+}
 
 impl Grammar {
-    pub fn new(dir: PathBuf, bridge: PathBuf, offline: bool, tell: Box<dyn Fn(Value) + Send + Sync>) -> Arc<Self> {
-        Arc::new(Grammar { dir, bridge, offline, tell, load: Mutex::default(), stop: AtomicBool::new(false), done: AtomicU64::new(0), run: Mutex::default() })
+    pub fn new(dir: PathBuf, bridge: PathBuf, wall: Arc<Wall>, offline: bool, tell: Box<dyn Fn(Value) + Send + Sync>) -> Arc<Self> {
+        Arc::new(Grammar { dir, bridge, wall, offline, tell, load: Mutex::default(), stop: AtomicBool::new(false), done: AtomicU64::new(0), run: Mutex::default() })
     }
     fn home(&self) -> PathBuf { self.dir.join(&ALL.set) }
     pub fn state(&self) -> Value {
@@ -120,16 +132,20 @@ impl Grammar {
         for p in &ALL.parts { self.fetch(&line, p, &part.join(&p.name)).await? }
         clear(&part.join("java")).map_err(kind)?;
         fs::create_dir(part.join("java")).map_err(kind)?;
-        // What is in the archive is fixed by its checksum.
-        let done = Command::new("/usr/bin/tar").args(["-xzf", "java.tar.gz", "-C", "java", "--strip-components", "1"]).current_dir(&part).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().map_err(kind)?;
-        if !done.success() || !part.join("java").join(&java.program).exists() { return Err("other") }
+        // For Windows Java comes as .zip, which its tar knows too.
+        unpack(&part, &[if WIN { "-xf" } else { "-xzf" }, "java.tar.gz", "-C", "java", "--strip-components", "1"])?;
+        for (name, what) in NATIVE {
+            fs::create_dir_all(part.join("native")).map_err(kind)?;
+            unpack(&part, &["-xf", &ALL.parts.iter().find(|p| p.name.starts_with(name)).ok_or("other")?.name, "-C", "native", what])?;
+        }
+        if !part.join("java").join(&java.program).exists() { return Err("other") }
         fs::remove_file(part.join("java.tar.gz")).map_err(kind)?;
         if self.stop.load(SeqCst) { return Err("stopped") }
         self.end();
         clear(&self.home()).map_err(kind)?;
         // Only a complete set gets its real name.
-        fs::rename(&part, self.home()).map_err(kind)?;
-        for d in fs::read_dir(&self.dir).map_err(kind)?.flatten() { if d.file_name() != ALL.set.as_str() { let _ = fs::remove_dir_all(d.path()); } }
+        place(&part, &self.home()).map_err(kind)?;
+        for d in fs::read_dir(&self.dir).map_err(kind)?.flatten() { if d.file_name() != ALL.set.as_str() { let _ = clear(&d.path()); } }
         Ok(())
     }
     pub fn stop(&self) { self.stop.store(true, SeqCst) }
@@ -175,6 +191,9 @@ impl Grammar {
     /// Has one text read; the answer is a line for readAnswer in src/latex/prose.ts. Starts the program with the first text. `keep`: the languages the document really needs.
     /// 'gone': the program ended in the middle of it. 'too big': this text needs more memory or time than there is, so another try is useless. 'failed': it ends again and again.
     pub fn check(self: &Arc<Self>, lang: &str, text: &str, keep: &[String]) -> Answer {
+        if self.state()["state"] != "ready" { return Err("not set up") }
+        // Asked for before anything is held, because the person may take their time.
+        self.wall.held().map_err(|_| crate::wall::NONE)?;
         let (id, answer) = {
             let mut r = self.run.lock().unwrap();
             r.crashes.retain(|t| t.elapsed() < CRASHES);
@@ -196,7 +215,7 @@ impl Grammar {
         }
     }
     fn command(&self) -> io::Result<Command> {
-        let (home, bridge) = (fs::canonicalize(self.home())?, fs::canonicalize(&self.bridge)?);
+        let (home, bridge) = (real(&self.home())?, real(&self.bridge)?);
         let (tmp, java) = (home.join("tmp"), home.join("java").join(&ALL.java.as_ref().ok_or(ErrorKind::Unsupported)?.program));
         clear(&tmp)?;
         fs::create_dir(&tmp)?;
@@ -208,23 +227,26 @@ impl Grammar {
         places.extend([("JAVA", &java), ("HOME", &home), ("BRIDGE", &bridge), ("TMP", &tmp)].map(|(k, p)| (k.to_string(), p.as_path())));
         // Every path is seen from its own folder: Java and hunspell only understand umlauts in them if the system's old character set has them.
         let both = home.components().zip(bridge.components()).take_while(|(a, b)| a == b).count();
-        let near: PathBuf = home.components().skip(both).map(|_| std::path::Component::ParentDir).chain(bridge.components().skip(both)).collect();
+        // Two drives of Windows have nothing in common.
+        let near: PathBuf = if both == 0 { bridge.clone() } else { home.components().skip(both).map(|_| std::path::Component::ParentDir).chain(bridge.components().skip(both)).collect() };
         let near = near.to_str().ok_or(ErrorKind::InvalidFilename)?;
-        let parts = std::iter::once(near).chain(ALL.parts.iter().map(|p| p.name.as_str()).filter(|n| *n != "java.tar.gz")).collect::<Vec<_>>().join(":");
-        let mut c = behind(&wall, &places, &java);
+        let parts = std::iter::once(near).chain(WIN.then_some("native")).chain(ALL.parts.iter().map(|p| p.name.as_str()).filter(|n| *n != "java.tar.gz")).collect::<Vec<_>>().join(if WIN { ";" } else { ":" });
+        let mut c = if MAC { behind(&wall, &places, &java) } else { started(&self.wall.line(Doors { read: vec![home.clone(), bridge.clone()], write: vec![tmp.clone()], run: vec![java.clone()], ..Doors::default() }, &java, [])?) };
+        if !MAC && !WIN { c.env("LANG", "C.UTF-8"); }
         // Measured with long texts: the simple collector needs 60 MB less for itself than G1, and with a small space for new things its peak is lower too.
         c.args(["-Xmx512m", "-Xmn32m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:+ExitOnOutOfMemoryError", "-XX:MaxHeapFreeRatio=20", "-XX:MinHeapFreeRatio=10", "-XX:-UsePerfData", "-Djava.awt.headless=true", "-Djava.io.tmpdir=tmp", "-Duser.home=tmp"])
             .arg(format!("-Dparts={parts}")).args(["-cp", near, "Bridge"]).current_dir(&home).env("HOME", &tmp).stdin(Stdio::piped()).stdout(Stdio::piped());
         Ok(c)
     }
     fn start(self: &Arc<Self>, r: &mut Run) -> Result<(), &'static str> {
-        if self.state()["state"] != "ready" { return Err("not set up") }
-        let mut child = self.command().and_then(|mut c| c.spawn()).map_err(|_| "gone")?;
-        let (to, from) = (child.stdin.take().unwrap(), BufReader::new(child.stdout.take().unwrap()));
+        let mut run = self.command().map_err(|_| "gone")?;
         r.turn += 1;
-        let (me, turn) = (self.clone(), r.turn);
-        r.now = Some(Running { turn, child, to });
+        let ((give, got), me, turn) = (channel(), self.clone(), r.turn);
         std::thread::spawn(move || {
+            // Here, because Linux ends the program together with the thread that has started it.
+            let Ok(mut child) = run.spawn() else { return };
+            let (to, from) = (child.stdin.take().unwrap(), BufReader::new(child.stdout.take().unwrap()));
+            if give.send(Running { turn, child, to }).is_err() { return }
             for l in from.lines().map_while(Result::ok) {
                 let mut r = me.run.lock().unwrap();
                 if let Some((_, tell)) = l.split('\x1e').next().and_then(|x| x.parse().ok()).and_then(|id: u64| r.waiting.remove(&id)) { let _ = tell.send(Ok(l)); }
@@ -232,6 +254,7 @@ impl Grammar {
             }
             me.over(turn);
         });
+        r.now = Some(got.recv().map_err(|_| "gone")?);
         Ok(())
     }
     /// The program has ended, by itself or not.
@@ -261,29 +284,33 @@ impl Grammar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::format::tests::probe;
+    use crate::format::tests::{probe, vendor};
     use std::io::Read;
 
     #[test]
     fn nothing_gets_out() {
         let ts = include_str!("../../electron/grammar.ts");
         assert!(WALL.iter().all(|w| ts.contains(w)));
-        let (top, probe, tries, _server) = probe("grammar-check");
-        fs::create_dir(top.join("none")).unwrap();
-        let g = Grammar::new(top.join("Grammar"), top.join("none"), true, Box::new(|_| {}));
+        let p = probe("grammar-check");
+        fs::create_dir(p.top.join("none")).unwrap();
+        let new = |missing| Grammar::new(p.top.join("Grammar"), p.top.join("none"), Wall::test(p.bin.clone(), missing, false), true, Box::new(|_| {}));
+        let g = new(false);
         assert_eq!(g.check("de-DE", "x", &[]), Err("not set up"));
         let (home, java) = (g.home(), g.home().join("java").join(&ALL.java.as_ref().unwrap().program));
         fs::create_dir_all(java.parent().unwrap()).unwrap();
-        fs::rename(probe, &java).unwrap();
+        fs::copy(p.bin.join(format!("tectonic{}", crate::sys::EXE)), &java).unwrap();
         fs::write(home.join("part.jar"), "x").unwrap();
+        if !MAC { assert_eq!(new(true).check("de-DE", "x", &[]), Err(crate::wall::NONE)) }
+        assert!(g.wall.held().unwrap(), "There is no wall here.");
         let mut child = g.command().unwrap().spawn().unwrap();
         let (jar, new) = (home.join("part.jar").display().to_string(), home.join("tmp/new").display().to_string());
-        child.stdin.take().unwrap().write_all(format!("{tries}write {jar}\nread {jar}\nwrite {new}\n").as_bytes()).unwrap();
+        child.stdin.take().unwrap().write_all(format!("{}write {jar}\nread {jar}\nwrite {new}\n", p.tries).as_bytes()).unwrap();
         let mut said = String::new();
         child.stdout.take().unwrap().read_to_string(&mut said).unwrap();
         child.wait().unwrap();
-        for t in tries.lines().chain([format!("write {jar}").as_str()]) { assert!(said.contains(&format!("java {t}: no\n")), "{t}\n{said}") }
-        for t in [format!("read {jar}"), format!("write {new}")] { assert!(said.contains(&format!("java {t}: yes\n")), "{t}\n{said}") }
+        p.closed("java", &said, false);
+        assert_eq!(p.calls(), 0);
+        for (t, want) in [(format!("write {jar}"), "no"), (format!("read {jar}"), "yes"), (format!("write {new}"), "yes")] { assert!(said.contains(&format!("java {t}: {want}")), "{t}\n{said}") }
         // A program that ends at every text is not started for ever.
         fs::remove_file(&java).unwrap();
         for want in ["gone", "gone", "gone", "gone", "failed"] { assert_eq!(g.check("de-DE", "x", &[]), Err(want)) }
@@ -292,14 +319,14 @@ mod tests {
         g.setup();
         while g.state()["state"] == "loading" { std::thread::sleep(Duration::from_millis(10)) }
         assert_eq!((g.state()["state"].as_str(), g.state()["no"].as_str()), (Some("none"), Some("offline")));
-        fs::remove_dir_all(top).unwrap();
+        clear(&p.top).unwrap();
     }
     /// Loads everything, so it only runs when asked for: cargo test -- --ignored. The folder stays for the next time.
     #[test]
     #[ignore]
     fn with_the_internet() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let g = Grammar::new(root.join("target/Größe"), root.join("../electron/grammar/classes"), false, Box::new(|_| {}));
+        let g = Grammar::new(root.join("target/Größe"), root.join("../electron/grammar/classes"), Wall::test(vendor(), false, false), false, Box::new(|_| {}));
         let (line, jar, to) = (closed(HOSTS).unwrap(), ALL.parts.iter().min_by_key(|p| p.size).unwrap(), root.join("target/one.jar"));
         let bad = |sha256: &str, size, url: &str| Part { url: url.into(), name: String::new(), size, sha256: sha256.into() };
         for (p, want) in [(bad(&"0".repeat(64), jar.size, &jar.url), "wrong"), (bad(&jar.sha256, jar.size - 1, &jar.url), "wrong"), (bad(&jar.sha256, jar.size, "https://github.com/tauri-apps/tauri/archive/refs/tags/tauri-v2.0.0.tar.gz"), "offline")] {

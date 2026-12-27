@@ -1,24 +1,30 @@
 //! Blattwerk with Tauri in the place of Electron. Until everything of electron/ is here, it only runs with a test folder.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 mod disk;
 mod format;
 mod grammar;
 mod history;
 mod net;
 mod place;
+mod sys;
 mod tex;
+mod wall;
 mod window;
 use disk::{Disk, Entry, Outcome, Patch};
 use grammar::{Grammar, LANGS};
 use history::{good_title, good_version, listed, History, Keeper, Shown};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc::{channel, RecvTimeoutError}, Arc, Mutex};
 use std::time::Duration;
+#[cfg(unix)]
+use sys::MetadataExt;
+use sys::{real, MAC, WIN};
 use tauri::{ipc::Response, AppHandle, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tex::{Job, Known, Made, Tex};
+use wall::Wall;
 use window::{tell, Frame};
 
 struct App {
@@ -61,7 +67,11 @@ impl App {
     }
 }
 #[tauri::command(async)]
-fn load(app: Here) -> (Outcome, Value) {
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+fn load(window: WebviewWindow, app: Here) -> (Outcome, Value) {
+    // Not a single text goes to a page that could reach the person's files. This never comes back if it is one.
+    #[cfg(target_os = "linux")]
+    { window::own::shielded(&window); let _ = window.show(); }
     let (out, ids) = { let mut d = app.disk.lock().unwrap(); let out = d.load(); (out, d.ids()) };
     if out.problem.is_none() { app.tex.tidy(&ids) }
     (out, app.prefs.lock().unwrap().clone())
@@ -92,7 +102,7 @@ fn pick(window: WebviewWindow, app: Here, what: &str, id: Option<&str>) -> Answe
         Some(t) => t["folder"].as_str().map(PathBuf::from),
         None => window.dialog().file().set_parent(&window).set_title(if project { app.say("Choose the folder with your LaTeX files.", "Wähle den Ordner mit deinen LaTeX-Dateien.") } else { app.say("Choose the folder the project folder is put into.", "Wähle den Ordner, in den der Projektordner kommt.") }).blocking_pick_folder().and_then(|x| x.into_path().ok()),
     };
-    let Some(dir) = dir.map(|d| std::fs::canonicalize(&d).unwrap_or(d)) else { return Ok(None) };
+    let Some(dir) = dir.map(|d| real(&d).unwrap_or(d)) else { return Ok(None) };
     let (label, no) = { let d = app.disk.lock().unwrap(); (d.label(&dir), d.refuse(&dir, project, id).err().map(|e| e.kind())) };
     // A folder that is in the list already is simply opened.
     if no.is_some() && (no != Some("taken") || id.is_some()) { return Ok(Some(json!({ "label": label, "no": no }))) }
@@ -116,7 +126,7 @@ fn stop_move(app: Here) { app.halt.store(true, SeqCst) }
 #[tauri::command(async)]
 fn leave(app: Here, ids: Vec<String>) -> Outcome { app.disk.lock().unwrap().leave(&ids) }
 #[tauri::command(async)]
-fn reveal(app: Here, id: &str) -> bool { app.disk.lock().unwrap().folder_of(id).is_some_and(|d| window::reveal(&d)) }
+fn reveal(app: Here, id: &str) -> bool { app.disk.lock().unwrap().folder_of(id).is_some_and(|d| window::own::reveal(&d)) }
 
 #[tauri::command(async)]
 fn compile(handle: AppHandle, app: Here, id: &str, main: String, more: Option<Entry>) -> Answer<Made> {
@@ -154,7 +164,7 @@ fn drop_version(app: Here, id: String, version: String) -> Result<(), String> { 
 fn was(app: Here, id: &str, old: Vec<(String, Option<Entry>)>) -> Answer<()> { app.disk.lock().unwrap().was(id, old).map_err(|e| e.kind()) }
 
 #[tauri::command(async)]
-fn tidy_text(app: Here, text: String, style: Value) -> Result<String, String> { format::format(&app.tex.bin, text, &format::style(&style).ok_or(BAD)?).map_err(|e| e.to_string()) }
+fn tidy_text(app: Here, text: String, style: Value) -> Result<String, String> { format::format(&app.tex.wall, text, &format::style(&style).ok_or(BAD)?).map_err(|e| e.to_string()) }
 
 // ---- The grammar check. The page can start and stop the download, but names no address, no file and no version.
 #[tauri::command(async)]
@@ -194,19 +204,22 @@ fn formattable(app: Here, on: bool) { window::formattable(&app, on) }
 #[tauri::command(async)]
 fn zoom(handle: AppHandle, step: i32) { window::zoom(&handle, step) }
 #[tauri::command(async)]
-fn save_pdf(window: WebviewWindow, app: Here, id: &str, old: bool) -> Answer<()> { let title = app.disk.lock().unwrap().title(id).ok_or(BAD)?; app.save_pdf(&window, id, &title, old); Ok(()) }
-/// Only for checks: what a script in the page has found out. Two of them also close the window, or a dialog without a click.
+fn keys(handle: AppHandle, typed: &str) { window::keys(&handle, typed) }
 #[tauri::command(async)]
-fn report(window: WebviewWindow, text: &str) { if cfg!(feature = "measure") { println!("{text}"); if text == r#"{"at":"close"}"# { let _ = window.close(); } if text == r#"{"at":"dismiss"}"# { window::mac::dismiss(&window) } } }
+fn save_pdf(window: WebviewWindow, app: Here, id: &str, old: bool) -> Answer<()> { let title = app.disk.lock().unwrap().title(id).ok_or(BAD)?; app.save_pdf(&window, id, &title, old); Ok(()) }
+/// Only for checks: what a script in the page has found out. Some of them also close the window, or a dialog without a click.
+#[tauri::command(async)]
+fn report(window: WebviewWindow, text: &str) { if cfg!(feature = "measure") { println!("{text}"); if text == r#"{"at":"close"}"# { let _ = window.close(); } if !MAC && text == r#"{"at":"quit"}"# { window::picked(window.app_handle(), "quit") } if text == r#"{"at":"dismiss"}"# { window::own::dismiss(&window) } } }
 
 /// Is it the home folder itself, however its path is written? Nothing when that can not be told.
 fn real_home(dir: &Path) -> Option<bool> {
-    let [a, b] = [std::fs::metadata(dir).ok()?, std::fs::metadata(std::env::var_os("HOME")?).ok()?];
+    let [a, b] = [sys::look(&real(dir).ok()?).ok()?, sys::look(&real(&sys::home()?).ok()?).ok()?];
     Some((a.dev(), a.ino()) == (b.dev(), b.ino()))
 }
 /// Tests must not fill the person's Trash, so they can name a folder in its place.
 fn trash(path: &Path) -> bool {
-    if let Some(bin) = std::env::var_os("BLATTWERK_TRASH") { return std::fs::rename(path, Path::new(&bin).join(uuid::Uuid::new_v4().to_string())).is_ok() }
+    if let Some(bin) = std::env::var_os("BLATTWERK_TRASH") { return sys::place(path, &Path::new(&bin).join(uuid::Uuid::new_v4().to_string())).is_ok() }
+    #[allow(unused_mut)]
     let mut t = trash::TrashContext::default();
     // The other way asks the Finder, which needs a permission of its own.
     #[cfg(target_os = "macos")]
@@ -214,46 +227,91 @@ fn trash(path: &Path) -> bool {
     t.delete(path).is_ok()
 }
 
+/// There is no app without this. A test can not use the window that says so.
+fn give_up(home: &Path, [title, text]: [&str; 2]) -> ! {
+    eprintln!("{title}\n{text}");
+    if !home.join("pick.json").exists() { window::own::alert(title, text) }
+    std::process::exit(1)
+}
+/// Tells the person that nothing can be shielded here, and asks whether to go on. The answer counts until the app ends.
+fn without_wall(h: &AppHandle, why: &str) -> bool {
+    let (app, Some(w)) = (h.state::<App>(), h.get_webview_window("main")) else { return false };
+    let linux = if WIN { "" } else { app.say("It needs Linux 5.13 or newer with Landlock.", "Nötig ist Linux 5.13 oder neuer mit Landlock.") };
+    let text = format!("{} {linux}\n\n{}\n\n{}", app.say("Usually LaTeX, the bibliography, formatting and the grammar check run shielded: a document can then neither read your files nor start other programs. That does not work here.", "Normalerweise laufen LaTeX, Literaturverzeichnis, Formatierung und Grammatikprüfung abgeschottet: Ein Dokument kann dann weder deine Dateien lesen noch andere Programme starten. Das geht hier nicht."),
+        app.say("Without protection, only open documents you trust completely. Your answer counts until you quit Blattwerk.", "Öffne ohne Schutz nur Dokumente, denen du völlig vertraust. Deine Antwort gilt, bis du Blattwerk beendest."), why.chars().take(300).collect::<String>());
+    app.confirm(&w, "open", app.say("This computer can’t shield LaTeX.", "Dieser Computer kann LaTeX nicht abschotten."), &text, app.say("Do not run them", "Nicht ausführen"), app.say("Go on without protection", "Ohne Schutz weitermachen"))
+}
+
 fn main() {
-    let Some(home) = std::env::var_os("BLATTWERK_HOME").map(PathBuf::from).filter(|h| h.is_absolute() && real_home(h) == Some(false)) else {
+    // Before anything else, as long as there is only one thread.
+    #[cfg(target_os = "linux")]
+    window::own::demand_sandbox();
+    let Some(home) = std::env::var_os("BLATTWERK_HOME").map(PathBuf::from).filter(|h| h.is_absolute() && real_home(h) == Some(false)).and_then(|h| real(&h).ok()) else {
         eprintln!("This version only runs with a test folder: set BLATTWERK_HOME to one.");
         std::process::exit(1);
     };
-    let app = tauri::Builder::default()
+    // Older versions of Windows do not have it, and the installer could not get it without the internet.
+    if WIN && tauri::webview_version().is_err() {
+        give_up(&home, if window::own::german() { ["Blattwerk braucht noch einen Baustein von Windows.", "Es fehlt „Microsoft Edge WebView2“. Verbinde den Computer mit dem Internet und starte das Installationsprogramm von Blattwerk noch einmal, es holt den Baustein von Microsoft. Deine Projekte bleiben dabei erhalten."] } else { ["Blattwerk still needs a part of Windows.", "“Microsoft Edge WebView2” is missing. Connect this computer to the internet and run the installer of Blattwerk again, it gets that part from Microsoft. Your projects stay as they are."] })
+    }
+    let builder = tauri::Builder::default();
+    // Without its process the page is only an empty window. What was stored comes back. For the other systems see window::own::watch.
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(|w| { let _ = w.reload(); });
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, flushed, here, formattable, zoom, save_pdf, report])
+        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, flushed, here, formattable, zoom, keys, save_pdf, report])
         .on_menu_event(|h, e| window::picked(h, e.id().as_ref()))
-        // Without its process the page is only an empty window. What was stored comes back.
-        .on_web_content_process_terminate(|w| { let _ = w.reload(); })
         .setup(move |app| {
-            let (own, parts, work) = (home.join("Library/Application Support/Blattwerk"), app.path().resource_dir()?, home.join("Library/Caches/Blattwerk"));
+            let (own, parts, work) = (sys::below(&home, sys::PLACES[0]), real(&app.path().resource_dir()?)?, sys::below(&home, sys::PLACES[1]));
             let (tools, offline, handle) = (parts.join("tex"), std::env::var_os("BLATTWERK_OFFLINE").is_some(), app.handle().clone());
             std::fs::create_dir_all(&own)?;
             // Two of them would write over each other's list.
             let lock = std::fs::File::create(own.join("lock"))?;
-            if lock.try_lock().is_err() { eprintln!("Blattwerk is running already."); std::process::exit(0) }
+            let front = own.join("front");
+            if lock.try_lock().is_err() {
+                eprintln!("Blattwerk is running already.");
+                // The Mac does this by itself. Elsewhere the first one looks for this file and comes forward.
+                if !MAC { window::own::let_others_forward(); std::fs::write(front, "")? }
+                std::process::exit(0)
+            }
+            #[cfg(target_os = "linux")]
+            if !window::own::sandbox_works() { give_up(&home, window::own::NO_SANDBOX[window::own::german() as usize]) }
             for d in std::fs::read_dir(&work).into_iter().flatten().flatten() { if d.file_name().to_string_lossy().starts_with("download-") { let _ = std::fs::remove_file(d.path()); } }
             let (changed, heard) = channel();
-            let mut disk = Disk::new(home.join("Documents/Blattwerk"), own.clone(), home.clone(), Box::new(trash), changed);
+            let mut disk = Disk::new(sys::below(&home, "Documents/Blattwerk"), own.clone(), home.clone(), Box::new(trash), changed);
             // Tests may ask for versions more often.
             if let Some(ms) = std::env::var("BLATTWERK_HISTORY_MS").ok().and_then(|x| x.parse().ok()) { disk.every = Duration::from_millis(ms) }
             let mut prefs = taken(&std::fs::read(own.join("settings.json")).ok().and_then(|x| serde_json::from_slice(&x).ok()).unwrap_or_default());
-            if prefs["lang"].is_null() { prefs["lang"] = json!(if window::mac::german() { "de" } else { "en" }) }
+            if prefs["lang"].is_null() { prefs["lang"] = json!(if window::own::german() { "de" } else { "en" }) }
+            let (asker, missing) = (app.handle().clone(), std::env::var_os("BLATTWERK_NO_WALL").is_some());
+            let wall = Arc::new(Wall { bin: tools.join("bin"), ask: Box::new(move |why| without_wall(&asker, why)), missing, held: Mutex::default() });
+            disk.helper = wall.tool();
             app.manage(App {
                 frame: Frame::default(), _lock: lock,
-                grammar: Grammar::new(own.join("Grammar"), parts.join("grammar"), offline, Box::new(move |s| tell(&handle, "grammar", s))),
+                grammar: Grammar::new(if WIN { &work } else { &own }.join("Grammar"), parts.join("grammar"), wall.clone(), offline, Box::new(move |s| tell(&handle, "grammar", s))),
                 keeper: disk.keeper.clone(), asking: AtomicBool::new(false), halt: disk.halt.clone(), disk: Mutex::new(disk), spots: Mutex::default(), choosing: Mutex::default(),
                 prefs: Mutex::new(prefs), own,
-                tex: Tex { bin: tools.join("bin"), packages: tools.join("packages"), support: tools.join("support"), work, hide: home.clone(),
+                tex: Tex { wall, packages: tools.join("packages"), support: tools.join("support"), work, hide: home.clone(),
                     offline, busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None) },
                 home,
             });
             let h = app.handle().clone();
-            window::mac::typing();
-            window::mac::ask_before_the_end(&h);
+            window::own::begin(&h);
             window::dress(&h);
             window::build_menu(&h)?;
             window::open_window(&h);
+            if !MAC {
+                let _ = std::fs::remove_file(&front);
+                let (h, seen) = (h.clone(), front.clone());
+                let mut look = notify::recommended_watcher(move |e: notify::Result<notify::Event>| if e.is_ok_and(|e| e.paths.contains(&seen)) && std::fs::remove_file(&seen).is_ok() {
+                    let main = h.clone();
+                    let _ = h.run_on_main_thread(move || window::open_window(&main));
+                })?;
+                notify::Watcher::watch(&mut look, front.parent().unwrap(), notify::RecursiveMode::NonRecursive)?;
+                // As long as the app runs.
+                std::mem::forget(look);
+            }
             // Many changes in a row are told once. A drive that comes or goes tells nobody, so that is looked for.
             std::thread::spawn(move || loop {
                 let app = h.state::<App>();
@@ -271,9 +329,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Blattwerk could not start");
     app.run(|h, e| match e {
-        // As usual on the Mac, the app stays in the Dock when its window is closed, and a click there opens it again.
-        RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+        // As usual on the Mac, the app stays in the Dock when its window is closed, and a click there opens it again. Elsewhere it ends.
+        RunEvent::ExitRequested { code: None, api, .. } if MAC => api.prevent_exit(),
+        #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => window::open_window(h),
+        RunEvent::Exit => { let app = h.state::<App>(); app.tex.cancel(); app.grammar.stop(); app.grammar.end() }
         _ => {}
     });
 }

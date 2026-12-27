@@ -172,6 +172,7 @@ dependencies = [
  "block2",
  "flate2",
  "fs4",
+ "gtk",
  "libc",
  "notify",
  "objc2",
@@ -188,6 +189,9 @@ dependencies = [
  "trash",
  "unicode-normalization",
  "uuid",
+ "webkit2gtk",
+ "webview2-com",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

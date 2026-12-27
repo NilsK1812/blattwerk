@@ -1,6 +1,6 @@
 /**
  * Collects the licences of everything that comes with the app into electron/licenses. Only needed again when tools.json
- * or packages.sha256 change; the result belongs to the source. Usage: node tools/licenses.mjs [tectonic|biber|packages|interface|tex-fmt|systems ...], without a name all of
+ * or packages.sha256 change; the result belongs to the source. Usage: node tools/licenses.mjs [tectonic|biber|packages|interface|tex-fmt|systems|rust ...], without a name all of
  * them. biber needs BIBER, the folder biber unpacked itself into. Where the source code lies stands in THIRD-PARTY.md.
  */
 import { execFileSync } from 'node:child_process'
@@ -50,6 +50,18 @@ async function texFmt() {
   const [own, lock] = await Promise.all([text(`${base}/LICENSE`), text(`${base}/Cargo.lock`)]), { count, texts: [list, ...texts] } = await crates(lock)
   writeFileSync(join(TO, 'tex-fmt.txt'), [`tex-fmt ${v} by William Underwood\nhttps://github.com/WGUNDERWOOD/tex-fmt\n\n${own}`, `tex-fmt contains these Rust packages:\n\n${list}`, ...texts].join(LINE))
   console.log('tex-fmt:', count, 'packages,', texts.length, 'texts')
+}
+
+/** What the app itself is made of with Tauri, on all systems together. Only its packages contain this file. */
+async function rust() {
+  const { count, texts: [list, ...texts] } = await crates(readFileSync(join(HERE, '../../src-tauri/Cargo.lock'), 'utf8'))
+  // The start of WebView2 for Windows lies in one of these packages, but its licence does not.
+  const at = join(tmp, 'webview2.zip')
+  writeFileSync(at, await get('https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3650.58/microsoft.web.webview2.1.0.3650.58.nupkg'))
+  const loader = execFileSync('unzip', ['-p', at, 'LICENSE.txt'], { encoding: 'utf8' }).replace(/\r/g, '').trim()
+  mkdirSync(join(HERE, '../../src-tauri/licenses'), { recursive: true })
+  writeFileSync(join(HERE, '../../src-tauri/licenses/Rust packages.txt'), [`Blattwerk contains these Rust packages. Some of them are only in the app for one system, and some only help to build it.\n\n${list}`, `WebView2 Loader by Microsoft, in the app for Windows\n\n${loader}`, ...texts].join(LINE))
+  console.log('Rust:', count, 'packages,', texts.length, 'texts')
 }
 
 // ---- biber, Perl and the modules inside
@@ -134,5 +146,5 @@ Electron for Linux and Windows brings its licences in the folder of the app: LIC
   console.log('systems: written')
 }
 
-const parts = { systems: others, tectonic, biber: biberPart, packages, interface: async () => web(), 'tex-fmt': texFmt }
+const parts = { systems: others, tectonic, biber: biberPart, packages, interface: async () => web(), 'tex-fmt': texFmt, rust }
 for (const r of await Promise.allSettled((wanted.length ? wanted : Object.keys(parts)).map((n) => parts[n]()))) if (r.status === 'rejected') { console.error('MISSING', r.reason); process.exitCode = 1 }

@@ -11,7 +11,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "dist": "npm run build && npm --prefix electron install --no-audit --no-fund && npm --prefix electron run dist",
-    "bridge": "tsc --noEmit -p src-tauri && esbuild src-tauri/bridge.ts --bundle --minify --target=safari17 --define:process.platform='\"darwin\"' --alias:node:fs=./src-tauri/none.cjs --alias:node:os=./src-tauri/none.cjs --alias:node:path=./src-tauri/none.cjs --alias:node:util=./src-tauri/none.cjs --alias:node:child_process=./src-tauri/none.cjs --outfile=dist-tauri/bridge.js",
+    "bridge": "tsc --noEmit -p src-tauri && esbuild src-tauri/bridge.ts --bundle --minify --target=safari17 --define:process.platform=\"$(node -p 'JSON.stringify(process.platform)')\" --alias:node:fs=./src-tauri/none.cjs --alias:node:os=./src-tauri/none.cjs --alias:node:path=./src-tauri/none.cjs --alias:node:util=./src-tauri/none.cjs --alias:node:child_process=./src-tauri/none.cjs --outfile=dist-tauri/bridge.js",
     "tauri": "npx --yes @tauri-apps/cli@2.13.1 build"
   },
   "dependencies": {

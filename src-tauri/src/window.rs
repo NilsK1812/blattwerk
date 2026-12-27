@@ -1,9 +1,9 @@
 //! The menu bar, the one window and its end, and the windows of the system, like electron/main.ts.
-use crate::{disk, App};
+use crate::sys::{MAC, WIN};
+use crate::{disk, place, App};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{atomic::{AtomicBool, AtomicI32, Ordering::SeqCst}, mpsc::{channel, Sender}, Mutex};
 use std::time::Duration;
 use tauri::menu::{AboutMetadata, IsMenuItem, MenuBuilder, MenuItem, PredefinedMenuItem as Usual, Submenu};
@@ -11,9 +11,21 @@ use tauri::webview::{Color, DownloadEvent, NewWindowResponse, WebviewWindowBuild
 use tauri::{AppHandle, Manager, Theme, Url, WebviewUrl, WebviewWindow, WindowEvent, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
+#[cfg(target_os = "linux")]
+pub mod linux;
+#[cfg(target_os = "linux")]
+pub use linux as own;
+#[cfg(windows)]
+pub mod windows;
+#[cfg(windows)]
+pub use windows as own;
+#[cfg(target_os = "macos")]
+pub use mac as own;
+
 #[derive(Default)]
 pub struct Frame {
-    items: Mutex<Vec<MenuItem<Wry>>>,
+    /// Every command of the menu bar with its keys.
+    items: Mutex<Vec<(MenuItem<Wry>, String)>>,
     /// What stands behind the # in the page's address, and whether the open file is one that can be formatted. Only the page knows.
     at: Mutex<(String, bool)>,
     zoom: AtomicI32,
@@ -24,10 +36,10 @@ pub struct Frame {
     coming: Mutex<HashMap<String, (PathBuf, String)>>,
 }
 
-pub fn tell(h: &AppHandle, name: &str, detail: Value) { if let Some(w) = h.get_webview_window("main") { let _ = w.eval(format!("dispatchEvent(new CustomEvent('blattwerk-{name}', {{ detail: {detail} }}))")); } }
-fn open(args: &[&Path]) -> bool { Command::new("/usr/bin/open").args(args).status().is_ok_and(|s| s.success()) }
-pub fn reveal(dir: &Path) -> bool { open(&[Path::new("-R"), dir]) }
-fn outside(url: &Url) { if ["http", "https", "mailto"].contains(&url.scheme()) { let _ = Command::new("/usr/bin/open").arg(url.as_str()).spawn(); } }
+/// Counts as a click in the page, because only a click may open a file window.
+fn event(h: &AppHandle, name: &str, detail: Value) { if let Some(w) = h.get_webview_window("main") { own::run(&w, format!("dispatchEvent(new CustomEvent('{name}', {{ detail: {detail} }}))")) } }
+pub fn tell(h: &AppHandle, name: &str, detail: Value) { event(h, &format!("blattwerk-{name}"), detail) }
+fn outside(url: &Url) { if ["http", "https", "mailto"].contains(&url.scheme()) { own::open(url.as_str().as_ref()); } }
 
 // ---- Windows of the system. A test can not use them; then a file in its folder says what the person chooses.
 impl App {
@@ -35,7 +47,7 @@ impl App {
     /// Asks before something that can go wrong. The return key stands for the safe answer.
     pub fn confirm(&self, w: &WebviewWindow, key: &str, title: &str, text: &str, safe: &str, risky: &str) -> bool {
         if let Some(t) = self.chosen() { return t[key] == true }
-        mac::confirm(w, [title, text, safe, risky])
+        own::confirm(w, [title, text, safe, risky])
     }
     fn complain(&self, w: &WebviewWindow, title: &str, text: &str) {
         if self.chosen().is_some() { eprintln!("{title} {text}") } else { w.dialog().message(text).title(title).kind(MessageDialogKind::Error).parent(w).blocking_show(); }
@@ -58,63 +70,72 @@ impl App {
 }
 fn pdf_name(title: &str) -> String {
     let name: String = title.chars().map(|c| if matches!(c, '/' | ':' | '\\') || c.is_control() { '_' } else { c }).collect::<String>().trim_start_matches('.').chars().take(100).collect();
-    format!("{}.pdf", if name.is_empty() { "Blattwerk" } else { &name })
+    place::fit(&format!("{}.pdf", if name.is_empty() { "Blattwerk" } else { &name }))
 }
 
 // ---- Menu bar
 /// What works everywhere. All the rest needs an open project.
-const ALWAYS: &[&str] = &["settings", "new", "openFolder", "export", "restore", "finder", "undo", "redo", "zoomReset", "zoomIn", "zoomOut", "help", "licenses"];
+const ALWAYS: &[&str] = &["settings", "new", "openFolder", "export", "restore", "finder", "undo", "redo", "zoomReset", "zoomIn", "zoomOut", "help", "licenses", "quit", "minimize", "fullscreen"];
 fn enabled(name: &str, at: &str, formattable: bool) -> bool {
     let inside = at.strip_prefix("#/project/").is_some_and(|x| !x.is_empty());
     ALWAYS.contains(&name) || match name { "lookup" => inside || at.starts_with("#/library"), "format" => inside && formattable, _ => inside }
 }
-fn refresh(app: &App) { let at = app.frame.at.lock().unwrap().clone(); for i in app.frame.items.lock().unwrap().iter() { let _ = i.set_enabled(enabled(i.id().as_ref(), &at.0, at.1)); } }
+fn refresh(app: &App) { let at = app.frame.at.lock().unwrap().clone(); for (i, _) in app.frame.items.lock().unwrap().iter() { let _ = i.set_enabled(enabled(i.id().as_ref(), &at.0, at.1)); } }
 pub fn here(app: &App, hash: String) { app.frame.at.lock().unwrap().0 = hash; refresh(app) }
 pub fn formattable(app: &App, on: bool) { app.frame.at.lock().unwrap().1 = on; refresh(app) }
 
 pub fn build_menu(h: &AppHandle) -> tauri::Result<()> {
     let app = h.state::<App>();
     let (mut items, at, say) = (vec![], app.frame.at.lock().unwrap().clone(), |en, de| app.say(en, de));
+    // `other`: the German word outside of the Mac.
+    let word = |en, de, other| app.say(en, if MAC { de } else { other });
     let mut go = |en, de, name: &str, key: &str| -> tauri::Result<MenuItem<Wry>> {
         let i = MenuItem::with_id(h, name, say(en, de), enabled(name, &at.0, at.1), Some(key).filter(|k| !k.is_empty()))?;
-        items.push(i.clone());
+        items.push((i.clone(), key.into()));
         Ok(i)
     };
     let line = Usual::separator(h)?;
     let menu = |label: &str, all: &[&dyn IsMenuItem<Wry>]| Submenu::with_items(h, label, true, all);
     let about = AboutMetadata { name: Some("Blattwerk".into()), version: Some(h.package_info().version.to_string()), copyright: Some(say("Your LaTeX writing space", "Dein Platz für LaTeX-Texte").into()), ..Default::default() };
-    let own = menu("Blattwerk", &[
-        &Usual::about(h, Some(say("About Blattwerk", "Über Blattwerk")), Some(about))?, &line, &go("Settings…", "Einstellungen…", "settings", "Cmd+,")?, &line,
-        &Usual::services(h, Some(say("Services", "Dienste")))?, &line,
-        &Usual::hide(h, Some(say("Hide Blattwerk", "Blattwerk ausblenden")))?, &Usual::hide_others(h, Some(say("Hide Others", "Andere ausblenden")))?, &Usual::show_all(h, Some(say("Show All", "Alle einblenden")))?, &line,
-        &Usual::quit(h, Some(say("Quit Blattwerk", "Blattwerk beenden")))?,
-    ])?;
-    let file = menu(say("File", "Ablage"), &[
-        &go("New Project…", "Neues Projekt…", "new", "Cmd+N")?, &go("New File…", "Neue Datei…", "newFile", "Shift+Cmd+N")?, &go("Upload Files…", "Dateien hochladen…", "upload", "Cmd+O")?, &go("Version History…", "Versionsverlauf…", "history", "")?, &line,
-        &go("Open Folder…", "Ordner öffnen…", "openFolder", "Shift+Cmd+O")?, &go("Move Project…", "Projekt verschieben…", "move", "")?, &line,
+    let about = Usual::about(h, Some(say("About Blattwerk", "Über Blattwerk")), Some(about))?;
+    let settings = go("Settings…", "Einstellungen…", "settings", "CmdOrCtrl+,")?;
+    let file = menu(word("File", "Ablage", "Datei"), &[
+        &go("New Project…", "Neues Projekt…", "new", "CmdOrCtrl+N")?, &go("New File…", "Neue Datei…", "newFile", "Shift+CmdOrCtrl+N")?, &go("Upload Files…", "Dateien hochladen…", "upload", "CmdOrCtrl+O")?, &go("Version History…", "Versionsverlauf…", "history", "")?, &line,
+        &go("Open Folder…", "Ordner öffnen…", "openFolder", "Shift+CmdOrCtrl+O")?, &go("Move Project…", "Projekt verschieben…", "move", "")?, &line,
         &go("Export Backup…", "Backup exportieren…", "export", "")?, &go("Import Backup…", "Backup importieren…", "restore", "")?, &line,
-        &go("Save as PDF…", "Als PDF sichern…", "pdf", "Cmd+P")?, &go("Save as .zip…", "Als .zip sichern…", "zip", "")?, &line,
-        &go("Show in Finder", "Im Finder zeigen", "finder", "Shift+Cmd+R")?, &line,
-        &Usual::close_window(h, Some(say("Close Window", "Fenster schließen")))?,
+        &go("Save as PDF…", "Als PDF sichern…", "pdf", "CmdOrCtrl+P")?, &go("Save as .zip…", "Als .zip sichern…", "zip", "")?, &line,
+        &go(if MAC { "Show in Finder" } else if WIN { "Show in File Explorer" } else { "Show in File Manager" }, if MAC { "Im Finder zeigen" } else if WIN { "Im Explorer zeigen" } else { "Im Dateimanager zeigen" }, "finder", "Shift+CmdOrCtrl+R")?, &line,
     ])?;
+    // Elsewhere the app ends with its only window.
+    if MAC { file.append(&Usual::close_window(h, Some(say("Close Window", "Fenster schließen")))?)? } else { file.append_items(&[&settings, &line, &go("Exit", "Beenden", "quit", "")?])? }
     let edit = menu(say("Edit", "Bearbeiten"), &[
-        &go("Undo", "Widerrufen", "undo", "Cmd+Z")?, &go("Redo", "Wiederholen", "redo", "Shift+Cmd+Z")?, &line,
-        &Usual::cut(h, Some(say("Cut", "Ausschneiden")))?, &Usual::copy(h, Some(say("Copy", "Kopieren")))?, &Usual::paste(h, Some(say("Paste", "Einsetzen")))?, &Usual::select_all(h, Some(say("Select All", "Alles auswählen")))?, &line,
-        &go("Find and Replace…", "Suchen und ersetzen…", "find", "Cmd+F")?, &go("Search All Files…", "Alle Dateien durchsuchen…", "searchAll", "Shift+Cmd+F")?, &line,
+        &go("Undo", if MAC { "Widerrufen" } else { "Rückgängig" }, "undo", "CmdOrCtrl+Z")?, &go("Redo", "Wiederholen", "redo", "Shift+CmdOrCtrl+Z")?, &line,
+        &Usual::cut(h, Some(say("Cut", "Ausschneiden")))?, &Usual::copy(h, Some(say("Copy", "Kopieren")))?, &Usual::paste(h, Some(word("Paste", "Einsetzen", "Einfügen")))?, &Usual::select_all(h, Some(say("Select All", "Alles auswählen")))?, &line,
+        &go("Find and Replace…", "Suchen und ersetzen…", "find", "CmdOrCtrl+F")?, &go("Search All Files…", "Alle Dateien durchsuchen…", "searchAll", "Shift+CmdOrCtrl+F")?, &line,
         &go("Add Source by DOI or ISBN…", "Quelle per DOI oder ISBN hinzufügen…", "lookup", "")?, &go("Count Words…", "Wörter zählen…", "words", "")?, &go("Grammar Check", "Grammatikprüfung", "grammar", "")?,
     ])?;
-    let format = menu("Format", &[&go("Format Code", "Code formatieren", "format", "Shift+Cmd+I")?])?;
-    let view = menu(say("View", "Darstellung"), &[
-        &go("Create PDF", "PDF erstellen", "compile", "Cmd+S")?, &go("Stop", "Abbrechen", "cancel", "")?, &line,
+    let format = menu("Format", &[&go("Format Code", "Code formatieren", "format", "Shift+CmdOrCtrl+I")?])?;
+    let view = menu(word("View", "Darstellung", "Ansicht"), &[
+        &go("Create PDF", "PDF erstellen", "compile", "CmdOrCtrl+S")?, &go("Stop", "Abbrechen", "cancel", "")?, &line,
         &go("Show PDF", "PDF zeigen", "real", "")?, &go("Show Quick Preview", "Schnelle Vorschau zeigen", "quick", "")?, &line,
-        &go("Actual Size", "Originalgröße", "zoomReset", "Cmd+0")?, &go("Zoom In", "Vergrößern", "zoomIn", "Cmd+=")?, &go("Zoom Out", "Verkleinern", "zoomOut", "Cmd+-")?, &line,
-        &Usual::fullscreen(h, Some(say("Toggle Full Screen", "Vollbild ein/aus")))?,
+        &go("Actual Size", "Originalgröße", "zoomReset", "CmdOrCtrl+0")?, &go("Zoom In", "Vergrößern", "zoomIn", "CmdOrCtrl+=")?, &go("Zoom Out", "Verkleinern", "zoomOut", "CmdOrCtrl+-")?, &line,
     ])?;
-    let window = menu(say("Window", "Fenster"), &[
-        &Usual::minimize(h, Some(say("Minimize", "Im Dock ablegen")))?, &Usual::maximize(h, Some(say("Zoom", "Zoomen")))?, &line, &Usual::bring_all_to_front(h, Some(say("Bring All to Front", "Alle nach vorne bringen")))?,
-    ])?;
+    let full = ("Toggle Full Screen", "Vollbild ein/aus");
+    if MAC { view.append(&Usual::fullscreen(h, Some(say(full.0, full.1)))?)? } else { view.append(&go(full.0, full.1, "fullscreen", "F11")?)? }
+    let window = menu(say("Window", "Fenster"), &[])?;
+    if MAC { window.append_items(&[&Usual::minimize(h, Some(say("Minimize", "Im Dock ablegen")))?, &Usual::maximize(h, Some(say("Zoom", "Zoomen")))?, &line, &Usual::bring_all_to_front(h, Some(say("Bring All to Front", "Alle nach vorne bringen")))?])? }
+    else { window.append(&go("Minimize", "Minimieren", "minimize", "")?)? }
     let help = menu(say("Help", "Hilfe"), &[&go("How It Works", "So funktioniert es", "help", "")?, &go("Licenses", "Lizenzen", "licenses", "")?])?;
-    h.set_menu(MenuBuilder::new(h).items(&[&own, &file, &edit, &format, &view, &window, &help]).build()?)?;
+    let bar = MenuBuilder::new(h).items(&[&file, &edit, &format, &view, &window, &help]).build()?;
+    if MAC {
+        bar.prepend(&menu("Blattwerk", &[
+            &about, &line, &settings, &line,
+            &Usual::services(h, Some(say("Services", "Dienste")))?, &line,
+            &Usual::hide(h, Some(say("Hide Blattwerk", "Blattwerk ausblenden")))?, &Usual::hide_others(h, Some(say("Hide Others", "Andere ausblenden")))?, &Usual::show_all(h, Some(say("Show All", "Alle einblenden")))?, &line,
+            &Usual::quit(h, Some(say("Quit Blattwerk", "Blattwerk beenden")))?,
+        ])?)?;
+    } else { help.append_items(&[&line, &about])? }
+    h.set_menu(bar)?;
     #[cfg(target_os = "macos")]
     { window.set_as_windows_menu_for_nsapp()?; help.set_as_help_menu_for_nsapp()? }
     *app.frame.items.lock().unwrap() = items;
@@ -126,17 +147,26 @@ pub fn picked(h: &AppHandle, name: &str) {
     let (h, name) = (h.clone(), name.to_string());
     match name.as_str() {
         "zoomIn" => zoom(&h, 1), "zoomOut" => zoom(&h, -1), "zoomReset" => zoom(&h, 0),
-        "licenses" => { if let Ok(d) = h.path().resource_dir() { open(&[&d.join("licenses")]); } }
+        "licenses" => { if let Ok(d) = h.path().resource_dir() { own::open(&d.join("licenses")); } }
+        "quit" => { finish(&h, true); }
+        "minimize" => { if let Some(w) = h.get_webview_window("main") { let _ = w.minimize(); } }
+        "fullscreen" => { if let Some(w) = h.get_webview_window("main") { let _ = w.set_fullscreen(!w.is_fullscreen().unwrap_or(false)); } }
         // The disk can be busy for long, and the menu must not wait for it.
         "finder" => { std::thread::spawn(move || {
             let (app, at) = (h.state::<App>(), h.state::<App>().frame.at.lock().unwrap().0.clone());
             let d = app.disk.lock().unwrap();
             let (dir, all) = (at.strip_prefix("#/project/").and_then(|id| d.folder_of(id.split('/').next()?)), d.home_for_new().0);
             drop(d);
-            match dir { Some(dir) => reveal(&dir), None => open(&[&all]) }
+            match dir { Some(dir) => own::reveal(&dir), None => own::open(&all) }
         }); }
-        _ => match h.get_webview_window("main") { Some(w) => { let _ = w.eval(format!("dispatchEvent(new CustomEvent('menu-command', {{ detail: {} }}))", json!(name))); } None => open_window(&h) },
+        _ => if h.get_webview_window("main").is_some() { event(&h, "menu-command", json!(name)) } else { open_window(&h) },
     }
+}
+/// Keys the page did not need. On Windows the menu bar does not hear them while the person writes.
+pub fn keys(h: &AppHandle, typed: &str) {
+    let (app, at) = (h.state::<App>(), h.state::<App>().frame.at.lock().unwrap().clone());
+    let name = app.frame.items.lock().unwrap().iter().find(|(i, k)| k == typed && enabled(i.id().as_ref(), &at.0, at.1)).map(|(i, _)| i.id().0.clone());
+    if let Some(n) = name { picked(h, &n) }
 }
 /// One step larger or smaller, 0 for the usual size.
 pub fn zoom(h: &AppHandle, step: i32) {
@@ -180,7 +210,7 @@ fn new_window(h: &AppHandle) -> tauri::Result<()> {
         .background_color(Color(0x1b, 0x22, 0x2c, 255))
         // macOS draws nothing in a window behind others, and a check would wait for ever.
         .always_on_top(cfg!(feature = "measure")).visible_on_all_workspaces(cfg!(feature = "measure")).focused(!cfg!(feature = "measure")).disable_drag_drop_handler().initialization_script(script)
-        .on_navigation(|u| { let own = u.scheme() == "tauri" && u.host_str() == Some("localhost"); if !own { outside(u) } own })
+        .on_navigation(|u| { let own = (u.scheme(), u.host_str()) == if WIN { ("http", Some("tauri.localhost")) } else { ("tauri", Some("localhost")) }; if !own { outside(u) } own })
         .on_new_window(|u, _| { outside(&u); NewWindowResponse::Deny })
         .on_download(|w, e| {
             let h = w.app_handle().clone();
@@ -205,8 +235,13 @@ fn new_window(h: &AppHandle) -> tauri::Result<()> {
                 _ => false,
             }
         });
+    // Its own find, print and reload would come before the app's. Copying, pasting and moving around stay.
+    if !MAC { b = b.data_directory(h.state::<App>().tex.work.join("Page")).browser_accelerator_keys(false) }
+    // Nothing is shown before the page has turned out to be shielded.
+    if cfg!(target_os = "linux") { b = b.visible(false) }
     if let Some([x, y, width, height]) = last_place(h) { b = b.position(x, y).inner_size(width, height) }
     let w = b.build()?;
+    own::watch(&w);
     h.state::<App>().frame.zoom.store(0, SeqCst);
     let h = h.clone();
     w.on_window_event(move |e| if let WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); finish(&h, false); });
@@ -239,7 +274,7 @@ pub fn finish(h: &AppHandle, quit: bool) -> bool {
         let _ = h.run_on_main_thread(move || {
             let frame = &main.state::<App>().frame;
             frame.closing.store(false, SeqCst);
-            if frame.quitting.swap(false, SeqCst) { mac::answer(go) } else if go { let _ = w.destroy(); }
+            if frame.quitting.swap(false, SeqCst) && MAC { own::answer(go) } else if go { let _ = w.destroy(); }
         });
         if go { here(&app, String::new()) }
     });
@@ -253,9 +288,16 @@ pub mod mac {
     use objc2::{class, ffi::class_addMethod, msg_send, sel, MainThreadMarker};
     use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication, NSWindow};
     use objc2_foundation::{NSDictionary, NSLocale, NSNumber, NSString, NSUserDefaults};
+    use std::process::Command;
     use std::sync::OnceLock;
 
     static APP: OnceLock<AppHandle> = OnceLock::new();
+    pub fn begin(h: &AppHandle) { typing(); ask_before_the_end(h) }
+    pub fn open(what: &Path) -> bool { Command::new("/usr/bin/open").arg(what).status().is_ok_and(|s| s.success()) }
+    pub fn reveal(dir: &Path) -> bool { Command::new("/usr/bin/open").arg("-R").arg(dir).status().is_ok_and(|s| s.success()) }
+    pub fn run(w: &WebviewWindow, script: String) { let _ = w.eval(script); }
+    /// Tauri tells by itself when the page has lost its process.
+    pub fn watch(_: &WebviewWindow) {}
     extern "C-unwind" fn should_end(_: &AnyObject, _: Sel, _: *mut AnyObject) -> usize {
         // Later, as soon as everything is stored; or now. A no at this point would also stop a logout.
         if APP.get().is_some_and(|h| finish(h, true)) { 2 } else { 1 }
@@ -293,7 +335,7 @@ pub mod mac {
         });
     }
     /// The Dock, the menu bar and logging out would end the app at once. Tauri has no way to be asked first, so it is taught here.
-    pub fn ask_before_the_end(h: &AppHandle) {
+    fn ask_before_the_end(h: &AppHandle) {
         let _ = APP.set(h.clone());
         // SAFETY: runs in the main thread, after the delegate was set. The function has the form of applicationShouldTerminate:, and nothing else has a method of that name.
         unsafe {
@@ -308,12 +350,20 @@ pub mod mac {
         }
     }
     /// macOS checks the spelling, but never changes what was typed: LaTeX needs its straight quotes and its --.
-    pub fn typing() {
+    fn typing() {
         let keys = ["WebContinuousSpellCheckingEnabled", "WebAutomaticQuoteSubstitutionEnabled", "WebAutomaticDashSubstitutionEnabled", "WebAutomaticTextReplacementEnabled", "WebAutomaticSpellingCorrectionEnabled", "WebAutomaticLinkDetectionEnabled", "NSAutomaticQuoteSubstitutionEnabled", "NSAutomaticDashSubstitutionEnabled", "NSAutomaticPeriodSubstitutionEnabled", "NSAutomaticTextReplacementEnabled", "NSAutomaticSpellingCorrectionEnabled", "NSAutomaticCapitalizationEnabled"];
         let (names, values): (Vec<_>, Vec<_>) = keys.iter().enumerate().map(|(i, k)| (NSString::from_str(k), NSNumber::new_bool(i == 0))).unzip();
         let all = NSDictionary::<NSString, AnyObject>::from_slices(&names.iter().map(|x| &**x).collect::<Vec<_>>(), &values.iter().map(|x| -> &AnyObject { x }).collect::<Vec<_>>());
         // SAFETY: names with numbers, as macOS expects them.
         unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&all) }
+    }
+    pub fn let_others_forward() {}
+    pub fn alert(title: &str, text: &str) {
+        let Some(m) = MainThreadMarker::new() else { return };
+        let a = NSAlert::new(m);
+        a.setMessageText(&NSString::from_str(title));
+        a.setInformativeText(&NSString::from_str(text));
+        a.runModal();
     }
     pub fn german() -> bool { NSLocale::preferredLanguages().firstObject().is_some_and(|l| l.to_string().starts_with("de")) }
 }
@@ -324,7 +374,7 @@ fn names_and_menu() {
     for (name, at, f, want) in [("new", "", false, true), ("pdf", "#/", false, false), ("pdf", "#/project/a", false, true), ("pdf", "#/project/", false, false), ("format", "#/project/a", false, false), ("format", "#/project/a", true, true), ("lookup", "#/library", false, true)] { assert_eq!(enabled(name, at, f), want, "{name} {at}") }
     // Every command of the menu is one the page knows.
     let (own, page) = (include_str!("window.rs"), [include_str!("../../src/Editor.tsx"), include_str!("../../src/Projects.tsx"), include_str!("../../src/Places.tsx"), include_str!("../../src/Backup.tsx"), include_str!("../../src/Pages.tsx"), include_str!("../../src/Shell.tsx")].concat());
-    let names: Vec<&str> = own.split("&go(\"").skip(1).filter_map(|x| x.split('"').nth(4)).collect();
+    let names: Vec<&str> = own.split(" go(\"").flat_map(|x| x.split("&go(\"")).skip(1).filter_map(|x| match x.split('"').collect::<Vec<_>>()[..] { [_, ", ", _, ", ", name, ..] => Some(name), _ => None }).collect();
     assert!(names.len() > 25, "{names:?}");
-    for n in names { assert!(page.contains(&format!("useCommand('{n}'")) || ["finder", "licenses", "help", "zoomIn", "zoomOut", "zoomReset"].contains(&n), "{n}") }
+    for n in names { assert!(page.contains(&format!("useCommand('{n}'")) || ["finder", "licenses", "help", "zoomIn", "zoomOut", "zoomReset", "quit", "minimize", "fullscreen"].contains(&n), "{n}") }
 }

@@ -1,17 +1,24 @@
-/** Uses the packed prototype like a person would, with an empty test folder. Needs a build with: npm run tauri -- --features measure */
+/** Uses the packed prototype like a person would, with an empty test folder. Needs a build with: npm run tauri -- --features measure
+ * Usage: node src-tauri/check.mjs [the installed program]; without it the build on this Mac is used. */
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const bundle = join(dirname(fileURLToPath(import.meta.url)), 'target/release/bundle/macos/Blattwerk Prototype.app'), program = join(bundle, 'Contents/MacOS/blattwerk-prototype')
-const home = realpathSync(mkdtempSync('/tmp/Blattwerk Prüfung ')), project = join(home, 'Documents/Blattwerk/Balkon'), main = join(project, 'main.tex'), secret = join(home, 'secret.txt'), escaped = join(home, 'escaped.txt')
+const MAC = process.platform === 'darwin', WIN = process.platform === 'win32'
+const bundle = join(dirname(fileURLToPath(import.meta.url)), 'target/release/bundle/macos/Blattwerk Prototype.app'), program = process.argv[2] ?? join(bundle, 'Contents/MacOS/blattwerk-prototype')
+const home = realpathSync.native(mkdtempSync(join(WIN ? tmpdir() : '/tmp', 'Blattwerk Prüfung '))), own = join(home, MAC ? 'Library/Application Support/Blattwerk' : WIN ? 'AppData/Roaming/Blattwerk' : '.config/Blattwerk'), project = join(home, 'Documents/Blattwerk/Balkon'), main = join(project, 'main.tex'), secret = join(home, 'secret.txt'), escaped = join(home, 'escaped.txt')
+/** Nobody may put anything into this folder, or everybody again. */
+const shut = (dir, on) => { if (WIN) execFileSync('icacls', [dir, ...(on ? ['/deny', '*S-1-1-0:(AD,WD)'] : ['/remove:d', '*S-1-1-0'])], { stdio: 'ignore' }); else chmodSync(dir, on ? 0o555 : 0o755) }
+// The computers of GitHub are much slower than a desk.
+const MORE = process.env.CI ? 4 : 1
 const tex = (body, head = '') => `\\documentclass{article}\n${head}\\begin{document}\n${body}\n\\end{document}\n`
 
 /** Runs in the page. */
-const page = async (report, { first, wrong, evil, last, cites, moved, messy }) => {
-  const wait = (ms) => new Promise((done) => setTimeout(done, ms)), until = async (what, look) => { for (let n = 0; n < 600; n++, await wait(50)) { const x = await look(); if (x) return x } throw new Error(`Waited in vain: ${what}`) }
+const page = async (report, { more, first, wrong, evil, last, cites, moved, messy }) => {
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms)), until = async (what, look) => { for (let n = 0; n < 600 * more; n++, await wait(50)) { const x = await look(); if (x) return x } throw new Error(`Waited in vain: ${what}`) }
   const view = () => { const c = document.querySelector('.cm-content'); return c?.cmTile?.view ?? c?.cmView?.view }, type = (text) => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: text } })
   const saved = async (text) => { const id = decodeURIComponent(location.hash.split('/')[2]); return (await window.__TAURI_INTERNALS__.invoke('load'))[0].files[id]?.['main.tex']?.content === text }
   const click = (what, find) => until(what, () => { const x = find(); if (!x || x.disabled) return false; x.click(); return true }), menu = (name) => dispatchEvent(new CustomEvent('menu-command', { detail: name })), rows = () => [...document.querySelectorAll('main .c-title a')].map((a) => a.textContent)
@@ -55,51 +62,69 @@ const page = async (report, { first, wrong, evil, last, cites, moved, messy }) =
   } catch (e) { report({ at: 'error', message: String(e), broken, text: document.body.innerText.slice(0, 800) }) }
 }
 /** Runs in the window that opens after the first one was closed. */
-const again = async (report, text) => {
-  const until = async (look) => { for (let n = 0; n < 300; n++, await new Promise((ok) => setTimeout(ok, 50))) { const x = look(); if (x) return x } }
-  const link = await until(() => [...document.querySelectorAll('main .c-title a')].find((a) => a.textContent === 'Balkon')); link?.click()
+const again = async (report, { more, text }) => {
+  const until = async (look) => { for (let n = 0; n < 300 * more; n++, await new Promise((ok) => setTimeout(ok, 50))) { const x = look(); if (x) return x } }
+  const link = await until(() => [...document.querySelectorAll('main .c-title a')].find((a) => a.textContent === 'Balkon')); link?.click(); report({ at: 'second' })
   const view = await until(() => { const c = document.querySelector('.cm-content'); return c?.cmTile?.view ?? c?.cmView?.view })
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms))
+  await until(() => document.body.innerText.includes('los.txt'))
   // Quitting while the folder can not be written, with the real dialog, which ends without a click and has to be a no, and once more when it can
   report({ at: 'lock' }); await wait(500); view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); report({ at: 'quit' })
   await wait(1500); report({ at: 'dismiss' }); await wait(1000); report({ at: 'unlock' }); await wait(500); report({ at: 'quit' })
 }
 const inPage = (run, x) => `;(${run})((x) => window.__TAURI_INTERNALS__.invoke('report', { text: JSON.stringify(x) }), ${JSON.stringify(x)})`
-const until = async (look) => { for (let n = 0; n < 300; n++, await new Promise((ok) => setTimeout(ok, 50))) if (look()) return true; return false }
+const until = async (look) => { for (let n = 0; n < 300 * MORE; n++, await new Promise((ok) => setTimeout(ok, 50))) if (look()) return true; return false }
 
 try {
   mkdirSync(project, { recursive: true }); writeFileSync(main, tex('Anfang')); writeFileSync(secret, 'STRENGGEHEIM')
-  const texts = { first: tex('Größe und Kräuter'), wrong: tex('Hallo \\gibtesnicht'), last: tex('Zuletzt getippt'),
-    evil: tex(`\\openin\\f="${secret}" \\ifeof\\f ZU\\else \\errmessage{OFFEN}\\fi \\immediate\\write18{echo x > "${escaped}"} \\immediate\\openout\\o="${escaped}" \\immediate\\write\\o{x}\\immediate\\closeout\\o x`, '\\newread\\f \\newwrite\\o\n') }
-  for (const d of ['Ziel', 'Trash', 'Uni/Fremd', 'Downloads', 'Library/Application Support/Blattwerk']) mkdirSync(join(home, d), { recursive: true })
+  const slash = (x) => x.replaceAll('\\', '/'), texts = { more: MORE, first: tex('Größe und Kräuter'), wrong: tex('Hallo \\gibtesnicht'), last: tex('Zuletzt getippt'),
+    evil: tex(`\\openin\\f="${slash(secret)}" \\ifeof\\f ZU\\else \\errmessage{OFFEN}\\fi \\immediate\\write18{echo x > "${slash(escaped)}"} \\immediate\\openout\\o="${slash(escaped)}" \\immediate\\write\\o{x}\\immediate\\closeout\\o x`, '\\newread\\f \\newwrite\\o\n') }
+  for (const d of ['Ziel', 'Trash', 'Uni/Fremd', 'Downloads']) mkdirSync(join(home, d), { recursive: true })
+  mkdirSync(own, { recursive: true })
   writeFileSync(join(home, 'Uni/Fremd/main.tex'), tex('Fremd')); writeFileSync(join(home, 'pick.json'), JSON.stringify({ folder: join(home, 'Ziel') }))
-  writeFileSync(join(home, 'Library/Application Support/Blattwerk/library.bib'), '@book{muster2024,\n  author = {Muster, Mia},\n  title = {Balkon},\n  year = {2024}\n}\n')
+  writeFileSync(join(own, 'library.bib'), '@book{muster2024,\n  author = {Muster, Mia},\n  title = {Balkon},\n  year = {2024}\n}\n')
   Object.assign(texts, { cites: tex('Siehe \\cite{muster2024}.\n\\bibliographystyle{plain}\\bibliography{sources}'), moved: tex('Umgezogen'), messy: tex('\\begin{itemize}\n\\item eins   \n      \\item zwei\n\\end{itemize}') })
   writeFileSync(join(home, 'page.js'), inPage(page, texts))
   // HOME is the test folder here too, so that nothing real is opened if this ever fails.
-  for (const x of ['', home, `${home}/.`, join(home, 'missing')]) assert.equal(await new Promise((ok) => { const p = spawn(program, { env: { ...process.env, HOME: home, BLATTWERK_HOME: x }, stdio: 'ignore' }).on('exit', ok); setTimeout(() => p.kill('SIGKILL'), 5000).unref() }), 1, `It started with "${x}".`)
-  const app = spawn(program, { env: { ...process.env, BLATTWERK_HOME: home, BLATTWERK_OFFLINE: '1', BLATTWERK_TRASH: join(home, 'Trash'), BLATTWERK_SCRIPT: join(home, 'page.js') }, stdio: ['ignore', 'pipe', 'inherit'] })
-  let said = ''
+  for (const x of ['', home, `${home}/.`, join(home, 'missing')]) assert.equal(await new Promise((ok) => { const p = spawn(program, { env: { ...process.env, HOME: home, USERPROFILE: home, BLATTWERK_HOME: x }, stdio: 'ignore' }).on('exit', ok); setTimeout(() => p.kill('SIGKILL'), 5000).unref() }), 1, `It started with "${x}".`)
+  // On Linux the page has to be shielded although these ask for the opposite.
+  const against = process.platform === 'linux' ? { WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: '1', WEBKIT_FORCE_SANDBOX: '0', SNAP: 'x', SNAP_NAME: 'x', SNAP_REVISION: '1' } : {}
+  const start = (stdio) => spawn(program, { env: { ...process.env, ...against, BLATTWERK_HOME: home, BLATTWERK_OFFLINE: '1', BLATTWERK_TRASH: join(home, 'Trash'), BLATTWERK_SCRIPT: join(home, 'page.js') }, stdio })
+  let app, said = ''
   const seen = {}, downloads = join(home, 'Downloads'), after = tex('Nach dem Öffnen'), on = {
     old: () => { seen.old = readdirSync(downloads).length },
     files: async () => { await until(() => existsSync(join(downloads, 'Balkon.pdf')) && existsSync(join(downloads, 'Balkon.zip'))); seen.files = Object.fromEntries(readdirSync(downloads).map((f) => [f, readFileSync(join(downloads, f)).toString('latin1', 0, 4)])) },
     dismissed: () => { seen.dismissed = true },
-    lock: () => { if (seen.stays) rmSync(join(home, 'pick.json')); chmodSync(join(home, 'Ziel/Balkon'), 0o555) },
+    lock: () => { if (seen.closed) rmSync(join(home, 'pick.json')); shut(join(home, 'Ziel/Balkon'), true) },
     unlock: async () => {
       // Only a page that is still there can say this: once after closing, once after quitting.
-      seen.held = (seen.held ?? 0) + 1; chmodSync(join(home, 'Ziel/Balkon'), 0o755)
-      // The app stays in the Dock, and a click there opens the window again.
-      seen.closed = await until(() => existsSync(join(home, 'Library/Application Support/Blattwerk/window.json'))); await new Promise((ok) => setTimeout(ok, 500))
-      seen.last = readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'); seen.stays = app.exitCode === null
-      writeFileSync(join(home, 'page.js'), inPage(again, after)); spawn('/usr/bin/open', [bundle])
+      seen.held = (seen.held ?? 0) + 1; shut(join(home, 'Ziel/Balkon'), false)
+      if (seen.held === 2) return
+      seen.closed = await until(() => existsSync(join(own, 'window.json'))); if (!MAC) await until(() => app.exitCode !== null); await new Promise((ok) => setTimeout(ok, 500))
+      seen.last = readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'); seen.stays = app.exitCode === null; seen.code = app.exitCode
+      writeFileSync(join(home, 'page.js'), inPage(again, { more: MORE, text: after }))
+      // On the Mac the app stays in the Dock, and a click there opens the window again. Elsewhere it has ended with its window and is started again; one more start only brings it forward.
+      if (MAC) spawn('/usr/bin/open', [bundle])
+      else run()
     },
-    // Just what the Dock does, and logging out.
-    quit: () => spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${app.pid}).terminate`]),
+    second: async () => {
+      if (!MAC) { seen.second = await new Promise((ok) => start('ignore').on('exit', ok)); seen.front = await until(() => !existsSync(join(own, 'front'))) }
+      writeFileSync(join(home, 'Ziel/Balkon/los.txt'), 'los')
+    },
+    // Just what the Dock does, and logging out. Elsewhere the page asks for the same as the menu.
+    quit: () => { if (MAC) spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${app.pid}).terminate`]) },
     outside: () => writeFileSync(join(project, 'sources.bib'), '% leer\n'),
     moved: () => { seen.moved = existsSync(join(home, 'Ziel/Balkon/main.tex')) && !existsSync(project) && readdirSync(join(home, 'Trash')).length === 1; writeFileSync(join(home, 'pick.json'), JSON.stringify({ folder: join(home, 'Uni/Fremd') })) },
   }
-  app.stdout.on('data', (d) => { const old = said.split('\n').length - 1; said += d; for (const l of said.split('\n').slice(old, -1)) on[JSON.parse(l).at]?.() })
-  const late = setTimeout(() => app.kill('SIGKILL'), 50_000), code = await new Promise((ok) => app.on('exit', ok)); clearTimeout(late)
+  let over; const ended = new Promise((ok) => { over = ok })
+  const run = () => {
+    const mine = app = start(['ignore', 'pipe', 'inherit'])
+    mine.stdout.on('data', (d) => { const old = said.split('\n').length - 1; said += d; for (const l of said.split('\n').slice(old, -1)) on[JSON.parse(l).at]?.() })
+    // Elsewhere the first of two starts ends in the middle, and that is right if everything before it was.
+    mine.on('exit', (code) => { if (MAC || seen.held === 2 || code !== 0 || !said.includes('{"at":"end"')) over(code) })
+  }
+  run()
+  const late = setTimeout(() => { over('too late'); app.kill('SIGKILL') }, 50_000 * MORE), code = await ended; clearTimeout(late)
   const got = said.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((x) => x.at === 'end' || x.at === 'error')
   console.log(got, seen, said.match(/(?<=^{"at":")\w+/gm)?.join(' '))
   assert.equal(got?.at, 'end'); assert.equal(code, 0, 'It did not end by itself.')
@@ -110,8 +135,9 @@ try {
   assert.ok(got.before, 'The state before formatting is not there.'); assert.deepEqual(got.offline, [{ problem: 'offline' }, 'none', 'offline'])
   assert.ok(got.watched); assert.deepEqual(got.cites, { state: 'done', notes: [] }); assert.ok(seen.moved, 'It was not moved.'); assert.deepEqual(readdirSync(join(home, 'Documents/Blattwerk')), ['Größe_ neu'])
   assert.equal(seen.old, 0, 'An older PDF was saved without a yes.'); assert.deepEqual(seen.files, { 'Balkon.pdf': '%PDF', 'Balkon.zip': 'PK\x03\x04' }); assert.ok(got.gesture, 'The menu could not open a file window.')
-  assert.ok(seen.dismissed, 'There was no dialog.'); assert.equal(seen.held, 2, 'It closed or ended although not everything was saved.'); assert.ok(seen.closed && seen.stays, 'The app does not stay in the Dock.'); assert.equal(seen.last, texts.last, 'What was typed last is lost.')
+  assert.ok(seen.dismissed, 'There was no dialog.'); assert.equal(seen.held, 2, 'It closed or ended although not everything was saved.'); assert.ok(seen.closed); assert.equal(seen.stays, MAC, 'Only on the Mac the app stays when its window is closed.'); if (!MAC) assert.deepEqual([seen.code, seen.second, seen.front], [0, 0, true], 'A second start does not bring the first one forward.');
+  assert.equal(said.includes('{"at":"shielded"}'), process.platform === 'linux'); assert.equal(seen.last, texts.last, 'What was typed last is lost.')
   assert.equal(readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'), after, 'What was typed before quitting is lost.')
   assert.equal(readFileSync(join(home, 'Uni/Fremd/main.tex'), 'utf8'), tex('Fremd')); assert.match(readFileSync(join(home, 'Ziel/Balkon/sources.bib'), 'utf8'), /^% leer\n$/)
   console.log('the prototype: all fine')
-} finally { rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+} finally { try { shut(join(home, 'Ziel/Balkon'), false) } catch { /* not moved yet */ } try { rmSync(home, { recursive: true, force: true, maxRetries: 5 }) } catch (e) { console.warn(`${home} could not be removed: ${e.code}`) } }

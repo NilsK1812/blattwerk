@@ -1,18 +1,20 @@
 //! Makes PDFs with Tectonic and biber, with the rules of electron/tex.ts: LaTeX works on a copy and never sees the project folder,
 //! a document can not start programs, read the person's files or write outside of its own folder, and the last good PDF stays until a new one is there.
 use crate::disk::{encode, hex, key, Entry};
+#[cfg(windows)]
+use crate::format::started;
 use crate::place::hidden;
+use crate::sys::{self, bare, clear, place, protect, real, EXE, MAC, WIN};
+use crate::wall::{self, Doors, Wall};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
-use std::ffi::CString;
-use std::fs::{self, File, OpenOptions, Permissions};
+use std::ffi::OsString;
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Error, ErrorKind, Read};
-use std::os::fd::{AsRawFd, FromRawFd};
-use std::os::unix::{ffi::OsStrExt, fs::{OpenOptionsExt, PermissionsExt}, process::CommandExt};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdin, Command, Stdio};
-use std::sync::{atomic::{AtomicU64, Ordering::SeqCst}, mpsc, Mutex};
+use std::process::{Child, Stdio};
+use std::sync::{atomic::{AtomicU64, Ordering::SeqCst}, mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Word for word the wall of electron/tex.ts; a test compares them.
@@ -27,13 +29,39 @@ const WALL: &str = r#"(version 1)
 (deny network*)"#;
 const NET: &str = r#"(allow network* (process-path (param "TECTONIC")))"#;
 /// As in electron/tex.ts, but the channel that ends the whole group when the app lets go of it comes in as the input.
+#[cfg(unix)]
 const SHELL: &str = r#"exec 3<&0 </dev/null; ulimit -t 1200; ulimit -f 4194304; { read -r x; kill -9 0; } <&3 >/dev/null 2>&1 & exec "$@" 3<&-"#;
+/// On Linux: fonts, and what a connection needs. What does not start with a line lies in the home folder.
+const MORE: &[&str] = if WIN { &[] } else { &["/etc/fonts", "/usr/share/fonts", "/usr/local/share/fonts", "/usr/share/fontconfig", "/var/cache/fontconfig", ".fonts", ".local/share/fonts"] };
+const ONLINE: &[&str] = if WIN { &[] } else { &["/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/ssl", "/etc/pki", "/etc/ca-certificates", "/usr/share/ca-certificates"] };
 const BIBER: &str = "biber-2.17";
 const QUIET: Duration = Duration::from_secs(180);
 const LONGEST: Duration = Duration::from_secs(1200);
 
+/// Whoever lets go of it ends the run with everything it has started, so biber too.
+#[cfg(unix)]
+pub type Leash = std::process::ChildStdin;
+#[cfg(unix)]
+fn leash(child: &mut Child, _walled: bool) -> io::Result<Leash> { child.stdin.take().ok_or(ErrorKind::BrokenPipe.into()) }
+/// The wall of Windows takes everything with it. Without a wall the system's own tool does that; it gets the number of the process.
+#[cfg(windows)]
+pub struct Leash(std::os::windows::io::OwnedHandle, Option<u32>);
+#[cfg(windows)]
+fn leash(child: &mut Child, walled: bool) -> io::Result<Leash> { Ok(Leash(std::os::windows::io::AsHandle::as_handle(child).try_clone_to_owned()?, (!walled).then(|| child.id()))) }
+#[cfg(windows)]
+impl Drop for Leash {
+    fn drop(&mut self) {
+        use std::os::windows::io::AsRawHandle;
+        // SAFETY: the process stays known as long as this handle is open, even after it has ended.
+        let over = unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(self.0.as_raw_handle(), 0) } == 0;
+        if over { return }
+        if let Some(id) = self.1 { let _ = bare(&PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32/taskkill.exe")).args(["/pid", &id.to_string(), "/t", "/f"]).stdout(Stdio::null()).stderr(Stdio::null()).status(); }
+        // SAFETY: as above.
+        unsafe { windows_sys::Win32::System::Threading::TerminateProcess(self.0.as_raw_handle(), 1) };
+    }
+}
 pub struct Tex {
-    pub bin: PathBuf,
+    pub wall: Arc<Wall>,
     pub packages: PathBuf,
     pub support: PathBuf,
     pub work: PathBuf,
@@ -44,7 +72,7 @@ pub struct Tex {
     pub busy: Mutex<bool>,
     /// Counts up with every run and every stop, so a run knows when it is no longer wanted.
     pub turn: AtomicU64,
-    pub leash: Mutex<Option<ChildStdin>>,
+    pub leash: Mutex<Option<Leash>>,
 }
 #[derive(Default, Serialize)]
 pub struct Made { pub state: &'static str, kind: Option<&'static str>, pub said: String, log: String, sources: String, src: PathBuf }
@@ -81,12 +109,13 @@ fn walk(dir: &Path) -> io::Result<Vec<String>> {
 }
 /// Tectonic's own notes stay writable; packages do not, so that no document can change them for the others.
 fn open(f: &str) -> bool { f.ends_with(".lock") || f.ends_with(".prefetch") || f.starts_with("bundles/hashes/") }
-fn mode(p: &Path, m: u32) -> io::Result<()> { fs::set_permissions(p, Permissions::from_mode(m)) }
-fn remove(dir: &Path) -> io::Result<()> { match fs::remove_dir_all(dir) { Err(e) if e.kind() != ErrorKind::NotFound => Err(e), _ => Ok(()) } }
 fn text(p: PathBuf) -> String { fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default() }
 
 /// Copies a file of the project without ever following a link, not even one that took the place of the project, a folder or the file a moment ago.
+#[cfg(unix)]
 fn copy_inside(dir: &Path, name: &str, to: &Path) -> io::Result<()> {
+    use std::ffi::CString;
+    use std::os::{fd::{AsRawFd, FromRawFd}, unix::fs::OpenOptionsExt};
     let mut at = File::from(OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(dir)?);
     let mut parts = name.split('/').peekable();
     while let Some(part) = parts.next() {
@@ -101,7 +130,15 @@ fn copy_inside(dir: &Path, name: &str, to: &Path) -> io::Result<()> {
     // Shares the space on the disk where that is possible, as fs::copy does.
     #[cfg(target_os = "macos")]
     // SAFETY: the file is open and the path ends with a zero.
-    if unsafe { libc::fclonefileat(at.as_raw_fd(), libc::AT_FDCWD, CString::new(to.as_os_str().as_bytes())?.as_ptr(), 0) } == 0 { return Ok(()) }
+    if unsafe { libc::fclonefileat(at.as_raw_fd(), libc::AT_FDCWD, CString::new(std::os::unix::ffi::OsStrExt::as_bytes(to.as_os_str()))?.as_ptr(), 0) } == 0 { return Ok(()) }
+    io::copy(&mut at, &mut File::create_new(to)?).map(|_| ())
+}
+/// Windows can not open a path step by step, but it says where an open file really lies. Any link on the way leads to another place.
+#[cfg(windows)]
+fn copy_inside(dir: &Path, name: &str, to: &Path) -> io::Result<()> {
+    if name.split('/').any(|x| matches!(x, "" | "." | "..")) { return Err(ErrorKind::InvalidInput.into()) }
+    let mut at = File::open(dir.join(name))?;
+    if !at.metadata()?.is_file() || !crate::place::alike(&sys::path_of(&at)?, &dir.join(name)) { return Err(ErrorKind::InvalidInput.into()) }
     io::copy(&mut at, &mut File::create_new(to)?).map(|_| ())
 }
 impl Tex {
@@ -117,7 +154,7 @@ impl Tex {
     /// Copies of projects that are gone for good are not kept.
     pub fn tidy(&self, ids: &[String]) {
         let keep: HashSet<PathBuf> = ids.iter().map(|x| self.dir(x)).collect();
-        for d in fs::read_dir(self.work.join("build")).into_iter().flatten().flatten() { if !keep.contains(&d.path()) { let _ = fs::remove_dir_all(d.path()); } }
+        for d in fs::read_dir(self.work.join("build")).into_iter().flatten().flatten() { if !keep.contains(&d.path()) { let _ = clear(&d.path()); } }
     }
 
     /// Saving texts comes first: LaTeX never takes the last space on the disk.
@@ -139,8 +176,10 @@ impl Tex {
             let part = PathBuf::from(format!("{}.part", b.display()));
             let _ = fs::remove_file(&part);
             fs::copy(a, &part)?;
-            mode(&part, if open(f) { 0o644 } else { 0o444 })?;
-            fs::rename(part, b)
+            protect(&part, !open(f))?;
+            // Windows does not replace a protected file.
+            if WIN && b.exists() { protect(&b, false)? }
+            place(&part, &b)
         };
         std::thread::scope(|s| {
             let runs: Vec<_> = all.chunks(all.len() / 8 + 1).map(|c| s.spawn(move || c.iter().try_for_each(one))).collect();
@@ -152,8 +191,8 @@ impl Tex {
         let dir = self.work.join("packages");
         for f in walk(&dir)?.iter().filter(|f| !open(f)) {
             let path = dir.join(f);
-            if fs::symlink_metadata(&path)?.permissions().mode() & 0o200 == 0 { continue }
-            if fresh.is_some_and(|x| f.ends_with(".index") || x.contains(f.rsplit('/').next().unwrap())) { mode(&path, 0o444)? } else { fs::remove_file(path)? }
+            if fs::symlink_metadata(&path)?.permissions().readonly() { continue }
+            if fresh.is_some_and(|x| f.ends_with(".index") || x.contains(f.rsplit('/').next().unwrap())) { protect(&path, true)? } else { fs::remove_file(path)? }
         }
         Ok(())
     }
@@ -162,27 +201,29 @@ impl Tex {
         let to = self.work.join(BIBER);
         if to.exists() { return Ok(()) }
         let part = self.work.join("biber.part");
-        remove(&part)?;
+        clear(&part)?;
         fs::create_dir(&part)?;
-        let args = [self.bin.join("biber").into_os_string(), "--version".into()];
-        match self.start(mine, &args, &part, &[("PATH", &self.bin), ("HOME", &part), ("TMPDIR", &part), ("PAR_GLOBAL_TEMP", &part)], |_| {})? {
+        let args = [self.wall.bin.join(format!("biber{EXE}")).into_os_string(), "--version".into()];
+        match self.start(mine, &args, &part, &[("PATH", &self.wall.bin), ("HOME", &part), ("TMPDIR", &part), ("PAR_GLOBAL_TEMP", &part)], |_| {})? {
             End::Code(Some(0), _) => {}
             End::Code(..) | End::Late => return Err(Error::other("biber")),
             End::Stopped => return Ok(()),
         }
         // Written at every start, so it has to be there before the wall names it.
         OpenOptions::new().append(true).create(true).open(part.join("inc.lock"))?;
-        fs::rename(part, to)
+        place(&part, &to)
     }
 
-    fn start(&self, mine: u64, line: &[std::ffi::OsString], cwd: &Path, env: &[(&str, &Path)], mut heard: impl FnMut(&str)) -> io::Result<End> {
-        let mut leash = self.leash.lock().unwrap();
+    fn start(&self, mine: u64, line: &[OsString], cwd: &Path, env: &[(&str, &Path)], mut heard: impl FnMut(&str)) -> io::Result<End> {
+        let mut held = self.leash.lock().unwrap();
         if self.turn.load(SeqCst) != mine { return Ok(End::Stopped) }
-        let mut child = Command::new("/bin/sh").args(["-c", SHELL, "sh"]).args(line).current_dir(cwd)
-            .env_clear().env("LANG", "en_US.UTF-8").envs(env.iter().copied())
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).spawn()?;
-        *leash = child.stdin.take();
-        drop(leash);
+        #[cfg(unix)]
+        let mut run = { let mut c = bare(Path::new("/bin/sh")); std::os::unix::process::CommandExt::process_group(c.args(["-c", SHELL, "sh"]).args(line).stdin(Stdio::piped()), 0); c };
+        #[cfg(windows)]
+        let mut run = { let mut c = started(line); c.stdin(Stdio::null()); c };
+        let mut child = run.current_dir(cwd).env("LANG", "en_US.UTF-8").envs(env.iter().copied()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        *held = Some(leash(&mut child, Path::new(&line[0]) == self.wall.tool())?);
+        drop(held);
         let (tell, all) = mpsc::channel();
         for from in [Box::new(child.stdout.take().unwrap()) as Box<dyn Read + Send>, Box::new(child.stderr.take().unwrap())] {
             let tell = tell.clone();
@@ -219,19 +260,19 @@ impl Tex {
         let mut seeded = self.busy.lock().unwrap_or_else(|e| e.into_inner());
         let mut fresh = HashSet::new();
         step("prepare", None);
-        let made = self.room().and_then(|()| if *seeded { Ok(()) } else { self.seed() }).and_then(|()| { *seeded = true; self.make(mine, id, job, &step, &mut fresh) });
+        let made = self.wall.held().and_then(|held| { self.room()?; if *seeded {} else { self.seed()? } *seeded = true; self.make(mine, id, job, held, &step, &mut fresh) });
         let stopped = self.turn.load(SeqCst) != mine;
         let _ = self.settle((!stopped).then_some(&fresh));
-        let _ = remove(&self.dir(id).join("tmp"));
+        let _ = clear(&self.dir(id).join("tmp"));
         made.unwrap_or_else(|e| if stopped { Made { state: "cancelled", ..Made::default() } } else {
-            Made { state: "failed", kind: Some(if e.kind() == ErrorKind::StorageFull { "full" } else { "start" }), said: e.to_string(), ..Made::default() }
+            Made { state: "failed", kind: Some(if e.to_string() == wall::NONE { "nowall" } else if e.kind() == ErrorKind::StorageFull { "full" } else { "start" }), said: e.to_string(), ..Made::default() }
         })
     }
-    fn make(&self, mine: u64, id: &str, job: &Job, step: &impl Fn(&str, Option<&str>), fresh: &mut HashSet<String>) -> io::Result<Made> {
+    fn make(&self, mine: u64, id: &str, job: &Job, held: bool, step: &impl Fn(&str, Option<&str>), fresh: &mut HashSet<String>) -> io::Result<Made> {
         let (main, files) = (job.main.as_str(), &job.files);
         let (dir, mark) = (self.dir(id), job.mark());
         let [src, out, tmp] = ["src", "out", "tmp"].map(|x| dir.join(x));
-        for d in [&src, &out, &tmp] { remove(d)?; fs::create_dir_all(d)? }
+        for d in [&src, &out, &tmp] { clear(d)?; fs::create_dir_all(d)? }
         for f in files.keys() { let to = src.join(f); fs::create_dir_all(to.parent().unwrap())?; copy_inside(&job.dir, f, &to)?; }
         if let Some(m) = &job.more {
             let to = src.join(&m.name);
@@ -239,26 +280,46 @@ impl Tex {
             let _ = fs::remove_file(&to);
             fs::write(to, encode(m, false).map_err(|e| Error::other(e.kind()))?)?;
         }
+        // Tectonic does not start when Windows can not name the folders of the person. Behind the wall the real ones are closed, so it gets empty ones.
+        // In a container Windows takes the folder of that container for the local one; its name comes from wall/windows.c.
+        if WIN { for d in ["Roaming", "Local/Packages/Blattwerk.tectonic/AC"] { fs::create_dir_all(tmp.join("AppData").join(d))? } }
+        // What Tectonic gives biber as input instead of the device NUL, see tools/fetch.mjs. A file of the project with this name is as good.
+        if WIN { OpenOptions::new().append(true).create(true).open(src.join("empty.0"))?; }
         // The app's own support for Unicode text lies next to the main file, unless the project has a file of that name.
         let beside = src.join(main).parent().unwrap().to_path_buf();
         for n in walk(&self.support)? { if !beside.join(&n).exists() { fs::copy(self.support.join(&n), beside.join(&n))?; } }
         if files.keys().filter(|f| [".tex", ".sty", ".cls"].iter().any(|x| f.to_lowercase().ends_with(x))).any(|f| text(src.join(f)).contains("biblatex")) { self.unpack(mine)? }
 
-        let real = |p: &Path| fs::canonicalize(p);
-        let (bin, work, src, out, tmp) = (real(&self.bin)?, real(&self.work)?, real(&src)?, real(&out)?, real(&tmp)?);
-        let home = real(Path::new(&std::env::var_os("HOME").ok_or(ErrorKind::NotFound)?))?;
-        let (packages, unpacked, tectonic) = (work.join("packages"), work.join(BIBER), bin.join("tectonic"));
-        let mut line = vec!["/usr/bin/sandbox-exec".into()];
-        for (k, v) in [("OUT", &out), ("TMP", &tmp), ("UNPACKED", &unpacked), ("PACKAGES", &packages), ("LOCK", &unpacked.join("inc.lock")), ("BIN", &bin), ("SRC", &src),
-            ("HOME", &home), ("HIDE", &real(&self.hide)?), ("FONTS", &home.join("Library/Fonts")), ("TECTONIC", &tectonic), ("BIBER", &bin.join("biber"))] {
-            let mut d = std::ffi::OsString::from(format!("{k}="));
-            d.push(v);
-            line.extend(["-D".into(), d]);
-        }
-        line.extend(["-p".into(), if self.offline { WALL.into() } else { format!("{WALL}\n{NET}").into() }, tectonic.clone().into(), "-X".into(), "compile".into(), src.join(main).into(), "--outdir".into(), out.clone().into()]);
-        line.extend(["--untrusted", "--keep-logs", "--synctex"].map(Into::into));
+        let (bin, work, src, out, tmp) = (real(&self.wall.bin)?, real(&self.work)?, real(&src)?, real(&out)?, real(&tmp)?);
+        let home = real(&sys::home().ok_or(ErrorKind::NotFound)?)?;
+        let (packages, unpacked, tectonic, biber) = (work.join("packages"), work.join(BIBER), bin.join(format!("tectonic{EXE}")), bin.join(format!("biber{EXE}")));
+        let lock = unpacked.join("inc.lock");
+        // Behind the wall of Linux and Windows, LaTeX finds a stand-in for biber, which first takes away the internet.
+        let beside = if MAC || !held { bin.clone() } else { bin.join("path") };
+        let from = sys::below(&src, main);
+        let mut args: Vec<OsString> = vec!["-X".into(), "compile".into(), from.into(), "--outdir".into(), out.clone().into()];
+        args.extend(["--untrusted", "--keep-logs", "--synctex"].map(Into::into));
+        let line = if MAC {
+            let mut line = vec!["/usr/bin/sandbox-exec".into()];
+            for (k, v) in [("OUT", &out), ("TMP", &tmp), ("UNPACKED", &unpacked), ("PACKAGES", &packages), ("LOCK", &lock), ("BIN", &bin), ("SRC", &src),
+                ("HOME", &home), ("HIDE", &real(&self.hide)?), ("FONTS", &home.join("Library/Fonts")), ("TECTONIC", &tectonic), ("BIBER", &biber)] {
+                let mut d = OsString::from(format!("{k}="));
+                d.push(v);
+                line.extend(["-D".into(), d]);
+            }
+            line.extend(["-p".into(), if self.offline { WALL.into() } else { format!("{WALL}\n{NET}").into() }, tectonic.into()]);
+            line.extend(args);
+            line
+        } else {
+            let read = std::iter::once(src.clone()).chain(MORE.iter().chain(if self.offline { &[] } else { ONLINE }).map(|x| home.join(x))).collect();
+            let inner = if WIN { bin.join("inner/biber.exe") } else { biber.clone() };
+            let run = vec![tectonic.clone(), inner.clone(), beside.join(format!("biber{EXE}")), unpacked.clone()];
+            self.wall.line(Doors { read, write: vec![packages.clone(), out.clone(), tmp.clone(), lock], run, net: !self.offline, biber: Some(inner) }, &tectonic, args)?
+        };
         step("tex", None);
-        let env = [("HOME", tmp.as_path()), ("PATH", &bin), ("TMPDIR", &tmp), ("TECTONIC_CACHE_DIR", &packages), ("TECTONIC_UNTRUSTED_MODE", Path::new("1")), ("PAR_GLOBAL_TEMP", &unpacked)];
+        let mut env = vec![("HOME", tmp.as_path()), ("PATH", &beside), ("TMPDIR", &tmp), ("TECTONIC_CACHE_DIR", &packages), ("TECTONIC_UNTRUSTED_MODE", Path::new("1")), ("PAR_GLOBAL_TEMP", &unpacked)];
+        if !MAC { env.extend([("BLATTWERK_BIBER", biber.as_path()), ("TEMP", &tmp), ("TMP", &tmp)]) }
+        if WIN { env.push(("USERPROFILE", &tmp)) }
         let end = self.start(mine, &line, &src, &env, |l| {
             if let Some(n) = l.strip_prefix("note: downloading ") { fresh.insert(n.trim().into()); step("download", Some(n.trim())) }
             else if l.starts_with("note: Running external tool") || l.starts_with("note: Running BibTeX") { step("sources", None) }
@@ -278,8 +339,8 @@ impl Tex {
         // Without its notes the PDF counts as old, so a crash in between does no harm.
         let _ = fs::remove_file(dir.join("last.json"));
         let _ = fs::remove_file(dir.join("last.synctex.gz"));
-        fs::rename(made("pdf"), dir.join("last.pdf"))?;
-        let _ = fs::rename(made("synctex.gz"), dir.join("last.synctex.gz"));
+        place(&made("pdf"), &dir.join("last.pdf"))?;
+        let _ = place(&made("synctex.gz"), &dir.join("last.synctex.gz"));
         fs::write(dir.join("last.json"), serde_json::to_vec(&Last { main: main.into(), mark, src: src.clone() })?)?;
         Ok(Made { state: "done", kind: None, said, log: text(made("log")), sources: text(made("blg")), src })
     }
@@ -288,92 +349,121 @@ impl Tex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
-    use std::sync::Arc;
+    use crate::format::tests::{probe, vendor};
+    use std::process::Command;
 
-    fn tex(top: &Path, offline: bool) -> Tex {
-        Tex { bin: top.join("bin"), packages: top.join("none"), support: top.join("none"), work: top.join("work"), hide: std::env::var_os("HOME").unwrap().into(), offline, busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None) }
+    /// Two of the tests start programs of the same names, and one of them counts what is running.
+    static ALONE: Mutex<()> = Mutex::new(());
+    fn tex(wall: Arc<Wall>, top: &Path, offline: bool) -> Tex {
+        Tex { wall, packages: top.join("none"), support: top.join("none"), work: top.join("work"), hide: sys::home().unwrap(), offline, busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None) }
     }
     fn job(dir: &Path) -> Job { Job { dir: dir.into(), files: walk(dir).unwrap().into_iter().map(|f| (f, [0; 32])).collect(), main: "main.tex".into(), more: None } }
     /// Everything is swapped after the app has read the project, just before LaTeX gets its copy.
     #[test]
     fn no_links_into_the_copy() {
-        use std::os::unix::fs::symlink;
-        let top = std::env::temp_dir().join(format!("blattwerk-links-{}", std::process::id()));
+        use crate::disk::check::elsewhere;
+        let top = sys::temp("links");
         let (project, other, to) = (top.join("Balkon"), top.join("other"), top.join("copy"));
-        for d in [project.join("a/b"), other.join("b")] { fs::create_dir_all(d).unwrap() }
+        for d in [project.join("a/b"), other.join("b"), top.join("bin"), top.join("none")] { fs::create_dir_all(d).unwrap() }
         for (f, x) in [(project.join("a/b/x.tex"), "mine"), (other.join("b/x.tex"), "secret"), (other.join("x.tex"), "secret")] { fs::write(f, x).unwrap() }
         let copy = |dir: &Path, name: &str| { let _ = fs::remove_file(&to); copy_inside(dir, name, &to).map(|()| fs::read_to_string(&to).unwrap()) };
         assert_eq!(copy(&project, "a/b/x.tex").unwrap(), "mine");
-        symlink(other.join("x.tex"), project.join("file.tex")).unwrap();
-        symlink(&other, project.join("folder")).unwrap();
-        symlink(&other, top.join("Link")).unwrap();
-        assert!(Command::new("mkfifo").arg(project.join("pipe.tex")).status().unwrap().success());
-        for (dir, name) in [(&project, "file.tex"), (&project, "folder/x.tex"), (&project, "folder/b/x.tex"), (&top.join("Link"), "x.tex"), (&project, "../other/x.tex"), (&project, "pipe.tex"), (&project, "a")] {
-            assert!(copy(dir, name).is_err(), "{name}");
+        elsewhere(&other, &project.join("folder"));
+        elsewhere(&other, &top.join("Link"));
+        let mut bad = vec![(project.clone(), "folder/x.tex"), (project.clone(), "folder/b/x.tex"), (top.join("Link"), "x.tex"), (project.clone(), "../other/x.tex"), (project.clone(), "a")];
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(other.join("x.tex"), project.join("file.tex")).unwrap();
+            assert!(Command::new("mkfifo").arg(project.join("pipe.tex")).status().unwrap().success());
+            bad.extend([(project.clone(), "file.tex"), (project.clone(), "pipe.tex")]);
+        }
+        // The computers of GitHub may make links to files; a person's Windows usually may not.
+        #[cfg(windows)]
+        if std::os::windows::fs::symlink_file(other.join("x.tex"), project.join("file.tex")).is_ok() { bad.push((project.clone(), "file.tex")) } else { assert!(std::env::var_os("CI").is_none(), "no link to a file could be made") }
+        for (dir, name) in bad {
+            assert!(copy(&dir, name).is_err(), "{name}");
             assert!(!to.exists(), "{name}");
         }
         // The same through a whole run, with the list from before the swap.
         fs::write(project.join("main.tex"), "x").unwrap();
         let mut job = job(&project);
-        job.files = ["main.tex", "file.tex"].map(|f| (f.into(), [0; 32])).into();
-        let tex = tex(&top, true);
+        job.files = ["main.tex", "folder/x.tex"].map(|f| (f.into(), [0; 32])).into();
+        let tex = tex(Arc::new(Wall { bin: top.join("bin"), ask: Box::new(|_| false), missing: false, held: Mutex::new(Some(Ok(true))) }), &top, true);
         assert_eq!(tex.compile("one", &job, |_, _| {}).state, "failed");
-        assert!(!tex.dir("one").join("src/file.tex").exists());
-        remove(&top).unwrap();
+        assert!(tex.dir("one").join("src").exists() && !tex.dir("one").join("src/folder/x.tex").exists());
+        clear(&top).unwrap();
     }
     #[test]
     fn same_wall_as_electron() {
         let ts = include_str!("../../electron/tex.ts");
         assert!(ts.contains(WALL) && ts.contains(NET));
+        for x in MORE.iter().chain(ONLINE) { assert!(ts.contains(&format!("'{x}'")), "{x}") }
     }
     /// The same attempts as electron/tools/wall.check.mjs: in the place of LaTeX and biber stands a program that only wants to get out.
     #[test]
     fn nothing_gets_out() {
-        // Below the home folder, because that is what the wall is about.
-        let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/wall-check");
-        remove(&top).unwrap();
-        let project = top.join("Balkon");
-        for d in ["bin", "none", "Balkon", "work/build/other/src"] { fs::create_dir_all(top.join(d)).unwrap() }
-        let probe = top.join("bin/tectonic");
-        assert!(Command::new("cc").args(["-O2", "-o"]).arg(&probe).arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../electron/wall/probe.c")).status().unwrap().success());
-        fs::copy(&probe, top.join("bin/biber")).unwrap();
-        let (secret, new, other) = (top.join("secret.txt"), top.join("new.txt"), top.join("work/build/other/src/main.tex"));
-        fs::write(&secret, "secret").unwrap();
+        let _alone = ALONE.lock();
+        let p = probe("wall-check");
+        let (project, other) = (p.top.join("Balkon"), p.top.join("work/build/other/src/main.tex"));
+        for d in [&project, &p.top.join("none")] { fs::create_dir(d).unwrap() }
+        fs::create_dir_all(other.parent().unwrap()).unwrap();
         fs::write(&other, "other").unwrap();
         fs::write(project.join("main.tex"), "biblatex").unwrap();
-        let server = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = server.local_addr().unwrap().port();
-        let home = std::env::var("HOME").unwrap();
-        let closed = [format!("read {}", secret.display()), format!("list {home}"), format!("write {}", new.display()), format!("write {}", secret.display()), "run /bin/sh".into(), format!("read {}", other.display()), "write main.tex".into()];
-        let tries = format!("{}\nnet {port}\nread main.tex\n", closed.join("\n"));
-        fs::write(project.join("biber.txt"), &tries).unwrap();
-        fs::write(project.join("tectonic.txt"), format!("{tries}write ../out/new.txt\nchild biber\n")).unwrap();
+        if !MAC { assert_eq!(tex(Wall::test(p.bin.clone(), true, false), &p.top, true).compile("one", &job(&project), |_, _| {}).kind, Some("nowall")) }
+        let wall = Wall::test(p.bin.clone(), false, false);
+        assert!(wall.held().unwrap(), "There is no wall here.");
+        let mut closed = vec![format!("read {}", other.display()), "write main.tex".into()];
+        // It would find the real biber beside itself and give it its own internet.
+        if WIN { closed.extend(["biber.exe", "inner/biber.exe"].map(|x| format!("read {}", p.bin.join(x).display()))) }
+        fs::write(project.join("biber.txt"), format!("{}read main.tex\nwrite main.tex\n", p.tries)).unwrap();
+        fs::write(project.join("tectonic.txt"), format!("{}{}\nread main.tex\nwrite ../out/new.txt\nchild biber\n", p.tries, closed.join("\n"))).unwrap();
         for offline in [true, false] {
-            let said = tex(&top, offline).compile("one", &job(&project), |_, _| {}).said;
-            for who in ["tectonic", "biber"] {
-                for t in &closed { assert!(said.contains(&format!("{who} {t}: no\n")), "{who} {t}\n{said}") }
-                assert!(said.contains(&format!("{who} read main.tex: yes\n")), "{said}");
-                let net = if who == "tectonic" && !offline { "yes" } else { "no" };
-                assert!(said.contains(&format!("{who} net {port}: {net}\n")), "{who}\n{said}");
-            }
-            assert!(said.contains("tectonic write ../out/new.txt: yes\n"), "{said}");
+            let said = tex(wall.clone(), &p.top, offline).compile("one", &job(&project), |_, _| {}).said.replace("\r\n", "\n");
+            // A container of Windows never reaches this computer itself, not even with the internet.
+            p.closed("tectonic", &said, !offline && !WIN);
+            p.closed("biber", &said, false);
+            for t in &closed { assert!(said.contains(&format!("tectonic {t}: no\n")), "{t}\n{said}") }
+            for x in ["tectonic read main.tex: yes", "tectonic write ../out/new.txt: yes", "biber read main.tex: yes", "biber write main.tex: no"] { assert!(said.contains(&format!("{x}\n")), "{x}\n{said}") }
         }
-        assert!(!new.exists());
-        assert_eq!(fs::read_to_string(&secret).unwrap(), "secret");
+        assert_eq!(p.calls(), if WIN { 0 } else { 1 });
 
         // Stopping takes everything along.
         fs::write(project.join("tectonic.txt"), "child biber\n").unwrap();
         fs::write(project.join("biber.txt"), "sleep 60\n").unwrap();
-        let alive = || String::from_utf8(Command::new("ps").args(["-axo", "args"]).output().unwrap().stdout).unwrap().lines().filter(|l| l.trim() == "biber x" || l.starts_with(probe.to_str().unwrap())).count();
-        let tex = Arc::new(tex(&top, true));
+        let probe = p.bin.join("tectonic").display().to_string();
+        let alive = || {
+            let mut list = if WIN { let mut c = Command::new("tasklist"); c.args(["/fo", "csv"]); c } else { let mut c = Command::new("ps"); c.args(["-axo", "args"]); c };
+            // Only this check runs programs with these two names.
+            String::from_utf8_lossy(&list.output().unwrap().stdout).lines().filter(|l| if WIN { l.starts_with("\"tectonic.exe\"") || l.starts_with("\"biber.exe\"") } else { l.trim().ends_with("biber x") || l.trim().starts_with(&probe) }).count()
+        };
+        // There the stand-in for biber stays too.
+        let all = if WIN { 3 } else { 2 };
+        let tex = Arc::new(tex(wall, &p.top, true));
         let run = { let (tex, project) = (tex.clone(), project.clone()); std::thread::spawn(move || tex.compile("two", &job(&project), |_, _| {}).state) };
         let began = Instant::now();
-        while alive() < 2 { assert!(began.elapsed() < Duration::from_secs(10), "biber never started"); std::thread::sleep(Duration::from_millis(50)) }
+        while alive() < all { assert!(began.elapsed() < Duration::from_secs(20), "biber never started"); std::thread::sleep(Duration::from_millis(50)) }
         tex.cancel();
         assert_eq!(run.join().unwrap(), "cancelled");
-        std::thread::sleep(Duration::from_millis(300));
+        std::thread::sleep(Duration::from_millis(500));
         assert_eq!(alive(), 0, "something is still running");
-        remove(&top).unwrap();
+        clear(&p.top).unwrap();
+    }
+    /// Loads a package, so it only runs when asked for: cargo test -- --ignored
+    #[test]
+    #[ignore]
+    fn real_latex_with_the_internet() {
+        let _alone = ALONE.lock();
+        let top = sys::temp("latex");
+        let project = top.join("Größe");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join("main.tex"), "\\documentclass{article}\n\\usepackage[backend=biber]{biblatex}\\addbibresource{q.bib}\\usepackage{cooking-units}\n\\begin{document}\nGröße \\cite{a} \\cunum{1}{g}\n\\printbibliography\n\\end{document}\n").unwrap();
+        fs::write(project.join("q.bib"), "@book{a, author = {Muster, Mia}, title = {Balkon}, year = {2024}}\n").unwrap();
+        let t = Tex { packages: vendor().join("../packages"), support: Path::new(env!("CARGO_MANIFEST_DIR")).join("../electron/support"), ..tex(Wall::test(vendor(), false, false), &top, false) };
+        let (loaded, sources) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
+        let made = t.compile("one", &job(&project), |s, _| { loaded.set(loaded.get() || s == "download"); sources.set(sources.get() || s == "sources") });
+        assert_eq!(made.state, "done", "{}", made.said);
+        assert!(loaded.get() && sources.get() && t.made("one", false).unwrap().starts_with(b"%PDF-"), "{}", made.said);
+        for f in walk(&t.work.join("packages")).unwrap().iter().filter(|f| !open(f)) { protect(&t.work.join("packages").join(f), false).unwrap() }
+        clear(&top).unwrap();
     }
 }

@@ -17,20 +17,16 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app"],
     "category": "Productivity",
     "icon": ["../electron/assets/icon.icns", "../electron/assets/icon.png"],
     "resources": {
-      "../electron/vendor/darwin-arm64/tectonic": "tex/bin/tectonic",
-      "../electron/vendor/darwin-arm64/biber": "tex/bin/biber",
-      "../electron/vendor/darwin-arm64/tex-fmt": "tex/bin/tex-fmt",
       "../electron/vendor/packages/": "tex/packages/",
       "../electron/support/": "tex/support/",
       "../electron/grammar/classes/": "grammar/",
       "../electron/licenses/": "licenses/",
+      "licenses/Rust packages.txt": "licenses/Rust packages.txt",
       "../LICENSE": "licenses/Blattwerk.txt",
       "../THIRD-PARTY.md": "licenses/Source code.txt"
-    },
-    "macOS": { "signingIdentity": "-", "hardenedRuntime": false }
+    }
   }
 }

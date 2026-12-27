@@ -1,5 +1,6 @@
 /** The same door as electron/preload.ts, with Tauri. What needs no rights stays here in TypeScript; Rust only touches files and starts LaTeX. */
 import { failure, positions, warnings } from '../electron/texlog'
+import { MAC, WIN } from '../electron/wall'
 import { parseBib } from '../src/latex/bib'
 import { fromCrossref, fromDatacite, fromDnb, fromOpenLibrary, readId, type Looked, type Source } from '../src/latex/lookup'
 import { readAnswer } from '../src/latex/prose'
@@ -141,5 +142,10 @@ const here = () => void call('here', { hash: location.hash })
 here(); addEventListener('hashchange', here)
 // Without anything to copy, WebKit only offers to load the page again.
 addEventListener('contextmenu', (e) => { if (!getSelection()?.toString() && !(e.target as Element).closest('input, textarea, [contenteditable=true]')) e.preventDefault() })
-// The menu only knows ⌘=, which is another key on many keyboards.
-addEventListener('keydown', (e) => { if (e.metaKey && e.key === '+') { e.preventDefault(); void call('zoom', { step: 1 }) } })
+// The menu only knows ⌘= or Ctrl+=, which is another key on many keyboards.
+addEventListener('keydown', (e) => { if ((MAC ? e.metaKey : e.ctrlKey) && e.key === '+') { e.preventDefault(); void call('zoom', { step: 1 }) } })
+// On Windows the menu bar does not hear its keys while the page has them. What the page did not use itself goes there, as with Electron. A text field undoes by itself.
+if (WIN) addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.altKey || (/^z$/i.test(e.key) && (e.target as Element).closest('input, textarea'))) return
+  if (e.key === 'F11' || (e.ctrlKey && e.key.length === 1)) void call('keys', { typed: e.key === 'F11' ? e.key : `${e.shiftKey ? 'Shift+' : ''}CmdOrCtrl+${e.key.toUpperCase()}` })
+})

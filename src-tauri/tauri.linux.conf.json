@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": [
+      "deb"
+    ],
+    "icon": [
+      "icons/icon.png"
+    ],
+    "publisher": "Blattwerk contributors",
+    "homepage": "https://blattwerk.invalid",
+    "shortDescription": "A LaTeX workspace",
+    "resources": {
+      "../electron/vendor/linux-x64/tectonic": "tex/bin/tectonic",
+      "../electron/vendor/linux-x64/biber": "tex/bin/biber",
+      "../electron/vendor/linux-x64/tex-fmt": "tex/bin/tex-fmt",
+      "../electron/vendor/linux-x64/wall": "tex/bin/wall",
+      "../electron/vendor/linux-x64/path/biber": "tex/bin/path/biber"
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "bubblewrap",
+          "xdg-dbus-proxy",
+          "xdg-utils",
+          "libcrypt1",
+          "libstdc++6"
+        ],
+        "files": {
+          "/usr/share/blattwerk-prototype/apparmor": "packages/apparmor"
+        },
+        "postInstallScript": "packages/postinst.sh",
+        "postRemoveScript": "packages/postrm.sh"
+      }
+    }
+  }
+}

@@ -2,7 +2,8 @@ name: Build
 
 on:
   push:
-    branches: ['**']
+    # The switch to Tauri has a build of its own, see tauri.yml.
+    branches: ['**', '!rust-tauri']
     tags: ['v*']
     # Texts alone need no build. A version tag always gets one.
     paths-ignore: ['*.md', 'docs/**']

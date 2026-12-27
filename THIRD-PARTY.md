@@ -18,6 +18,7 @@ No other program, font or package is in the repository. The build downloads them
 | Electron 45.8.2 with Chromium, Node.js and FFmpeg | MIT, BSD, LGPL 2.1 (FFmpeg) and others: `LICENSE.electron.txt` and `LICENSES.chromium.html` in the app's folder (on a Mac `Contents/Resources`) | <https://github.com/electron/electron/tree/v45.8.2>, its file `DEPS` names the exact Chromium and FFmpeg |
 | Tectonic 0.17.0; on Windows with one file name changed, see `electron/tools/fetch.mjs` | MIT; the part that writes the PDF (xdvipdfmx) is under the GNU GPL 2 or later; its libraries have licences of their own | <https://github.com/tectonic-typesetting/tectonic/tree/tectonic%400.17.0> |
 | Rust packages in Tectonic and tex-fmt, among them `option-ext` 0.2.0 and `colored` 2.2.0 (MPL 2.0) | Listed in `Tectonic.txt` and `tex-fmt.txt` | `https://static.crates.io/crates/NAME/NAME-VERSION.crate` |
+| Rust packages in the version of the app with Tauri, among them `cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext` and `selectors` (MPL 2.0) | Listed in `src-tauri/licenses/Rust packages.txt` | Same place |
 | tex-fmt 0.6.0 | MIT | <https://github.com/WGUNDERWOOD/tex-fmt/tree/v0.6.0> |
 | biber 2.17 | Artistic License 2.0 | <https://github.com/plk/biber/tree/v2.17> |
 | Perl 5.32 and its modules, in biber (for Windows from Strawberry Perl) | Artistic License 1.0 or GNU GPL 1 or later | <https://www.cpan.org/src/5.0/>, modules: <https://metacpan.org> |

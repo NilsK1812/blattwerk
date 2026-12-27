@@ -3,17 +3,19 @@
 //! a file that is not exactly as this app last saw it is never touched;
 //! nothing is deleted, only put in the Trash.
 //! What the files say is not kept here, only a mark of it: the page gets every text once and holds the only copy.
-use crate::place::{alike, base, fold, forbidden, good, hidden, inside, reachable, unfinished, up};
+use crate::place::{alike, base, fit, fold, forbidden, good, hidden, inside, reachable, unfinished, up};
 use crate::history::{From, Keeper, Now};
+use crate::sys::{self, busy, look, place, protect, real, sync_dir, writable, Meta, MAC, WIN};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+#[cfg(unix)]
+use sys::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{atomic::{AtomicBool, Ordering::SeqCst}, mpsc::Sender, Arc, Mutex};
@@ -88,7 +90,7 @@ impl Trouble {
     pub fn kind(&self) -> &'static str {
         match self {
             Trouble::Why(w) => w,
-            Trouble::Io(e) => match e.kind() { ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem | ErrorKind::ResourceBusy => "denied", ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "full", _ => "other" },
+            Trouble::Io(e) => match e.kind() { ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem | ErrorKind::ResourceBusy => "denied", ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "full", _ if busy(e) => "denied", _ => "other" },
         }
     }
     fn gone(&self) -> bool { matches!(self, Trouble::Io(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)) }
@@ -97,27 +99,25 @@ type Done<T = ()> = Result<T, Trouble>;
 
 const MB: u64 = 1 << 20;
 const TEXT: &[&str] = &["tex", "bib", "txt", "md", "sty", "cls", "bst", "csv", "json", "cfg", "def", "tikz", "log", "yml", "yaml"];
-const MAC: bool = cfg!(target_os = "macos");
 
 pub fn key(s: &str) -> String { hex(&Sha256::digest(s)[..16]) }
 pub fn hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() }
 fn hash(raw: &[u8]) -> Hash { Sha256::digest(raw).into() }
 fn new_id() -> String { uuid::Uuid::new_v4().to_string() }
 fn good_id(x: &str) -> bool { (1..=200).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') }
-pub fn stamp(m: &Metadata) -> Stamp { (m.ino(), m.len(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec()) }
+pub fn stamp(m: &Meta) -> Stamp { (m.ino(), m.len(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec()) }
 fn millis(t: io::Result<SystemTime>) -> f64 { t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_millis() as f64) }
-fn mark(m: &Metadata) -> (String, Option<String>) { (m.ino().to_string(), m.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos().to_string())) }
+fn mark(m: &Meta) -> (String, Option<String>) { (m.ino().to_string(), m.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos().to_string())) }
 /// The very same folder, wherever it lies now. Older lists do not know the time it was made.
 fn same(e: &Listed, m: &(String, Option<String>)) -> bool { e.ino == m.0 && (e.born.is_none() || e.born == m.1) }
-fn stat(p: &Path) -> io::Result<Option<Metadata>> { match fs::symlink_metadata(p) { Ok(m) => Ok(Some(m)), Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None), Err(e) => Err(e) } }
+fn stat(p: &Path) -> io::Result<Option<Meta>> { match look(p) { Ok(m) => Ok(Some(m)), Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None), Err(e) => Err(e) } }
 /// What older versions of macOS leave behind for a file that is only in iCloud.
 fn clouded(n: &str) -> Option<&str> { if MAC { n.strip_prefix('.')?.strip_suffix(".icloud").filter(|x| !x.is_empty()) } else { None } }
-/// Only in iCloud: it has a size but takes no space.
-pub fn hollow(m: &Metadata) -> bool { MAC && m.blocks() == 0 && m.len() > 0 }
-fn sync_dir(dir: &Path) -> io::Result<()> { File::open(dir)?.sync_all() }
+/// Only in iCloud or OneDrive: it has a size but takes no space. Windows keeps very small files elsewhere, so there they do not count.
+pub fn hollow(m: &Meta) -> bool { m.blocks() == 0 && if MAC { m.len() > 0 } else { WIN && m.len() > 4096 } }
 /// Writes a new file completely, down to the disk.
-fn put(path: &Path, raw: &[u8], mode: Option<u32>) -> io::Result<()> {
-    let mut f = OpenOptions::new().write(true).create_new(true).mode(mode.unwrap_or(0o644)).open(path)?;
+fn put(path: &Path, raw: &[u8]) -> io::Result<()> {
+    let mut f = File::create_new(path)?;
     f.write_all(raw)?;
     f.sync_all()
 }
@@ -125,14 +125,14 @@ fn temp(dir: &Path) -> PathBuf { dir.join(format!(".blattwerk-{}.tmp", new_id())
 /// Replaces one of the app's own files in a single step.
 pub fn put_whole(path: &Path, raw: &[u8]) -> io::Result<()> {
     let t = temp(&up(path));
-    put(&t, raw, None).and_then(|()| fs::rename(&t, path)).inspect_err(|_| { let _ = fs::remove_file(&t); })?;
+    put(&t, raw).and_then(|()| place(&t, path)).inspect_err(|_| { let _ = fs::remove_file(&t); })?;
     sync_dir(&up(path))
 }
 
 /// Puts a copy of a finished file in its place in a single step.
 pub fn copy_whole(from: &Path, to: &Path) -> io::Result<()> {
     let t = temp(&up(to));
-    fs::copy(from, &t).and_then(|_| File::open(&t)?.sync_all()).and_then(|()| fs::rename(&t, to)).inspect_err(|_| { let _ = fs::remove_file(&t); })
+    fs::copy(from, &t).and_then(|_| OpenOptions::new().write(true).open(&t)?.sync_all()).and_then(|()| place(&t, to)).inspect_err(|_| { let _ = fs::remove_file(&t); })
 }
 fn mime(end: &str) -> &'static str {
     match end { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", "svg" => "image/svg+xml", "pdf" => "application/pdf", _ => "application/octet-stream" }
@@ -174,12 +174,12 @@ pub fn encode(f: &Entry, crlf: bool) -> Done<Vec<u8>> {
 
 pub fn read(path: &Path) -> Done<(Vec<u8>, Stamp)> {
     for n in 0.. {
-        let mut f = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path)?;
-        let a = f.metadata()?;
+        let mut f = sys::open(path, OpenOptions::new().read(true))?;
+        let a = sys::look_at(&f)?;
         if a.len() > 200 * MB { return Err(Trouble::Why("unread")) }
         let mut raw = Vec::with_capacity(a.len() as usize);
         (&mut f).take(200 * MB + 1).read_to_end(&mut raw)?;
-        let b = f.metadata()?;
+        let b = sys::look_at(&f)?;
         // Someone is writing it right now: read it again.
         if stamp(&a) == stamp(&b) || n > 4 { return Ok((raw, stamp(&b))) }
         std::thread::sleep(Duration::from_millis(60));
@@ -196,6 +196,8 @@ pub struct Disk {
     own: PathBuf,
     home: PathBuf,
     trash: Box<dyn Fn(&Path) -> bool + Send>,
+    /// The helper of the wall, which on Windows also brings files from OneDrive.
+    pub helper: PathBuf,
     changed: Sender<()>,
     projects: Vec<Project>,
     /// Projects whose folder is not there right now. If it comes back, for example out of the Trash, so do its tags.
@@ -229,7 +231,7 @@ pub struct Disk {
 impl Disk {
     pub fn new(root: PathBuf, own: PathBuf, home: PathBuf, trash: Box<dyn Fn(&Path) -> bool + Send>, changed: Sender<()>) -> Self {
         let keeper = Keeper::new(own.join("History"));
-        Disk { keeper, dirty: HashMap::new(), every: Duration::from_secs(300), root, own, home, trash, changed, projects: vec![], lost: vec![], tags: vec![], library: String::new(), base: None, half: vec![], real: PathBuf::new(), ready: false, first: false, unread: false, cloudy: false,
+        Disk { helper: PathBuf::new(), keeper, dirty: HashMap::new(), every: Duration::from_secs(300), root, own, home, trash, changed, projects: vec![], lost: vec![], tags: vec![], library: String::new(), base: None, half: vec![], real: PathBuf::new(), ready: false, first: false, unread: false, cloudy: false,
             cloud: Arc::default(), watcher: None, written: None, shelf: None, news: HashMap::new(), later: vec![], halt: Arc::default() }
     }
     fn dir_of(&self, at: &Listed) -> PathBuf { at.path.clone().unwrap_or_else(|| self.real.join(&at.folder)) }
@@ -246,7 +248,7 @@ impl Disk {
     /// Does it lie where new projects go? Only there the folder follows the name of the project.
     fn usual(&self, at: &Listed) -> bool { up(&self.dir_of(at)) == *self.base.as_ref().unwrap_or(&self.real) }
     /// A path as it is shown to the person.
-    pub fn label(&self, dir: &Path) -> String { dir.strip_prefix(&self.home).map_or_else(|_| dir.display().to_string(), |x| if x.as_os_str().is_empty() { "~".into() } else { format!("~/{}", x.display()) }) }
+    pub fn label(&self, dir: &Path) -> String { if WIN { return dir.display().to_string() } dir.strip_prefix(&self.home).map_or_else(|_| dir.display().to_string(), |x| if x.as_os_str().is_empty() { "~".into() } else { format!("~/{}", x.display()) }) }
     /// Where new projects go. While a chosen folder can not be reached, that is the usual one.
     pub fn home_for_new(&self) -> (PathBuf, bool, bool) {
         let usual = if self.real.as_os_str().is_empty() { &self.root } else { &self.real };
@@ -284,14 +286,14 @@ impl Disk {
         let old = |p: &Path| match fs::read(p) { Ok(x) => Ok(Some(x)), Err(e) if e.kind() == ErrorKind::NotFound => Ok(None), Err(e) => Err(e) };
         let raw = old(&file)?;
         self.library = old(&self.own.join("library.bib"))?.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-        self.home = fs::canonicalize(&self.home)?;
+        self.home = real(&self.home)?;
         if let Some(raw) = raw {
             match serde_json::from_slice::<Value>(&raw).ok().filter(|s| s["tags"].is_array() && s["projects"].is_array()) {
                 Some(s) => {
                     let each = |v: &Value| v.as_array().cloned().unwrap_or_default();
                     self.tags = each(&s["tags"]).into_iter().filter_map(|t| serde_json::from_value(t).ok()).collect();
                     let whole = |v: &Value| v.as_str().map(PathBuf::from).filter(|p| p.is_absolute());
-                    let (on, lost): (Vec<Listed>, Vec<Listed>) = each(&s["projects"]).into_iter().filter_map(|p| serde_json::from_value::<Listed>(p).ok()).filter(|p| p.path.as_ref().is_none_or(|x| x.is_absolute()) && !p.folder.contains('/')).partition(|p| p.on);
+                    let (on, lost): (Vec<Listed>, Vec<Listed>) = each(&s["projects"]).into_iter().filter_map(|p| serde_json::from_value::<Listed>(p).ok()).filter(|p| p.path.as_ref().is_none_or(|x| x.is_absolute()) && !p.folder.contains(if WIN { &['/', '\\'][..] } else { &['/'] })).partition(|p| p.on);
                     self.lost = lost;
                     for mut at in on {
                         if !good_id(&at.id) || self.find(&at.id).is_some() { continue }
@@ -300,7 +302,7 @@ impl Disk {
                     }
                     self.base = whole(&s["base"]);
                     for h in each(&s["half"]).iter().filter_map(whole).filter(|h| unfinished(&base(h))) {
-                        let _ = fs::remove_dir_all(&h);
+                        let _ = sys::clear(&h);
                         // The drive may be gone. Then the rest is cleared away another time.
                         if !reachable(&up(&h)) { self.half.push(h) }
                     }
@@ -329,7 +331,7 @@ impl Disk {
         (self.unread, self.cloudy) = (false, false);
         self.read_state()?;
         fs::create_dir_all(&self.root)?;
-        self.real = fs::canonicalize(&self.root)?;
+        self.real = real(&self.root)?;
         if self.watcher.is_none() { self.watcher = self.watch(&self.real) }
         let mut here: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
         for d in fs::read_dir(&self.real)? {
@@ -338,7 +340,7 @@ impl Disk {
             let Some(n) = n.to_str() else { self.unread = true; continue };
             if !d.file_type()?.is_dir() { continue }
             // Half-made folders of a run that was cut off. Only this app makes such names, and nothing in them was ever shown.
-            if first && unfinished(n) { fs::remove_dir_all(d.path())? }
+            if first && unfinished(n) { sys::clear(&d.path())? }
             if !n.starts_with('.') { if let Some(m) = stat(&d.path())? { here.insert(n.into(), mark(&m)); } }
         }
         for p in &mut self.projects { if let Some(x) = &p.at.path { p.away = !reachable(x) } }
@@ -409,14 +411,14 @@ impl Disk {
         Ok((out, clouds))
     }
     /// A file that has a size but nothing on the disk is still in iCloud or a similar place. Reading it would wait for the internet.
-    fn remote(&self, m: &Metadata) -> bool { hollow(m) && !self.cloud.lock().unwrap().full.contains(&stamp(m)) }
+    fn remote(&self, m: &Meta) -> bool { hollow(m) && !self.cloud.lock().unwrap().full.contains(&stamp(m)) }
     /// Has a file brought to this computer, in a program of its own, so that nothing here waits for it.
     fn fetch(&mut self, path: &Path, hole: Option<Stamp>) {
         self.cloudy = true;
         { let mut c = self.cloud.lock().unwrap(); if c.fetching.len() >= 16 || !c.fetching.insert(path.into()) { return } }
-        let (cloud, changed, path) = (self.cloud.clone(), self.changed.clone(), path.to_path_buf());
+        let (cloud, changed, helper, path) = (self.cloud.clone(), self.changed.clone(), self.helper.clone(), path.to_path_buf());
         std::thread::spawn(move || {
-            let mut run = if hole.is_some() { let mut c = Command::new("/usr/bin/head"); c.args(["-c", "1"]); c } else { let mut c = Command::new("/usr/bin/brctl"); c.arg("download"); c };
+            let mut run = if WIN { let mut c = sys::bare(&helper); c.arg("--fetch"); c } else if hole.is_some() { let mut c = Command::new("/usr/bin/head"); c.args(["-c", "1"]); c } else { let mut c = Command::new("/usr/bin/brctl"); c.arg("download"); c };
             let done = run.arg(&path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok_and(|mut child| {
                 let began = Instant::now();
                 loop {
@@ -491,6 +493,8 @@ impl Disk {
     fn watch(&self, dir: &Path) -> Option<RecommendedWatcher> {
         let (tell, top) = (self.changed.clone(), dir.to_path_buf());
         let mut w = notify::recommended_watcher(move |e: notify::Result<notify::Event>| {
+            // Windows also tells that a folder has changed whenever something in it has. What it was comes on its own.
+            if WIN && e.as_ref().is_ok_and(|e| e.kind == notify::EventKind::Modify(notify::event::ModifyKind::Any) && e.paths.iter().all(|p| p.is_dir())) { return }
             // An error may mean that something was missed, so it counts as a change.
             if e.is_err() || e.is_ok_and(|e| !e.kind.is_access() && (e.paths.is_empty() || e.paths.iter().any(|p| !p.strip_prefix(&top).unwrap_or(p).components().any(|c| hidden(&c.as_os_str().to_string_lossy()))))) { let _ = tell.send(()); }
         }).ok()?;
@@ -522,8 +526,8 @@ impl Disk {
     pub fn refuse(&self, dir: &Path, project: bool, except: Option<&str>) -> Done {
         let no = |x| Err(Trouble::Why(x));
         if !reachable(dir) { return no("missing") }
-        if let Some(bad) = forbidden(dir, &self.home, &fs::canonicalize(&self.own)?) { return no(bad) }
-        if project && fs::metadata(dir)?.dev() != fs::metadata(up(dir))?.dev() { return no("drive") }
+        if let Some(bad) = forbidden(dir, &self.home, &real(&self.own)?) { return no(bad) }
+        if project && look(dir)?.dev() != look(&up(dir))?.dev() { return no("drive") }
         for p in self.projects.iter().filter(|p| Some(p.at.id.as_str()) != except) {
             let other = self.dir_of(&p.at);
             if project && alike(&other, dir) { return no("taken") }
@@ -551,7 +555,7 @@ impl Disk {
         self.act(|d| {
             if let Some(p) = d.projects.iter().find(|p| alike(&d.dir_of(&p.at), dir)) { return Ok((Some(p.at.id.clone()), None)) }
             d.refuse(dir, true, None)?;
-            let m = mark(&fs::symlink_metadata(dir)?);
+            let m = mark(&look(dir)?);
             let k = d.lost.iter().rposition(|e| e.born.is_some() && same(e, &m)).or_else(|| d.lost.iter().rposition(|e| alike(&d.dir_of(e), dir)));
             let mut old = k.map(|k| d.lost.remove(k));
             if let Some(o) = &mut old { o.trashed = false }
@@ -570,7 +574,7 @@ impl Disk {
             d.refuse(dir, true, Some(id))?;
             let mut at = d.projects[i].at.clone();
             d.put_at(&mut at, dir);
-            (at.ino, at.born) = mark(&fs::symlink_metadata(dir)?);
+            (at.ino, at.born) = mark(&look(dir)?);
             (d.projects[i].at, d.projects[i].away) = (at, false);
             d.try_one(i, false);
             d.guard();
@@ -613,14 +617,14 @@ impl Disk {
                 Ok(list) => list,
                 Err(e) => {
                     let why = if d.halt.load(SeqCst) { Trouble::Why("stopped") } else { e };
-                    if !t.exists() || fs::remove_dir_all(&t).is_ok() { d.half.retain(|x| *x != t) }
+                    if !t.exists() || sys::clear(&t).is_ok() { d.half.retain(|x| *x != t) }
                     return Err(why);
                 }
             };
             d.projects[i].watcher = None;
             // From here on the copy counts. If the original can not go, it stays and the person hears about it.
             let mut left = None;
-            if !inventory(&from).is_ok_and(|now| unchanged(&list, &now)) || !(d.trash)(&from) {
+            if !inventory(&from).is_ok_and(|now| unchanged(&list, &now)) || d.discard(&from).is_err() {
                 left = Some(d.label(&from));
                 if old.path.is_none() { d.lost.push(Listed { id: new_id(), title: old.folder.clone(), off: true, folder: old.folder, ino: old.ino, born: old.born, ..Listed::default() }) }
             }
@@ -637,17 +641,18 @@ impl Disk {
         self.write_state()?;
         let halt = self.halt.clone();
         let stopped = || if halt.load(SeqCst) { Err(Trouble::Why("stopped")) } else { Ok(()) };
+        let done = if WIN { copy_each(from, t, &list, &stopped, &|n| tell(n as f64 / total as f64 / 2.0))?; true } else {
         // The system's own tools also take along rights, times, tags and other notes.
         let mut run = if MAC { Command::new("/usr/bin/ditto") } else { let mut c = Command::new("cp"); c.args(["-a", "--no-target-directory"]); c };
         let mut child = run.arg(from).arg(t).env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
         let mut told = Instant::now();
-        let done = loop {
+        loop {
             // Only when it has really ended nothing more gets written.
             if halt.load(SeqCst) { let _ = child.kill(); child.wait()?; break false }
             if let Some(s) = child.try_wait()? { break s.success() }
             if told.elapsed() > Duration::from_millis(400) { told = Instant::now(); if let Ok(x) = inventory(t) { tell(x.iter().map(|y| y.size).sum::<u64>() as f64 / total as f64 / 2.0) } }
             std::thread::sleep(Duration::from_millis(10));
-        };
+        } };
         stopped()?;
         if !done { return Err(Trouble::Why(if fs4::available_space(to)? < MB { "full" } else { "other" })) }
         let mut read = 0;
@@ -666,17 +671,17 @@ impl Disk {
         if !unchanged(&list, &inventory(from)?) { return Err(Trouble::Why("changed")) }
         let end = to.join(free_folder(&self.projects[i].at.folder, "", to)?);
         stopped()?;
-        fs::rename(t, &end)?;
+        place(t, &end)?;
         let (old, mut at) = (self.projects[i].at.clone(), self.projects[i].at.clone());
         let noted = (|| {
             sync_dir(to)?;
             self.put_at(&mut at, &end);
-            (at.ino, at.born) = mark(&fs::symlink_metadata(&end)?);
+            (at.ino, at.born) = mark(&look(&end)?);
             self.projects[i].at = at;
             self.half.retain(|x| x != t);
             self.write_state()
         })();
-        if let Err(e) = noted { self.projects[i].at = old; self.half.push(t.into()); fs::rename(&end, t)?; return Err(e) }
+        if let Err(e) = noted { self.projects[i].at = old; self.half.push(t.into()); place(&end, t)?; return Err(e) }
         Ok(list)
     }
 
@@ -736,6 +741,8 @@ impl Disk {
             let dir = self.dir_of(&self.projects[i].at);
             self.last(i);
             self.settled();
+            // Windows holds on to a folder that is watched. The next look watches it again if it stays.
+            self.projects[i].watcher = None;
             let got = if self.projects[i].away { Ok(()) } else if self.projects[i].at.path.is_some() && !reachable(&dir) { Err(Trouble::Why("away")) } else { self.discard(&dir) };
             if got.is_ok() { self.lose(i, false) }
             self.note(&mut problem, got, None);
@@ -781,7 +788,8 @@ impl Disk {
         let chosen = i.and_then(|i| self.projects[i].at.path.as_ref());
         *problem = problem.or(Some(match (chosen, e.kind()) { (Some(p), _) if !reachable(p) => "away", (Some(_), "denied") => "locked", (_, k) => k }));
     }
-    fn discard(&self, path: &Path) -> Done { if (self.trash)(path) { Ok(()) } else { Err(Trouble::Why("trash")) } }
+    /// Windows may need a moment until nobody holds it any more.
+    fn discard(&self, path: &Path) -> Done { if (0..if WIN { 20 } else { 1 }).any(|n| { if n > 0 { std::thread::sleep(Duration::from_millis(100)) } (self.trash)(path) }) { Ok(()) } else { Err(Trouble::Why("trash")) } }
     fn name_folder(&mut self, i: usize) -> Done {
         let from = self.dir_of(&self.projects[i].at);
         let dir = up(&from);
@@ -789,7 +797,7 @@ impl Disk {
         if folder == self.projects[i].at.folder { return Ok(()) }
         // The next look watches the new name.
         self.projects[i].watcher = None;
-        fs::rename(from, dir.join(&folder))?;
+        place(&from, &dir.join(&folder))?;
         let mut at = self.projects[i].at.clone();
         self.put_at(&mut at, &dir.join(folder));
         self.projects[i].at = at;
@@ -835,18 +843,18 @@ impl Disk {
             let mut known = BTreeMap::new();
             for f in &p.files {
                 let (path, raw) = (self.way(&dir, &f.name, true)?, encode(f, false)?);
-                put(&path, &raw, None)?;
-                known.insert(f.name.clone(), learn(&f.name, raw, Some(stamp(&fs::symlink_metadata(&path)?))).1);
+                put(&path, &raw)?;
+                known.insert(f.name.clone(), learn(&f.name, raw, Some(stamp(&look(&path)?))).1);
             }
             sync_dir(&dir)?;
             let end = top.join(free_folder(&p.title, "", &top)?);
-            fs::rename(&dir, &end)?;
+            place(&dir, &end)?;
             Ok((end, known))
         })();
-        if made.is_ok() || !dir.exists() || fs::remove_dir_all(&dir).is_ok() { self.half.retain(|x| *x != dir) }
+        if made.is_ok() || !dir.exists() || sys::clear(&dir).is_ok() { self.half.retain(|x| *x != dir) }
         let (end, known) = made?;
         sync_dir(&top)?;
-        let (ino, born) = mark(&fs::symlink_metadata(&end)?);
+        let (ino, born) = mark(&look(&end)?);
         let mut at = Listed { id: p.id, title: p.title, created: p.created, modified: p.modified, archived: p.archived, trashed: p.trashed, tags: p.tags, ino, born, ..Listed::default() };
         self.put_at(&mut at, &end);
         self.lost.retain(|e| e.id != at.id);
@@ -862,16 +870,16 @@ impl Disk {
         let old = stat(&path)?;
         if was.is_none() && old.is_some() { return Err(Trouble::Why("other")) }
         // Only asks whether it may be changed; nothing is written this way.
-        if old.is_some() { OpenOptions::new().write(true).custom_flags(libc::O_NOFOLLOW).open(&path)?; }
+        if let Some(m) = &old { if m.permissions().readonly() { return Err(io::Error::from(ErrorKind::PermissionDenied).into()) } wait(|| sys::open(&path, OpenOptions::new().write(true)))?; }
         let (t, raw) = (temp(&up(&path)), encode(now, self.projects[i].known.get(name).is_some_and(|k| k.crlf))?);
-        let done = (|| -> Done<Option<Metadata>> {
-            put(&t, &raw, None)?;
-            if let Some(m) = &old { fs::set_permissions(&t, fs::Permissions::from_mode(m.mode() & 0o777))? }
+        let done = (|| -> Done<Option<Meta>> {
+            put(&t, &raw)?;
+            if let Some(m) = &old { fs::set_permissions(&t, m.permissions())? }
             if !self.untouched(i, name, &path)? { return Ok(None) }
-            let moved = fs::symlink_metadata(&t)?;
+            let moved = look(&t)?;
             // The last look and the swap follow each other directly, with nothing in between.
-            if stat(&path)?.map(|m| Some(stamp(&m))) != self.projects[i].known.get(name).map(|k| k.stamp) { self.scan_one(i)?; return Ok(None) }
-            fs::rename(&t, &path)?;
+            let swapped = wait(|| if stat(&path)?.map(|m| Some(stamp(&m))) == self.projects[i].known.get(name).map(|k| k.stamp) { fs::rename(&t, &path).map(|()| true) } else { Ok(false) })?;
+            if !swapped { self.scan_one(i)?; return Ok(None) }
             Ok(Some(moved))
         })();
         if !matches!(done, Ok(Some(_))) { let _ = fs::remove_file(&t); }
@@ -895,10 +903,10 @@ impl Disk {
         let dir = self.dir_of(&self.projects[i].at);
         let (a, b) = (self.way(&dir, from, false)?, self.way(&dir, to, true)?);
         if !self.untouched(i, from, &a)? { return Ok(false) }
-        let moved = fs::symlink_metadata(&a)?;
+        let moved = look(&a)?;
         // Only upper and lower case may differ, then it is the same file.
         if stat(&b)?.is_some_and(|m| m.ino() != moved.ino()) { return Err(Trouble::Why("other")) }
-        fs::rename(&a, &b)?;
+        place(&a, &b)?;
         let stamp = after(&b, &moved);
         if let Some(k) = self.projects[i].known.remove(from) { self.projects[i].known.insert(to.into(), Known { stamp, ..k }); }
         sync_dir(&up(&b))?;
@@ -913,19 +921,53 @@ impl Disk {
 }
 
 /// The mark of a file that was just moved to its place. If another program was quicker and put its own there, there is no mark, and the next look reads that file.
-fn after(path: &Path, moved: &Metadata) -> Option<Stamp> { stat(path).ok().flatten().filter(|m| (m.ino(), m.len(), m.mtime(), m.mtime_nsec()) == (moved.ino(), moved.len(), moved.mtime(), moved.mtime_nsec())).map(|m| stamp(&m)) }
-fn writable(dir: &Path) -> bool { Command::new("/bin/test").arg("-w").arg(dir).status().is_ok_and(|s| s.success()) }
+fn after(path: &Path, moved: &Meta) -> Option<Stamp> { stat(path).ok().flatten().filter(|m| (m.ino(), m.len(), m.mtime(), m.mtime_nsec()) == (moved.ino(), moved.len(), moved.mtime(), moved.mtime_nsec())).map(|m| stamp(&m)) }
+/// Tries again while another program has the file open, which only matters on Windows.
+fn wait<T>(job: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..20 { match job() { Err(e) if busy(&e) => std::thread::sleep(Duration::from_millis(100)), x => return x } }
+    job()
+}
+/// Windows copies each file with everything that belongs to it, but has no tool for a whole folder that says reliably what went wrong.
+fn copy_each(from: &Path, to: &Path, list: &[Item], stopped: &dyn Fn() -> Done, tell: &dyn Fn(u64)) -> Done {
+    fs::create_dir(to)?;
+    let mut done = 0;
+    for x in list {
+        // shortcut: stops between two files, so one of many gigabytes is still copied to its end; copy in pieces if such files turn up in projects.
+        stopped()?;
+        let (a, b) = (from.join(&x.name), to.join(&x.name));
+        match x.kind {
+            'd' => fs::create_dir(b)?,
+            'l' => link(&fs::read_link(&a)?, &b, fs::metadata(&a).is_ok_and(|m| m.is_dir()))?,
+            _ => {
+                fs::copy(&a, &b)?;
+                // A file can only be written down to the disk by someone who may change it.
+                let kept = fs::metadata(&b)?.permissions().readonly();
+                if kept { protect(&b, false)? }
+                OpenOptions::new().write(true).open(&b)?.sync_all()?;
+                if kept { protect(&b, true)? }
+                done += x.size;
+                tell(done);
+            }
+        }
+    }
+    Ok(())
+}
+#[cfg(unix)]
+fn link(to: &Path, at: &Path, _dir: bool) -> io::Result<()> { std::os::unix::fs::symlink(to, at) }
+#[cfg(windows)]
+fn link(to: &Path, at: &Path, dir: bool) -> io::Result<()> { if dir { std::os::windows::fs::symlink_dir(to, at) } else { std::os::windows::fs::symlink_file(to, at) } }
 fn free_folder(title: &str, own: &str, dir: &Path) -> io::Result<String> {
     let mut name: String = title.chars().map(|c| if matches!(c, '/' | ':' | '\\' | '\0'..='\x1f') { '_' } else { c }).collect::<String>().trim_start_matches(|c: char| c == '.' || c.is_whitespace()).trim_end().into();
     while name.len() > 200 { name.pop(); }
-    if name.is_empty() { name = "Projekt".into() }
+    name = if name.is_empty() { "Projekt".into() } else { fit(&name) };
     let taken: HashSet<String> = fs::read_dir(dir)?.flatten().map(|d| d.file_name().to_string_lossy().into_owned()).filter(|x| x != own).map(|x| fold(&x)).collect();
     Ok(std::iter::once(name.clone()).chain((2..).map(|n| format!("{name} {n}"))).find(|x| !taken.contains(&fold(x))).unwrap())
 }
 /// Reads a file from the disk, piece by piece, however large it is.
 pub fn hash_file(path: &Path, halt: &AtomicBool, flush: bool) -> Done<Hash> {
-    let mut f = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path)?;
-    if flush { f.sync_all()? }
+    let mut f = sys::open(path, OpenOptions::new().read(true))?;
+    // Windows only writes down what was opened for writing; there the copy has done it.
+    if flush && !WIN { f.sync_all()? }
     let (mut sum, mut part) = (Sha256::new(), vec![0; 1 << 16]);
     loop {
         if halt.load(SeqCst) { return Err(Trouble::Why("stopped")) }
@@ -971,4 +1013,4 @@ fn check(p: &Patch) -> Done {
 
 #[cfg(test)]
 #[path = "disk_check.rs"]
-mod check;
+pub mod check;

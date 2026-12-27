@@ -1,0 +1,7 @@
+# Since 24.04 Ubuntu only lets programs it knows build a sandbox. This names Blattwerk and nothing else; the rule of the system stays on.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile blattwerk-prototype /usr/bin/blattwerk-prototype flags=(unconfined) {
+  userns,
+}

@@ -73,7 +73,7 @@ impl Now {
         let raw = match &self.from {
             From::Page(f) => encode(f, false).map_err(|_| wrong("broken"))?,
             From::Disk(path, seen) => {
-                let m = fs::symlink_metadata(path)?;
+                let m = crate::sys::look(path)?;
                 // Gone to iCloud since: reading it would wait for the internet.
                 if hollow(&m) && *seen != Some(stamp(&m)) { return Err(wrong("cloud")) }
                 plain(&self.name, read(path).map_err(|_| wrong("unread"))?.0)
@@ -229,7 +229,7 @@ mod tests {
     fn text(name: &str, x: &str) -> Now { Now { name: name.into(), hash: Sha256::digest(x).into(), size: x.len() as u64, from: From::Page(Entry { name: name.into(), content: x.into(), data: None }) } }
     #[test]
     fn keeps_and_makes_room() {
-        let dir = PathBuf::from(format!("/private/tmp/blattwerk-check-{}", uuid::Uuid::new_v4()));
+        let dir = crate::sys::temp("history");
         let mut h = History { dir: dir.clone(), limits: LIMITS, failed: false, trimmed: None };
         // Older versions, as the app with Electron writes them. All with the same contents.
         let one = h.take("p", vec![text("b.tex", "b"), text("a.tex", "ä")], "auto", None).unwrap();
