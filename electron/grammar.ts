@@ -82,7 +82,7 @@ export class Grammar {
       // For Windows Java comes as .zip, which its tar knows too.
       await new Promise<void>((ok, fail) => spawn(tar, [WIN ? '-xf' : '-xzf', 'java.tar.gz', '-C', 'java', '--strip-components', '1'], { cwd: part, stdio: 'ignore', signal: stopper.signal, windowsHide: true }).on('error', fail).on('close', (c) => (c ? fail(new Error('tar')) : ok())))
       await fs.access(join(part, 'java', JAVA.program))
-      // The German check needs two libraries out of these archives. Java would unpack them while it runs, which it may not do inside the wall of Windows.
+      // The German check needs two libraries out of these archives. Java would unpack them while it runs, but its way of making such a file asks about the whole drive, and the wall of Windows says no.
       if (WIN) for (const [name, what] of NATIVE) {
         const from = PARTS.find((p) => p.name.startsWith(name))!.name
         await fs.mkdir(join(part, 'native'), { recursive: true })
