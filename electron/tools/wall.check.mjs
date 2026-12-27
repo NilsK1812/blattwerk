@@ -36,6 +36,7 @@ try {
   execFileSync(WIN ? 'gcc' : 'cc', ['-O2', '-o', probe, join(HERE, '../wall/probe.c'), ...(WIN ? ['-static', '-lws2_32'] : [])], { stdio: 'inherit' })
   mkdirSync(join(BIN, 'path'), { recursive: true })
   for (const n of ['tectonic', 'biber', 'tex-fmt']) copyFileSync(probe, join(BIN, n + EXE))
+  if (WIN) { mkdirSync(join(BIN, 'inner')); copyFileSync(probe, join(BIN, 'inner/biber.exe')) }
   if (!MAC) for (const [a, b] of [['wall', 'wall'], ['path/biber', 'path/biber'], ...(WIN ? [['vcruntime140', 'vcruntime140']] : [])]) copyFileSync(join(HERE, '../vendor', `${process.platform}-${process.arch}`, a + (a.startsWith('vc') ? '.dll' : EXE)), join(BIN, b + (b.startsWith('vc') ? '.dll' : EXE)))
   writeFileSync(OUTSIDE, 'secret')
 
@@ -62,11 +63,11 @@ try {
   // Another project's copy is nobody's business either.
   const other = join(WORK, 'build/other/src'); mkdirSync(other, { recursive: true }); writeFileSync(join(other, 'main.tex'), 'other')
   for (const offline of [true, false]) {
-    const { text } = await run(offline, out(['read main.tex', 'write ../out/new.txt', 'write main.tex', `read ${join(other, 'main.tex')}`, `read ${join(BIN, 'biber.exe')}`, 'child biber']), ['read main.tex']), tex = said(text, 'tectonic'), biber = said(text, 'biber')
+    const { text } = await run(offline, out(['read main.tex', 'write ../out/new.txt', 'write main.tex', `read ${join(other, 'main.tex')}`, `read ${join(BIN, 'biber.exe')}`, `read ${join(BIN, 'inner/biber.exe')}`, 'child biber']), ['read main.tex']), tex = said(text, 'tectonic'), biber = said(text, 'biber')
     // A container of Windows never reaches this computer itself, not even with the internet.
     closed('LaTeX', tex, offline || WIN ? 'no' : 'yes'); assert.deepEqual([tex['read main.tex'], tex['write ../out/new.txt'], tex['write main.tex'], tex[`read ${join(other, 'main.tex')}`]], ['yes', 'yes', 'no', 'no'], text)
     // It would find the real biber beside itself and give it its own internet.
-    if (WIN) assert.equal(tex[`read ${join(BIN, 'biber.exe')}`], 'no', text)
+    if (WIN) for (const f of ['biber.exe', 'inner/biber.exe']) assert.equal(tex[`read ${join(BIN, f)}`], 'no', text)
     closed('biber', biber); assert.equal(biber['read main.tex'], 'yes', text)
   }
   // Stopping takes everything along.

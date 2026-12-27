@@ -62,7 +62,7 @@ win:
   target: [{ target: nsis, arch: x64 }]
   icon: electron/assets/icon.png
   extraResources:
-    - { from: 'electron/vendor/win32-${arch}', to: tex/bin, filter: [tectonic.exe, biber.exe, tex-fmt.exe, vcruntime140.dll, wall.exe, path/**] }
+    - { from: 'electron/vendor/win32-${arch}', to: tex/bin, filter: [tectonic.exe, biber.exe, tex-fmt.exe, vcruntime140.dll, wall.exe, path/**, inner/**] }
 nsis:
   # Only for the person who installs it, so nobody has to be an administrator.
   artifactName: Blattwerk-${version}-${arch}-setup.${ext}

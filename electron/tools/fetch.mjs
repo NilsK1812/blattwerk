@@ -61,12 +61,14 @@ for (const [name, t] of Object.entries(tools)) {
 }
 // ---- The wall. macOS brings one.
 if (process.platform !== 'darwin') {
-  const source = join(HERE, '../wall', WIN ? 'windows.c' : 'linux.c'), mark = join(bin, 'wall.from'), to = join(bin, `wall${exe}`), now = () => `${sha(source)} ${sha(to)}`
+  const source = join(HERE, '../wall', WIN ? 'windows.c' : 'linux.c'), mark = join(bin, 'wall.from'), to = join(bin, `wall${exe}`), perl = join(HERE, '../wall/biber.c'), now = () => `${sha(source)} ${sha(to)}${WIN ? ` ${sha(perl)}` : ''}`
   if (existsSync(to) && existsSync(mark) && readFileSync(mark, 'utf8') === now()) console.log('wall: ready')
   else {
     try { execFileSync('gcc', ['-O2', '-Wall', '-Wextra', '-Werror', '-s', '-o', to, source, ...(WIN ? ['-municode', '-static', '-luserenv', '-lbcrypt', '-ladvapi32', '-lole32'] : [])], { stdio: 'inherit' }) } catch { stop(`The program for the wall could not be built. It needs gcc${WIN ? ' of MinGW-w64' : ''}.`) }
     // Under this name it stands in for biber, in a folder where LaTeX finds nothing else.
     mkdirSync(join(bin, 'path'), { recursive: true }); cpSync(to, join(bin, 'path', `biber${exe}`))
+    // And this one starts the real biber there, see wall/biber.c.
+    if (WIN) { mkdirSync(join(bin, 'inner'), { recursive: true }); execFileSync('gcc', ['-O2', '-Wall', '-Wextra', '-Werror', '-s', '-o', join(bin, 'inner/biber.exe'), perl, '-static'], { stdio: 'inherit' }) }
     writeFileSync(mark, now())
     console.log('wall: built')
   }
