@@ -1,0 +1,115 @@
+/* The printed sheets: white paper in both colour modes. Sizes come as variables from latex/pages.ts. */
+.bench, .sheet { --l: var(--l5); font: 500 var(--z5)/calc(var(--l) * var(--st)) "CMU Serif", "Noto Serif", Georgia, serif; color: #000; overflow-wrap: break-word; -webkit-font-smoothing: auto; font-kerning: normal; letter-spacing: var(--t5); font-feature-settings: "liga", "kern"; text-align: left; -webkit-text-size-adjust: none; text-size-adjust: none }
+.bench { position: absolute; left: 0; top: 0; width: var(--w); height: 0; overflow: hidden; visibility: hidden; pointer-events: none; contain: layout style }
+.sheet { position: relative; width: var(--w); height: var(--h); background: #fff; overflow: hidden }
+.slides { font-family: "CMU Sans Serif", sans-serif }
+.sheet > .text, .sheet > .foot { position: absolute }
+.text, .foot, .page-head, .page-foot { width: var(--text) }
+
+.text p, .text ul, .text ol, .text dl, .text pre, .text figure, .text figcaption, .text h1, .text h2, .text h3, .text h4, .text h5, .text h6, .foot p { margin: 0; padding: 0 }
+.text p, .text li, .text dd { line-height: calc(var(--l) * var(--st)) }
+.text p { margin-bottom: var(--skip); text-align: justify; hyphens: auto }
+.text p.in { text-indent: var(--indent) }
+.text p.center { text-align: center; hyphens: manual } .text p.right { text-align: right; hyphens: manual } .text p.left { text-align: left }
+.text p.cut:not(.center, .right, .left) { text-align-last: justify } .text .cut { margin-bottom: 0 }
+.text .rest.rest.rest { text-indent: 0; margin-top: 0 } .text li.rest { list-style: none }
+.vs, .vfill, .mark, .newpage { height: 0 }
+.gap { display: block }
+.trivlist { margin: calc(var(--z5) * .75) 0 }
+.text > .trivlist:first-child, .text > :is(h2, h3, h4, h5, h6, p, ul, ol, dl, .eq, figure, .tablewrap):first-child { margin-top: 0 }
+
+/* Headings, with the distances of the standard classes */
+.text :is(h1, h2, h3, h4, h5, h6) { font-family: inherit; font-weight: 700; hyphens: manual; text-align: left }
+.koma :is(h1, h2, h3, h4, h5, h6), .slides :is(h1, h2, h3) { font-family: "CMU Sans Serif", sans-serif }
+.text .n { margin-right: 1em }
+.text .h-section { font-size: var(--z7); letter-spacing: var(--t7); line-height: calc(var(--l7) * var(--st)); --d: calc((var(--l7) - var(--l5)) * var(--st) / 2); margin: calc(var(--z5) * 1.5 + var(--d)) 0 calc(var(--z5) * .99 - var(--d)) }
+.text .h-subsection { font-size: var(--z6); letter-spacing: var(--t6); line-height: calc(var(--l6) * var(--st)); --d: calc((var(--l6) - var(--l5)) * var(--st) / 2); margin: calc(var(--z5) * 1.4 + var(--d)) 0 calc(var(--z5) * .65 - var(--d)) }
+.text .h-subsubsection { font-size: var(--z5); letter-spacing: var(--t5); line-height: calc(var(--l5) * var(--st)); margin: calc(var(--z5) * 1.4) 0 calc(var(--z5) * .65) }
+.text .h-chapter, .text .h-part { font-size: var(--z10); letter-spacing: var(--t10); line-height: calc(var(--l10) * var(--st)); margin: 66px 0 53px }
+.text > .h-chapter:first-child, .text > .h-part:first-child { margin-top: 0; padding-top: 66px }
+.text .h-part { text-align: center; padding-top: 30% !important }
+.text .chap { display: block; font-size: var(--z9); letter-spacing: var(--t9); line-height: calc(var(--l9) * var(--st)); margin-bottom: 27px }
+.koma .h-chapter { font-size: var(--z9); letter-spacing: var(--t9); line-height: var(--l9); margin-bottom: 30px } .koma > .text > .h-chapter:first-child { padding-top: 30px }
+.text .h-frame { font-size: var(--z7); letter-spacing: var(--t7); line-height: var(--l7); font-weight: 500 }
+
+.title { text-align: center; padding-top: 2em; margin-bottom: 1.5em; hyphens: manual }
+.text .title h1 { font-size: var(--z8); letter-spacing: var(--t8); line-height: calc(var(--l8) * var(--st)); font-weight: 500; text-align: center }
+.koma .title h1 { font-weight: 700 }
+.title .subtitle { font-size: var(--z6); letter-spacing: var(--t6); line-height: calc(var(--l6) * var(--st)) }
+.title .author { font-size: var(--z6); letter-spacing: var(--t6); line-height: calc(var(--l6) * var(--st)); margin-top: 1.4em } .title .date { font-size: var(--z6); letter-spacing: var(--t6); line-height: calc(var(--l6) * var(--st)); margin-top: .9em }
+.title .quad { width: 2em }
+
+.toc { margin-bottom: 2em; text-align: left }
+.toc a { display: flex; align-items: flex-end; line-height: calc(var(--l) * var(--st)) }
+.toc .tt-text { min-width: 0; max-width: 90% } .toc .n { display: inline-block; min-width: 1.6em; margin-right: 0 }
+.toc .t1 { font-weight: 700; margin-top: .85em }
+.toc .t2 { padding-left: 1.5em } .toc .t2 .n { min-width: 2.3em } .toc .t3 { padding-left: 3.8em } .toc .t3 .n { min-width: 3.2em } .toc .t4 { padding-left: 7em } .toc .t4 .n { min-width: 4em }
+.toc .lead { flex: 1; min-width: 1em; margin: 0 .5em; overflow: hidden; white-space: nowrap; direction: rtl } .toc a:not(.t1) .lead::after { content: ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . ."; letter-spacing: .12em }
+
+/* Text */
+.sheet a, .bench a { color: inherit; text-decoration: none }
+.sheet a:hover { text-decoration: underline } .sheet a:focus-visible { outline: 2px solid #1c4f9c }
+.text b, .text .bf { font-weight: 700 } .text .it, .text em, .text i { font-style: italic } .text .it em, .text em em { font-style: normal } .text .up { font-style: normal } .text .md { font-weight: 500 }
+.text .sc { font-variant: small-caps } .text .upper { text-transform: uppercase } .text .sf { font-family: "CMU Sans Serif", sans-serif } .text .roman { font-family: "CMU Serif", serif; font-weight: 500; font-style: normal }
+.text :is(code, pre, .tt) { font-family: "CMU Typewriter Text", monospace; font-size: 1em; letter-spacing: 0 }
+.text pre { margin: .7em 0; line-height: var(--l); white-space: pre-wrap; text-align: left; --l: var(--l5) }
+.text code.bad { color: #b3261e; background: #fdeceb; white-space: pre-wrap }
+.z1 { font-size: var(--z1); letter-spacing: var(--t1) } .z2 { font-size: var(--z2); letter-spacing: var(--t2) } .z3 { font-size: var(--z3); letter-spacing: var(--t3) } .z4 { font-size: var(--z4); letter-spacing: var(--t4) } .z5 { font-size: var(--z5); letter-spacing: var(--t5) } .z6 { font-size: var(--z6); letter-spacing: var(--t6) } .z7 { font-size: var(--z7); letter-spacing: var(--t7) } .z8 { font-size: var(--z8); letter-spacing: var(--t8) } .z9 { font-size: var(--z9); letter-spacing: var(--t9) } .z10 { font-size: var(--z10); letter-spacing: var(--t10) }
+.lh1 { --l: var(--l1) } .lh2 { --l: var(--l2) } .lh3 { --l: var(--l3) } .lh4 { --l: var(--l4) } .lh6 { --l: var(--l6) } .lh7 { --l: var(--l7) } .lh8 { --l: var(--l8) } .lh9 { --l: var(--l9) } .lh10 { --l: var(--l10) }
+.sheet sup, .sheet sub, .bench sup, .bench sub { font-size: .7em; line-height: 0; vertical-align: baseline; position: relative } .sheet sup, .bench sup { top: -.5em } .sheet sub, .bench sub { top: .22em }
+.quad { display: inline-block; width: 1em } .hfill { display: inline-block; width: 1em }
+.fill { display: flex; justify-content: space-between; gap: 1em }
+.rule { display: inline-block; background: currentColor; max-width: 100% }
+.text hr { border: 0; border-top: .6px solid #000; margin: .6em 0 }
+.latex { white-space: nowrap }
+.sheet .latex sup, .bench .latex sup { font-size: .75em; top: -.28em; margin: 0 -.12em 0 -.34em; text-transform: uppercase }
+.sheet .latex sub, .bench .latex sub { font-size: 1em; top: .22em; margin: 0 -.12em 0 -.16em; text-transform: uppercase }
+.box { border: .6px solid; padding: 1px 4px }
+
+/* Lists */
+.text :is(ul, ol, dl) { margin: .72em 0; padding-left: 2.5em; hyphens: auto; text-align: justify }
+.text ul { list-style: "•  " } .text ul ul { list-style: "–  " } .text ul ul ul { list-style: "∗  " } .text ol { list-style: decimal } .text ol ol, .text ol[type=a] { list-style: lower-alpha } .text ol ol ol, .text ol[type=i] { list-style: lower-roman }
+.text li + li { margin-top: .65em } .text .nosep { margin: 0 } .text .nosep > li + li { margin-top: 0 } .text li :is(ul, ol) { margin: .35em 0; padding-left: 2.2em }
+.text li.own { list-style: none } .text li > .mark { height: auto; float: left; margin-left: -2.5em; min-width: 2em; text-align: right }
+.text dl { padding-left: 0 } .text dt { float: left; clear: left; font-weight: 700; margin-right: .6em } .text dd { margin: 0 0 .65em 2.5em; text-indent: 0 }
+
+/* Formulas, figures and tables */
+.sheet .katex, .bench .katex { font-size: 1em; line-height: 1.2; text-indent: 0; letter-spacing: normal }
+.eq { position: relative; margin: .85em 0; padding: 0 3em; line-height: 1.2 }
+.sheet .eq .katex-display, .bench .eq .katex-display { margin: 0 }
+.eq .tag { position: absolute; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: space-around }
+.text figure { --st: 1; margin: 1.1em 0; line-height: var(--l) } .text figure p { text-align: left; text-indent: 0; margin: 0; hyphens: manual } .text figure p.center { text-align: center }
+.text figure.sub { display: inline-block; width: 46%; margin: 0 1%; vertical-align: top }
+.text figcaption { margin: .75em 0; text-align: center; line-height: var(--l) } .text figcaption b { font-weight: 500 }
+.text img { max-width: 100%; max-height: calc(var(--h) * .72); height: auto; object-fit: contain; display: inline-block; vertical-align: bottom }
+.noimg { display: inline-block; border: 1px dashed #677283; color: #495365; padding: 24px; font: 13px/20px "Noto Sans", sans-serif; max-width: 100%; text-indent: 0 }
+.tablewrap { margin: .75em 0; line-height: var(--l) } .tablewrap table { border-collapse: collapse; text-align: left; hyphens: manual } .tablewrap.mid table { margin: 0 auto }
+.tablewrap p { text-align: left; hyphens: manual; text-indent: 0; margin: 0 }
+.tablewrap td { padding: 0 6pt; vertical-align: top; line-height: calc(var(--l) * var(--st)) } .tablewrap td.center { text-align: center } .tablewrap td.right { text-align: right }
+.tablewrap tr.thin td { border-top: .6px solid } .tablewrap tr.heavy td { border-top: 1.2px solid } .tablewrap :is(tr.heavy, tr.thin) td { padding-top: 3px } .tablewrap tr:has(+ tr.thin, + tr.heavy) td, .tablewrap tr:last-child td { padding-bottom: 3px }
+.tablewrap table.end-thin { border-bottom: .6px solid } .tablewrap table.end-heavy { border-bottom: 1.2px solid }
+.tablewrap table.grid td { border-left: .6px solid; border-right: .6px solid }
+
+.abstract { margin: 0 2.5em 1.5em; font-size: var(--z4); letter-spacing: var(--t4); --l: var(--l4); line-height: calc(var(--l) * var(--st)) } .abstract > b { display: block; text-align: center; margin-bottom: .5em } .abstract > p:first-of-type { text-indent: 1.5em }
+.text blockquote { margin: .72em 2.5em }
+.thm { margin: .85em 0; font-style: italic } .thm > b { font-style: normal } .thm > p:first-of-type, .proof > p:first-of-type { display: inline }
+.proof { margin: .85em 0; position: relative } .qed { float: right }
+.text .bib { list-style: none; padding: 0; margin: 0 } .text .bib li { display: flex; gap: .5em } .bib .n { flex: none; min-width: 1.6em; margin: 0; text-align: right }
+.text .bib.hang li { display: block; padding-left: 1.27cm; text-indent: -1.27cm; margin-top: 0 }
+.row { display: flex } .row.apart { justify-content: space-between } .mini { flex: none; max-width: 100% }
+.sign { margin-top: 3em !important }
+
+/* Foot of the page */
+.foot { font-size: var(--z3); letter-spacing: var(--t3); line-height: var(--l3); --st: 1 }
+.sheet > .foot::before { content: ""; display: block; width: 40%; border-top: .6px solid #000; margin-bottom: 4px }
+.foot p { text-indent: 1.5em; text-align: justify; hyphens: auto; line-height: var(--l3) }
+.page-head, .page-foot { position: absolute; display: grid; grid-template-columns: 1fr auto 1fr; line-height: 1.2 } .page-head > span:last-child, .page-foot > span:last-child { text-align: right }
+.page-head.ruled { border-bottom: .6px solid; padding-bottom: 3px } .page-foot.ruled { border-top: .6px solid; padding-top: 3px }
+
+@media print {
+  html, body, #root, .editor, .panes, .preview, .desk, .paper { display: block !important; position: static !important; width: auto !important; height: auto !important; min-width: 0 !important; overflow: visible !important; background: #fff !important; padding: 0 !important; margin: 0 !important }
+  .bar, .rail, .side, .source, .storage, .splitter, .views, .preview-bar { display: none !important }
+  .slot { width: var(--w) !important; height: calc(var(--h) - .5px) !important; margin: 0 !important; box-shadow: none !important; break-after: page; overflow: hidden }
+  .slot:last-child { break-after: auto }
+  .slot > .sheet { transform: none !important; filter: none !important }
+}

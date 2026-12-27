@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tupcr.fd}
+\input{blattwerkfonts.def}
+\bw@family{pcr}{}{texgyrecursor-regular}{texgyrecursor-italic}{texgyrecursor-bold}{texgyrecursor-bolditalic}

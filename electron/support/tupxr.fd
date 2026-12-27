@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tupxr.fd}
+\input{blattwerkfonts.def}
+\bw@family{pxr}{}{texgyrepagella-regular}{texgyrepagella-italic}{texgyrepagella-bold}{texgyrepagella-bolditalic}

@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tutxss.fd}
+\input{blattwerkfonts.def}
+\bw@family{txss}{}{texgyreheros-regular}{texgyreheros-italic}{texgyreheros-bold}{texgyreheros-bolditalic}

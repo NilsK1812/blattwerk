@@ -1,0 +1,33 @@
+%% A changed version of fontenc.sty, used instead of it inside Blattwerk.
+%%
+%% The original is part of the LaTeX base system, Copyright (C) 1993-2022 The LaTeX Project and any individual authors
+%% listed elsewhere in it: https://ctan.org/pkg/latex-base, source file ltoutenc.dtx. This file may be distributed and/or
+%% modified under the conditions of the LaTeX Project Public License, version 1.3c or later: https://www.latex-project.org/lppl.txt
+%% It is not maintained or supported by the LaTeX Project. Changed by the Blattwerk contributors: text in the encodings T1,
+%% OT1 and LY1 stays in TU, and the handling of Cyrillic capitals is left out.
+%%
+%% Tectonic reads text as Unicode, but the old encodings T1, OT1 and LY1 have other places for many letters: a typed
+%% "ß" would come out as "SS", and quotation marks, dashes and the euro sign would vanish. The Unicode encoding TU has
+%% all of these letters. So the old encodings are still loaded for whoever asks for them, but the text stays in TU.
+%% Fonts that only had the old encodings get their OpenType counterpart through the tu*.fd files next to this one.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{fontenc}[2021/04/29 Blattwerk: text stays in Unicode]
+\DeclareOption*{%
+  \let\bw@encoding\CurrentOption
+  \expandafter\ifx\csname T@\CurrentOption\endcsname\relax
+    \edef\bw@file{\lowercase{\def\noexpand\bw@file{\CurrentOption enc.def}}}\bw@file
+    \InputIfFileExists{\bw@file}{}{\PackageError{fontenc}{Encoding file '\bw@file' not found}{}}%
+  \fi}
+\let\bw@encoding\encodingdefault
+\ProcessOptions*
+\def\bw@old{T1}\ifx\bw@encoding\bw@old\def\bw@encoding{TU}\fi
+\def\bw@old{OT1}\ifx\bw@encoding\bw@old\def\bw@encoding{TU}\fi
+\def\bw@old{LY1}\ifx\bw@encoding\bw@old\def\bw@encoding{TU}\fi
+\let\encodingdefault\bw@encoding
+\usefont\encodingdefault\familydefault\seriesdefault\shapedefault
+% As with the original, the package may be loaded again with other options.
+\global\expandafter\let\csname ver@fontenc.sty\endcsname\relax
+\global\expandafter\let\csname opt@fontenc.sty\endcsname\relax
+\global\let\@ifl@ter@@\@ifl@ter
+\def\@ifl@ter#1#2#3#4#5{\global\let\@ifl@ter\@ifl@ter@@}
+\endinput

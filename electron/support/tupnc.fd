@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tupnc.fd}
+\input{blattwerkfonts.def}
+\bw@family{pnc}{}{texgyreschola-regular}{texgyreschola-italic}{texgyreschola-bold}{texgyreschola-bolditalic}

@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tuqbk.fd}
+\input{blattwerkfonts.def}
+\bw@family{qbk}{}{texgyrebonum-regular}{texgyrebonum-italic}{texgyrebonum-bold}{texgyrebonum-bolditalic}

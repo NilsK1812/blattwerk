@@ -1,0 +1,19 @@
+{
+  "name": "blattwerk-mac",
+  "private": true,
+  "license": "MIT",
+  "version": "1.0.0",
+  "description": "Tools that turn the web build into the Mac app",
+  "scripts": {
+    "build": "cd .. && tsc --noEmit -p electron && esbuild electron/main.ts electron/preload.ts --bundle --platform=node --target=node22 --format=cjs --external:electron --outdir=dist-mac --out-extension:.js=.cjs",
+    "tools": "node tools/fetch.mjs",
+    "check": "node tools/format.check.mjs && node tools/places.check.mjs && node tools/prose.check.mjs",
+    "check:app": "node tools/app.check.mjs",
+    "dist": "npm run build && npm run tools && install-electron && electron-builder --projectDir .. -c.electronVersion=$(node -p \"require('electron/package.json').version\")"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "@types/node": "^26.6.12"
+  }
+}

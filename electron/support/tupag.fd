@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tupag.fd}
+\input{blattwerkfonts.def}
+\bw@family{pag}{}{texgyreadventor-regular}{texgyreadventor-italic}{texgyreadventor-bold}{texgyreadventor-bolditalic}

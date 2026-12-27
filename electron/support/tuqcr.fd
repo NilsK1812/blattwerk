@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tuqcr.fd}
+\input{blattwerkfonts.def}
+\bw@family{qcr}{}{texgyrecursor-regular}{texgyrecursor-italic}{texgyrecursor-bold}{texgyrecursor-bolditalic}

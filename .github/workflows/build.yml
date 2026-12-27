@@ -1,0 +1,121 @@
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+
+# Nothing here may write, except the last job for a version tag.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Another system is one more entry here, plus its programs in electron/tools/tools.json and its section in electron-builder.yml.
+        include:
+          - name: macos-arm64
+            runner: macos-26
+            program: release/mac-arm64/Blattwerk.app/Contents/MacOS/Blattwerk
+            files: release/*.dmg
+            caches: |
+              ~/Library/Caches/electron
+              ~/Library/Caches/electron-builder
+    env:
+      # npm would otherwise run the scripts with cmd on Windows.
+      npm_config_script_shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tag and version belong together
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      # Whatever comes out of the cache is compared with its checksum again by npm, Electron and electron/tools/fetch.mjs.
+      # A version for others is always built without it.
+      - name: Keep downloads
+        if: github.ref_type != 'tag'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.npm
+            electron/vendor/downloads
+            electron/vendor/packages
+            ${{ matrix.caches }}
+          key: ${{ matrix.name }}-${{ hashFiles('package-lock.json', 'electron/package-lock.json', 'electron/tools/tools.json', 'electron/tools/packages.sha256', 'electron/tools/samples.mjs', 'electron/tools/fetch.mjs', 'electron/support/**') }}
+
+      - name: Install packages
+        run: npm ci && npm --prefix electron ci
+
+      - name: Check types
+        run: npx tsc --noEmit && npx tsc --noEmit -p electron
+
+      - name: Get LaTeX, compared with its checksums
+        run: npm --prefix electron run tools
+
+      - name: Test
+        run: npm --prefix electron run check
+
+      - name: Build the app
+        run: npm run dist
+
+      - name: Test the packed app with a real PDF
+        run: npm --prefix electron run check:app -- "$PROGRAM"
+        env:
+          PROGRAM: ${{ matrix.program }}
+
+      - name: Hand over the files
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  draft:
+    name: Draft of the release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: files
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: files
+        run: sha256sum -- * | tee ../SHA256SUMS.txt
+
+      # Only a draft: someone has to look at it and publish it by hand.
+      - name: Draft
+        run: gh release create "$GITHUB_REF_NAME" files/* SHA256SUMS.txt --draft --verify-tag --title "Blattwerk $GITHUB_REF_NAME" --notes "What is new is in CHANGELOG.md. How to open the app on another Mac is in the README."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

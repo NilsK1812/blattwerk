@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tuqcs.fd}
+\input{blattwerkfonts.def}
+\bw@family{qcs}{}{texgyreschola-regular}{texgyreschola-italic}{texgyreschola-bold}{texgyreschola-bolditalic}

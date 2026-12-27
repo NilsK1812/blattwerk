@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tupplj.fd}
+\input{blattwerkfonts.def}
+\bw@family{pplj}{}{texgyrepagella-regular}{texgyrepagella-italic}{texgyrepagella-bold}{texgyrepagella-bolditalic}

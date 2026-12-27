@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tutxr.fd}
+\input{blattwerkfonts.def}
+\bw@family{txr}{}{texgyretermes-regular}{texgyretermes-italic}{texgyretermes-bold}{texgyretermes-bolditalic}

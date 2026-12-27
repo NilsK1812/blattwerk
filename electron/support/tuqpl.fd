@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tuqpl.fd}
+\input{blattwerkfonts.def}
+\bw@family{qpl}{}{texgyrepagella-regular}{texgyrepagella-italic}{texgyrepagella-bold}{texgyrepagella-bolditalic}

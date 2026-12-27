@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tuzi4.fd}
+\input{blattwerkfonts.def}
+\bw@family{zi4}{}{Inconsolatazi4-Regular}{Inconsolatazi4-Regular}{Inconsolatazi4-Bold}{Inconsolatazi4-Bold}

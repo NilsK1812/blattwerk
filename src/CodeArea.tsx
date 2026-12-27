@@ -1,0 +1,264 @@
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
+import { basicSetup } from 'codemirror'
+import { Annotation, Compartment, EditorSelection, EditorState, Prec, Transaction, type Extension, type StateEffect } from '@codemirror/state'
+import { Decoration, EditorView, keymap, MatchDecorator, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
+import { historyField, isolateHistory, redo, undo } from '@codemirror/commands'
+import { openSearchPanel } from '@codemirror/search'
+import { foldService, HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language'
+import { stex } from '@codemirror/legacy-modes/mode/stex'
+import { snippet, startCompletion } from '@codemirror/autocomplete'
+import { setDiagnostics } from '@codemirror/lint'
+import { tags as k } from '@lezer/highlight'
+import type { Note } from './latex/render'
+import { textChanges, type TextChange } from './sync'
+import { completion, type Around } from './complete'
+import { checker, openHit, recheck, type Check } from './checker'
+import type { Hit } from './latex/prose'
+import { picturesIn, spotFor } from './pictures'
+
+// The writing area stays light in both colour modes, like the paper next to it.
+export const look = EditorView.theme({
+  '&': { height: '100%', fontSize: '12px', backgroundColor: '#fff', color: '#000', colorScheme: 'light' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-scroller': { fontFamily: '"Noto Sans Mono", monospace', lineHeight: '19.2px' },
+  '.cm-content': { padding: '0' },
+  '.cm-line': { padding: '0 6px' },
+  '.cm-gutters': { backgroundColor: '#f0f0f0', color: '#333', border: '0' },
+  '.cm-lineNumbers .cm-gutterElement': { minWidth: '35px', padding: '0 0 0 5px' },
+  '.cm-foldGutter .cm-gutterElement': { width: '12px', color: '#777', textAlign: 'center', padding: '0' },
+  '.cm-activeLine': { backgroundColor: 'rgb(0 0 0 / .07)' },
+  '.cm-activeLineGutter': { backgroundColor: '#dcdcdc' },
+  '.cm-cursor': { borderLeftColor: '#000' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: '#b5d5ff !important' },
+  '.cm-tooltip, .cm-panels': { backgroundColor: '#fff', color: '#1b222c', border: '1px solid #afb5c0' },
+  '.cm-panels': { border: '0', borderBottom: '1px solid #afb5c0' },
+  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: '#098842', color: '#fff' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': { maxWidth: 'min(640px, 92vw)', maxHeight: '15em' },
+  '.cm-tooltip-autocomplete ul li .cm-completionDetail': { fontStyle: 'normal', color: '#495365' },
+  '.cm-completionIcon-text': { display: 'none' },
+  '.cm-tooltip-autocomplete ul li[aria-selected] .cm-completionDetail': { color: '#fff' },
+  '.cm-textfield': { backgroundColor: '#fff', color: '#1b222c', border: '1px solid #677283' },
+  '.cm-button': { background: '#f4f5f6', color: '#1b222c', border: '1px solid #afb5c0' },
+  '.cm-foldPlaceholder': { background: '#e7e9ee', color: '#495365', border: '0' },
+  '.cm-escaped, .cm-escaped span': { color: '#833fba' },
+  '.cm-envname, .cm-envname span': { color: '#328495' },
+})
+export const colors = HighlightStyle.define([
+  { tag: [k.tagName, k.keyword], color: '#0000ff' },
+  { tag: k.comment, color: '#4c876b' },
+  { tag: k.string, color: '#036a07' },
+])
+const escapes = new MatchDecorator({
+  regexp: /\\\\|\\[&%$#_{}]|\\(?:begin|end)\{([^}\n]+)\}/g,
+  decorate: (add, from, to, m) => { if (m[1]) add(to - 1 - m[1].length, to - 1, Decoration.mark({ class: 'cm-envname' })); else if (m[0] !== '\\\\') add(from, to, Decoration.mark({ class: 'cm-escaped' })) },
+})
+export const escaped = ViewPlugin.fromClass(class {
+  marks: DecorationSet
+  constructor(v: EditorView) { this.marks = escapes.createDeco(v) }
+  update(u: ViewUpdate) { this.marks = escapes.updateDeco(u, this.marks) }
+}, { decorations: (p) => p.marks })
+
+/** The rest of a long line starts below its first letter, not at the edge. */
+const hang = ViewPlugin.fromClass(class {
+  marks: DecorationSet
+  constructor(v: EditorView) { this.marks = this.make(v) }
+  update(u: ViewUpdate) { if (u.docChanged || u.viewportChanged) this.marks = this.make(u.view) }
+  make(v: EditorView) {
+    const out = []
+    for (const { from, to } of v.visibleRanges) for (let at = from; at <= to;) {
+      const line = v.state.doc.lineAt(at), n = Math.min(24, /^\s*/.exec(line.text)![0].replace(/\t/g, '    ').length)
+      if (n && line.length > n) out.push(Decoration.line({ attributes: { style: `text-indent:-${n}ch;padding-left:calc(${n}ch + 6px)` } }).range(line.from))
+      at = line.to + 1
+    }
+    return Decoration.set(out, true)
+  }
+}, { decorations: (p) => p.marks })
+
+/** Environments and commands whose braces run over several lines can be folded away. */
+const folds = foldService.of((state, start, end) => {
+  const text = state.sliceDoc(start, end).replace(/(^|[^\\])%.*$/, '$1'), env = /\\begin\{([^}]*)\}(?!.*\\end\{\1\})/.exec(text)
+  const limit = Math.min(state.doc.lines, state.doc.lineAt(start).number + 3000)
+  let depth = env ? 1 : (text.match(/(?<!\\)\{/g)?.length ?? 0) - (text.match(/(?<!\\)\}/g)?.length ?? 0)
+  if (depth <= 0) return null
+  for (let n = state.doc.lineAt(start).number + 1; n <= limit; n++) {
+    const line = state.doc.line(n)
+    if (env) depth += line.text.split(`\\begin{${env[1]}}`).length - line.text.split(`\\end{${env[1]}}`).length
+    else depth += (line.text.match(/(?<!\\)\{/g)?.length ?? 0) - (line.text.match(/(?<!\\)\}/g)?.length ?? 0)
+    if (depth <= 0) { const to = env ? state.doc.line(n - 1).to : line.from + line.text.search(/\S|$/); return to > end ? { from: end, to } : null }
+  }
+  return null
+})
+
+export interface Jump { line: number; n: number }
+export interface CodeApi {
+  undo: () => void; redo: () => void; search: () => void; line: () => number
+  /** Puts text around the selection */
+  wrap: (before: string, after: string) => void
+  /** Types a snippet; ${name} marks the places to fill in */
+  insert: (text: string) => void
+  /** Goes to something the grammar check found. */
+  reveal: (h: Hit) => void
+  /**
+   * Lets `plan` work out changes for the text and makes them as one step that can be undone; cursor and place on screen stay.
+   * `lines`: first and last line of each selection. The answer is false, and nothing happens, when the text changed in the meantime.
+   */
+  tidy: (plan: (text: string, lines: [number, number][]) => Promise<TextChange[] | null>) => Promise<boolean>
+}
+
+const surround = (before: string, after: string) => (v: EditorView) => {
+  v.dispatch(v.state.changeByRange((r) => ({
+    changes: [{ from: r.from, insert: before }, { from: r.to, insert: after }],
+    range: EditorSelection.range(r.anchor + before.length, r.head + before.length),
+  })))
+  v.focus()
+  return true
+}
+
+/** What stays of a file's writing area while another file is open: its text with all steps to undo, and the place on screen. */
+export interface Trace {
+  state?: { doc: string }
+  scroll?: StateEffect<unknown>
+  /** The text was exchanged on purpose, so that can be undone. Changes from another tab can not. */
+  replaced?: boolean
+}
+/** Code for pictures that were just stored: on lines of their own, or bare for a place inside a figure. `pack` is where this text needs the line for the package. */
+export interface Placed { figures: string[]; bare: string[]; pack: number | null }
+const outside = Annotation.define<boolean>()
+/** Either macOS or LanguageTool looks at the spelling, never both. */
+const speller = new Compartment(), system = EditorView.contentAttributes.of({ spellcheck: 'true' })
+/** Brings a writing area to the text that is stored, touching only what differs. */
+const follow = (state: EditorState, value: string, trace: Trace) => {
+  const changes = textChanges(state.doc.toString(), value.replace(/\r\n?/g, '\n')), own = trace.replaced
+  trace.replaced = false
+  return changes.length ? state.update({ changes, annotations: [outside.of(true), own ? isolateHistory.of('full') : Transaction.addToHistory.of(false)] }) : null
+}
+
+export default function CodeArea({ value, name, trace, notes, jump, label, api, around, grammar, onChange, onCompile, onPictures }: {
+  value: string; name: string; trace: Trace; notes: Note[]; jump: Jump | null; label: string; api: Ref<CodeApi>; around: () => Around
+  /** Without it, macOS checks the spelling. */
+  grammar: Check | null
+  onChange: (v: string) => void; onCompile: () => void
+  /** Stores pictures in the project and says what to write for them. */
+  onPictures: (files: File[]) => Promise<Placed | null>
+}) {
+  const host = useRef<HTMLDivElement>(null)
+  const view = useRef<EditorView | null>(null)
+  const act = useRef({ onChange, onCompile, onPictures, around })
+  act.current = { onChange, onCompile, onPictures, around }
+  const check = useRef(grammar)
+  if (grammar) check.current = grammar
+  /** Where pictures wait to be written. Typing in the meantime moves these places along. */
+  const spots = useRef(new Set<{ at: number }>())
+
+  useEffect(() => {
+    const lang = StreamLanguage.define(stex)
+    const extra: Extension[] = /\.(tex|sty|cls|bib|tikz)$/i.test(name) ? [lang, lang.data.of({ autocomplete: completion(() => act.current.around()) }), folds, escaped] : []
+    const take = (v: EditorView, files: File[], at: number) => {
+      const spot = { at }
+      spots.current.add(spot)
+      void act.current.onPictures(files).then((got) => { if (got && view.current === v) write(v, got, spot.at) }).finally(() => spots.current.delete(spot))
+    }
+    const write = (v: EditorView, got: Placed, from: number) => {
+      let at = from
+      if (got.pack !== null) { const insert = '\n\\usepackage{graphicx}'; v.dispatch({ changes: { from: got.pack, insert } }); if (at >= got.pack) at += insert.length }
+      const spot = spotFor(v.state.doc.toString(), at), line = v.state.doc.lineAt(spot.at)
+      if (spot.bare) snippet(got.bare.join('\n'))(v, null, spot.at, spot.at)
+      else {
+        const blank = (n: number) => n < 1 || n > v.state.doc.lines || !v.state.doc.line(n).text.trim(), code = got.figures.join('\n').replace(/\n$/, '')
+        if (spot.before) snippet(`${code}\n`)(v, null, line.from, line.from)
+        else if (!line.text.trim()) snippet(`${blank(line.number - 1) ? '' : '\n'}${code}${blank(line.number + 1) ? '' : '\n'}`)(v, null, line.from, line.to)
+        else snippet(`\n${code}`)(v, null, line.to, line.to)
+      }
+      v.focus()
+    }
+    if (/\.tex$/i.test(name)) extra.push(EditorView.domEventHandlers({
+      paste: (e, v) => { const files = picturesIn(e.clipboardData, true); if (!files.length) return false; e.preventDefault(); take(v, files, v.state.selection.main.head); return true },
+      drop: (e, v) => { const files = picturesIn(e.dataTransfer, false); if (!files.length) return false; e.preventDefault(); take(v, files, v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.selection.main.head); return true },
+    }))
+    const compile = () => { act.current.onCompile(); return true }
+    const config = {
+        extensions: [
+          Prec.highest(keymap.of([{ key: 'Mod-b', run: surround('\\textbf{', '}') }, { key: 'Mod-i', run: surround('\\textit{', '}') }, { key: 'Mod-s', run: compile }, { key: 'Mod-Enter', run: compile }])),
+          basicSetup, EditorView.lineWrapping, extra, hang, look, syntaxHighlighting(colors),
+          EditorView.contentAttributes.of({ 'aria-label': label }), speller.of(grammar ? checker(() => check.current!) : system),
+          EditorView.updateListener.of((u) => { if (u.docChanged) for (const s of spots.current) s.at = u.changes.mapPos(s.at); if (u.docChanged && u.transactions.some((x) => x.docChanged && !x.annotation(outside))) act.current.onChange(u.state.doc.toString()) }),
+        ],
+    }
+    const old = trace.state && EditorState.fromJSON(trace.state, config, { history: historyField }), next = old && follow(old, value, trace)
+    const v = new EditorView({ parent: host.current!, state: next?.state ?? old ?? EditorState.create({ doc: value, ...config }), scrollTo: next ? undefined : trace.scroll })
+    trace.replaced = false
+    view.current = v
+    // After a click on the pages or in the file list nothing takes a pasted picture. It then goes to where the cursor was last.
+    const paste = (e: ClipboardEvent) => {
+      const files = picturesIn(e.clipboardData, true)
+      if (!files.length || (e.target as Element | null)?.closest?.('input, textarea, [contenteditable]') || document.querySelector('dialog[open]')) return
+      e.preventDefault()
+      take(v, files, v.state.selection.main.head)
+    }
+    if (/\.tex$/i.test(name)) document.addEventListener('paste', paste)
+    return () => {
+      document.removeEventListener('paste', paste)
+      trace.state = v.state.toJSON({ history: historyField })
+      trace.scroll = v.scrollSnapshot()
+      v.destroy()
+      view.current = null
+    }
+    // A different file gets a new component through its key.
+  }, [])
+
+  // The stored text can change without typing here: through an upload or in another tab.
+  useLayoutEffect(() => {
+    const v = view.current, next = v && follow(v.state, value, trace)
+    if (next) v.dispatch(next)
+  }, [value])
+
+  useImperativeHandle(api, () => ({
+    undo: () => { undo(view.current!); view.current!.focus() },
+    redo: () => { redo(view.current!); view.current!.focus() },
+    search: () => { openSearchPanel(view.current!) },
+    line: () => { const s = view.current!.state; return s.doc.lineAt(s.selection.main.head).number },
+    wrap: (before, after) => { const v = view.current!; surround(before, after)(v); if (/^\\(cite|ref)\{$/.test(before)) startCompletion(v) },
+    reveal: (h) => openHit(view.current!, h),
+    insert: (text) => { const v = view.current!, { from, to } = v.state.selection.main; snippet(text)(v, null, from, to); v.focus() },
+    tidy: async (plan) => {
+      const v = view.current!, { doc, selection } = v.state
+      const list = await plan(doc.toString(), selection.ranges.filter((r) => !r.empty).map((r) => { const a = doc.lineAt(r.from), b = doc.lineAt(r.to); return [a.number, b.from === r.to ? b.number - 1 : b.number] }))
+      if (!list?.length) return true
+      if (view.current !== v || v.state.doc !== doc || v.composing) return false
+      const changes = v.state.changes(list), now = v.state.selection
+      v.dispatch({
+        changes, selection: EditorSelection.create(now.ranges.map((r) => EditorSelection.range(changes.mapPos(r.anchor, 1), changes.mapPos(r.head, 1))), now.mainIndex),
+        effects: v.scrollSnapshot().map(changes) ?? [], annotations: isolateHistory.of('full'),
+      })
+      return true
+    },
+  }), [])
+
+  useEffect(() => {
+    const v = view.current
+    if (!v) return
+    v.dispatch(setDiagnostics(v.state, notes.filter((n) => n.line >= 1 && n.line <= v.state.doc.lines).map((n) => {
+      const l = v.state.doc.line(n.line)
+      return { from: l.from, to: l.to, severity: n.error ? 'error' as const : 'warning' as const, message: n.msg }
+    })))
+  }, [notes])
+
+  const checked = useRef(!!grammar)
+  useEffect(() => {
+    const v = view.current
+    if (!v) return
+    if (checked.current === !!grammar) { if (grammar) recheck(v); return }
+    checked.current = !!grammar
+    v.dispatch({ effects: speller.reconfigure(grammar ? checker(() => check.current!) : system) })
+  }, [grammar])
+
+  useEffect(() => {
+    const v = view.current
+    if (!v || !jump) return
+    const at = v.state.doc.line(Math.min(Math.max(1, jump.line), v.state.doc.lines)).from
+    v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) })
+    v.focus()
+  }, [jump])
+
+  return <div className="code" ref={host} />
+}

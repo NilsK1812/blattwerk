@@ -1,0 +1,25 @@
+{
+  "//": "Fixed versions of the programs inside the app. biber 2.17 is the only one that accepts the control files (3.8) of the biblatex 3.17 in Tectonic's bundle; 2.18 and 2.19 refuse them. Another system needs one more entry under `systems`.",
+  "bundle": "6ffe055852f8faf66c0acbe1a7fb27f87b869a90bad1204f3bf4d9683f597c7c",
+  "biblatex": "3.17",
+  "systems": {
+    "darwin-arm64": {
+      "tectonic": {
+        "version": "0.17.0",
+        "url": "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-apple-darwin.tar.gz",
+        "sha256": "a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667"
+      },
+      "biber": {
+        "version": "2.17",
+        "url": "https://downloads.sourceforge.net/project/biblatex-biber/biblatex-biber/2.17/binaries/MacOS/biber-darwin_universal.tar.gz",
+        "sha256": "182e1efa074d8a2a23a8893f2a22440d4e463cce55e4ed02076ac4c0ee0614b2",
+        "slice": "arm64"
+      },
+      "tex-fmt": {
+        "version": "0.6.0",
+        "url": "https://github.com/WGUNDERWOOD/tex-fmt/releases/download/v0.6.0/tex-fmt-aarch64-macos.tar.gz",
+        "sha256": "5e1e84eb040cf3b5ebfa3cda86b7fcbf7e76cc95d3ceef16646104df4c4290db"
+      }
+    }
+  }
+}

@@ -1,0 +1,50 @@
+appId: local.blattwerk.app
+productName: Blattwerk
+copyright: ''
+directories: { output: release, buildResources: electron/assets }
+# Everything is already bundled, so no packages have to be added.
+files: [dist/**, dist-mac/**, package.json, '!node_modules/**']
+asar: true
+# The start file is named here, so that package.json stays a plain web package.
+extraMetadata: { main: dist-mac/main.cjs }
+electronLanguages: [en, de]
+npmRebuild: false
+# The programs for real LaTeX, their packages and all licences lie outside of app.asar. Get them with electron/tools/fetch.mjs.
+extraResources:
+  - { from: electron/vendor/packages, to: tex/packages, filter: ['**/*'] }
+  - { from: electron/support, to: tex/support, filter: ['**/*'] }
+  - { from: electron/licenses, to: licenses, filter: ['**/*'] }
+  - { from: LICENSE, to: licenses/Blattwerk.txt }
+  - { from: THIRD-PARTY.md, to: licenses/Source code.txt }
+  # Only the few lines that talk to LanguageTool. The program itself and Java are downloaded when someone wants them.
+  - { from: electron/grammar/classes, to: grammar, filter: ['*.class'] }
+publish: null
+mac:
+  target: [{ target: dmg, arch: arm64 }]
+  category: public.app-category.productivity
+  icon: electron/assets/icon.icns
+  # Another system gets a section like this one, with its own folder of programs, for example linux-${arch}.
+  extraResources:
+    - { from: 'electron/vendor/darwin-${arch}', to: tex/bin, filter: [tectonic, biber, tex-fmt] }
+  # Fonts and styles are no programs. They are covered by the signature of the whole app.
+  signIgnore: ['/tex/packages/']
+  # Signed only for this Mac, without an Apple developer account.
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
+  extendInfo:
+    NSDocumentsFolderUsageDescription: Blattwerk speichert deine Projekte im Ordner Dokumente/Blattwerk.
+    NSDesktopFolderUsageDescription: Hier liegt ein Projektordner, den du in Blattwerk ausgewählt hast.
+    NSDownloadsFolderUsageDescription: Hier liegt ein Projektordner, den du in Blattwerk ausgewählt hast.
+    NSRemovableVolumesUsageDescription: Auf diesem Laufwerk liegt ein Projektordner, den du in Blattwerk ausgewählt hast.
+    NSNetworkVolumesUsageDescription: Auf diesem Laufwerk liegt ein Projektordner, den du in Blattwerk ausgewählt hast.
+    NSFileProviderDomainUsageDescription: Hier liegt ein Projektordner, den du in Blattwerk ausgewählt hast.
+dmg:
+  sign: false
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false

@@ -1,0 +1,5 @@
+%% Part of Blattwerk
+\ProvidesFile{tuphv.fd}
+\input{blattwerkfonts.def}
+\expandafter\ifx\csname Hv@scale\endcsname\relax\let\bw@scale\@empty\else\edef\bw@scale{s*[\csname Hv@scale\endcsname]}\fi
+\bw@family{phv}{\bw@scale}{texgyreheros-regular}{texgyreheros-italic}{texgyreheros-bold}{texgyreheros-bolditalic}

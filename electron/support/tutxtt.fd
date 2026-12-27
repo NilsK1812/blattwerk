@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tutxtt.fd}
+\input{blattwerkfonts.def}
+\bw@family{txtt}{}{texgyrecursor-regular}{texgyrecursor-italic}{texgyrecursor-bold}{texgyrecursor-bolditalic}

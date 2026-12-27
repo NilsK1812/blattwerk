@@ -1,0 +1,4 @@
+%% Part of Blattwerk
+\ProvidesFile{tuqag.fd}
+\input{blattwerkfonts.def}
+\bw@family{qag}{}{texgyreadventor-regular}{texgyreadventor-italic}{texgyreadventor-bold}{texgyreadventor-bolditalic}

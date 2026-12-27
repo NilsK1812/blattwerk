@@ -1,0 +1,17 @@
+# Installed packages
+node_modules/
+
+# Everything that a build makes again
+dist/
+dist-mac/
+release/
+
+# Programs and LaTeX packages that electron/tools/fetch.mjs downloads, one folder per system
+electron/vendor/
+
+# Test pictures, logs, secrets and what the systems leave behind
+.look/
+*.log
+.env*
+.DS_Store
+Thumbs.db
