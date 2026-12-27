@@ -20,7 +20,7 @@ function NewProject({ ask, openFolder }: { ask: (a: Ask) => void; openFolder: ()
   const t = useT()
   const input = useRef<HTMLInputElement>(null)
   const pick = (type: keyof typeof ACCEPT) => { input.current!.accept = ACCEPT[type]; input.current!.click() }
-  // The Mac app also asks where to put it.
+  // The app also asks where to put it.
   const add = (head: string, title: string, files: FileEntry[]) => { if (mac) ask({ kind: 'create', head, title, files }); else location.hash = `#/project/${addProject(title, files)}` }
   const take = async (f?: File) => {
     if (!f) return

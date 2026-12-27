@@ -24,7 +24,7 @@ import { languageOf, type Hit } from './latex/prose'
 import { join, Lookup, type Target } from './Lookup'
 import { figures, onlyPictures, packageAt, placePictures, takePicture, type Picture } from './pictures'
 
-/** Only the Mac app keeps earlier versions, so a browser never loads this part. */
+/** Only the app keeps earlier versions, so a browser never loads this part. */
 const History = lazy(() => import('./History'))
 
 type View = 'both' | 'code' | 'preview' | 'files'
@@ -101,7 +101,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   const result = useMemo(() => render(built.files, root, library), [built.files, root, library])
   const file = project.files.find((f) => f.name === current)
 
-  // ---- The real PDF, only in the Mac app
+  // ---- The real PDF, only in the app
   const [made, setMade] = useState<Built | null>(null)
   const [step, setStep] = useState<Step | null>(null)
   const [found, setFound] = useState<TexNote[]>([])
@@ -136,7 +136,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
     return mine.run
   }
   const stop = () => { if (!job.current) return; job.current.again = false; void mac?.cancel() }
-  // ---- Formatting the open file with tex-fmt, only in the Mac app
+  // ---- Formatting the open file with tex-fmt, only in the app
   const can = !!mac && !!file && file.data === undefined && canFormat(file.name)
   useEffect(() => { void mac?.formattable(can); return () => { void mac?.formattable(false) } }, [can])
   const [said, setSaid] = useState<{ file: string; text: string; bad: boolean } | null>(null)
@@ -267,7 +267,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   }
   const resting = useDeferredValue(project.files), tally = useMemo(() => count(resting, rootOf(resting, current)), [resting, current])
   const [goal, setGoal] = useGoal(project.id)
-  // ---- The grammar check, only in the Mac app
+  // ---- The grammar check, only in the app
   const speaks = useMemo(() => (mac ? languageOf(resting, rootOf(resting, current)) : undefined), [resting, current])
   const grammar = useGrammar(project.id, speaks), tex = !!file && file.data === undefined && /\.tex$/i.test(file.name), wanted = grammar.active && tex && grammar.report?.state !== 'failed' ? grammar.lang : null
   const check = useMemo<Check | null>(() => wanted && { lang: wanted, files: () => files.current, t, accept: grammar.accept, onReport: grammar.setReport, onIgnore: grammar.ignore, onWord: grammar.addWord, onOff: grammar.turnOff }, [wanted, grammar.set, project.id, lang])

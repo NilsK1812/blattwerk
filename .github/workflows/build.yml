@@ -4,7 +4,10 @@ on:
   push:
     branches: ['**']
     tags: ['v*']
+    # Texts alone need no build. A version tag always gets one.
+    paths-ignore: ['*.md', 'docs/**']
   pull_request:
+    paths-ignore: ['*.md', 'docs/**']
 
 # Nothing here may write, except the last job for a version tag.
 permissions:
@@ -21,20 +24,40 @@ defaults:
 jobs:
   build:
     name: ${{ matrix.name }}
+    # A pull request from a branch of this repository has already been built by the push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        # Another system is one more entry here, plus its programs in electron/tools/tools.json and its section in electron-builder.yml.
+        # Another system is one more entry here, plus its programs in electron/tools/tools.json, its section in electron-builder.yml and its part in electron/wall.
         include:
           - name: macos-arm64
             runner: macos-26
-            program: release/mac-arm64/Blattwerk.app/Contents/MacOS/Blattwerk
+            test: npm --prefix electron run check:app
             files: release/*.dmg
             caches: |
               ~/Library/Caches/electron
               ~/Library/Caches/electron-builder
+          # The older Ubuntu, so that the packages also run there. The next job tries the same files on the newer one.
+          - name: linux-x64
+            runner: ubuntu-22.04
+            test: xvfb-run -a npm --prefix electron run check:install -- release/*.deb && xvfb-run -a npm --prefix electron run check:install -- release/*.AppImage
+            files: |
+              release/*.deb
+              release/*.AppImage
+            caches: |
+              ~/.cache/electron
+              ~/.cache/electron-builder
+          - name: windows-x64
+            runner: windows-2022
+            test: npm --prefix electron run check:install -- release/*.exe
+            files: release/*.exe
+            caches: |
+              ~/AppData/Local/npm-cache
+              ~/AppData/Local/electron/Cache
+              ~/AppData/Local/electron-builder/Cache
     env:
       # npm would otherwise run the scripts with cmd on Windows.
       npm_config_script_shell: bash
@@ -63,7 +86,7 @@ jobs:
             electron/vendor/downloads
             electron/vendor/packages
             ${{ matrix.caches }}
-          key: ${{ matrix.name }}-${{ hashFiles('package-lock.json', 'electron/package-lock.json', 'electron/tools/tools.json', 'electron/tools/packages.sha256', 'electron/tools/samples.mjs', 'electron/tools/fetch.mjs', 'electron/support/**') }}
+          key: ${{ matrix.name }}-${{ hashFiles('package-lock.json', 'electron/package-lock.json', 'electron/tools/tools.json', 'electron/tools/packages.sha256', 'electron/tools/samples.mjs', 'electron/tools/fetch.mjs', 'electron/support/**', 'electron/wall/*.c') }}
 
       - name: Install packages
         run: npm ci && npm --prefix electron ci
@@ -74,19 +97,28 @@ jobs:
       - name: Get LaTeX, compared with its checksums
         run: npm --prefix electron run tools
 
+      # Starts with the attempts to break out of the wall. They are never skipped: where there is no wall, this fails.
       - name: Test
         run: npm --prefix electron run check
 
       - name: Build the app
         run: npm run dist
 
-      - name: Test the packed app with a real PDF
-        run: npm --prefix electron run check:app -- "$PROGRAM"
-        env:
-          PROGRAM: ${{ matrix.program }}
+      - name: Test the packed app
+        run: ${{ matrix.test }}
 
+      - name: Keep pictures and messages of a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-${{ matrix.name }}
+          path: release/check
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # The packages for Linux are always handed on, because the next job tries them.
       - name: Hand over the files
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
@@ -95,10 +127,56 @@ jobs:
           compression-level: 0
           retention-days: 1
 
+  # Newer versions of Ubuntu restrict what the sandbox and the wall need. Nothing is built again here.
+  ubuntu-24:
+    name: linux-x64 on Ubuntu 24.04
+    needs: build
+    # Also when only the Mac or Windows had trouble.
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-x64
+          path: release
+
+      - name: Install packages
+        run: npm ci --ignore-scripts && npm --prefix electron ci
+
+      # The very programs that are in the package, not new ones.
+      - name: Test the wall of the package
+        run: |
+          dpkg-deb -x release/*.deb unpacked
+          mkdir -p electron/vendor
+          cp -a unpacked/opt/Blattwerk/resources/tex/bin electron/vendor/linux-x64
+          npm --prefix electron run check
+
+      - name: Test the packed app
+        run: xvfb-run -a npm --prefix electron run check:install -- release/*.deb && xvfb-run -a npm --prefix electron run check:install -- release/*.AppImage
+
+      - name: Keep pictures and messages of a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-ubuntu-24
+          path: release/check
+          if-no-files-found: ignore
+          retention-days: 7
+
   draft:
     name: Draft of the release
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, ubuntu-24]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -107,6 +185,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: files
+          pattern: '{macos,linux,windows}-*'
           merge-multiple: true
 
       - name: Checksums
@@ -115,7 +194,7 @@ jobs:
 
       # Only a draft: someone has to look at it and publish it by hand.
       - name: Draft
-        run: gh release create "$GITHUB_REF_NAME" files/* SHA256SUMS.txt --draft --verify-tag --title "Blattwerk $GITHUB_REF_NAME" --notes "What is new is in CHANGELOG.md. How to open the app on another Mac is in the README."
+        run: gh release create "$GITHUB_REF_NAME" files/* SHA256SUMS.txt --draft --verify-tag --title "Blattwerk $GITHUB_REF_NAME" --notes "What is new is in CHANGELOG.md. How to install the app on each system, and why Windows and macOS warn, is in the README."
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

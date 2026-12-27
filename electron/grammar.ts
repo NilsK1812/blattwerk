@@ -77,7 +77,7 @@ export class Grammar {
       // Every system Blattwerk runs on brings a tar that can do this. What is in the archive is fixed by its checksum.
       const tar = MAC ? '/usr/bin/tar' : WIN ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/tar.exe') : 'tar'
       // For Windows Java comes as .zip, which its tar knows too.
-      await new Promise<void>((ok, fail) => spawn(tar, [WIN ? '-xf' : '-xzf', join(part, 'java.tar.gz'), '-C', join(part, 'java'), '--strip-components', '1'], { stdio: 'ignore', signal: stopper.signal, windowsHide: true }).on('error', fail).on('close', (c) => (c ? fail(new Error('tar')) : ok())))
+      await new Promise<void>((ok, fail) => spawn(tar, [WIN ? '-xf' : '-xzf', 'java.tar.gz', '-C', 'java', '--strip-components', '1'], { cwd: part, stdio: 'ignore', signal: stopper.signal, windowsHide: true }).on('error', fail).on('close', (c) => (c ? fail(new Error('tar')) : ok())))
       await fs.access(join(part, 'java', JAVA.program))
       await fs.rm(join(part, 'java.tar.gz'))
       stopper.signal.throwIfAborted()

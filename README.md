@@ -2,7 +2,7 @@
 
 *Deutsch: [README.de.md](README.de.md)*
 
-A LaTeX workspace for the Mac: your projects in one list, an editor, and next to it the finished PDF. Everything stays in normal folders on your computer. There is no account and no server.
+A LaTeX workspace for Mac, Linux and Windows: your projects in one list, an editor, and next to it the finished PDF. Everything stays in normal folders on your computer. There is no account and no server.
 
 ![The editor with a made-up sample text and its PDF](docs/editor-en.png)
 
@@ -15,7 +15,7 @@ Blattwerk is an independent project. It is not affiliated with, endorsed by or c
 - **Real PDFs** with LaTeX (Tectonic) and bibliographies (biber). No separate LaTeX installation is needed. Many common packages are included.
 - **A quick preview** while you type, and jumping between a place in the text and the same place in the PDF.
 - **Mistakes in plain words**, in English or German, with a click to the line.
-- **Your own folders**: projects lie in `~/Documents/Blattwerk` or wherever you choose. Other programs can open the same files.
+- **Your own folders**: projects lie in the folder `Blattwerk` in your documents, or wherever you choose. Other programs can open the same files.
 - **Earlier versions** of each project, to compare and bring back.
 - **Suggestions** for commands, labels and sources, search in all files, word count, code formatting.
 - **Sources by DOI or ISBN**, and a library that all projects can use.
@@ -24,15 +24,60 @@ Blattwerk is an independent project. It is not affiliated with, endorsed by or c
 
 ## Install
 
-You need a Mac with Apple Silicon (M1 or newer) and macOS 13 or newer. It has only been tested with macOS 27.
+Everything is on the Releases page of this repository.
 
-1. Download the `.dmg` file from the Releases page of this repository.
-2. Open it and drag Blattwerk onto Applications.
-3. The first time, follow the next section.
+| Your computer | File |
+| --- | --- |
+| Mac with Apple Silicon (M1 or newer), macOS 13 or newer; only tested with macOS 27 | `Blattwerk-1.0.0-arm64.dmg` |
+| Ubuntu 22.04 or newer, Debian 12 or newer, 64-bit Intel or AMD | `blattwerk_1.0.0_amd64.deb` |
+| Other Linux systems with a processor like that, Linux 5.13 or newer | `Blattwerk-1.0.0.AppImage` |
+| Windows 10 or 11, 64-bit Intel or AMD | `Blattwerk-1.0.0-x64-setup.exe` |
 
-If you want to be sure that the file arrived unchanged, open Terminal, type `shasum -a 256 ` (with a space at the end), drag the `.dmg` file into the window and press Return. The result has to be the one in `SHA256SUMS.txt` on the same Releases page.
+The versions for Linux and Windows are new. A release is only put together after GitHub has installed, used and removed them by itself on Ubuntu 22.04, Ubuntu 24.04 and Windows Server 2022. They have not been used on many real computers yet, so please report what does not work.
 
-### Opening it the first time
+If you want to be sure that a file arrived unchanged, compare its checksum with the one in `SHA256SUMS.txt` on the same page:
+
+- Mac: open Terminal, type `shasum -a 256 ` (with a space at the end), drag the file into the window and press Return.
+- Linux: `sha256sum` and the name of the file.
+- Windows: in PowerShell, `Get-FileHash` and the name of the file.
+
+### Mac
+
+1. Open the `.dmg` file and drag Blattwerk onto Applications.
+2. The first time, follow the section [Opening it the first time on a Mac](#opening-it-the-first-time-on-a-mac).
+
+### Linux
+
+**With the .deb package** (Ubuntu, Debian and their relatives), in the folder with the file:
+
+```sh
+sudo apt install ./blattwerk_1.0.0_amd64.deb
+```
+
+Blattwerk is then in the list of your apps. `sudo apt remove blattwerk` takes it away again.
+
+**With the AppImage:** allow it to run (right-click, Properties, or `chmod +x Blattwerk-1.0.0.AppImage`) and open it. It needs the C library glibc 2.35 or newer; on Fedora and its relatives, bibliographies also need the packages `libxcrypt-compat` and `libnsl`. On Ubuntu 24.04 and newer, use the .deb package instead: these versions only let programs build their sandbox that were installed properly. Blattwerk then says so and does not start; it never runs without the sandbox.
+
+### Windows
+
+1. Open the file `Blattwerk-1.0.0-x64-setup.exe`. It installs Blattwerk only for you and needs no administrator.
+2. **The app is not signed**, because that needs a paid certificate. So Windows does not know who made it, and SmartScreen shows “Windows protected your PC”. Only go on if you trust this source and the checksum is right: click **More info**, then **Run anyway**.
+
+You do not have to switch off SmartScreen, and you should not. If the button is missing, or Smart App Control of Windows 11 blocks the file, your computer does not allow unsigned programs; then Blattwerk can not be used there.
+
+To remove it: **Settings → Apps → Installed apps → Blattwerk → Uninstall**.
+
+### What stays when you remove it
+
+Your projects always stay, on every system. Settings, earlier versions and the grammar check stay too. If you do not need them any more, delete these folders by hand:
+
+| | Settings and earlier versions | What the app can load or make again |
+| --- | --- | --- |
+| Mac | `~/Library/Application Support/Blattwerk` | `~/Library/Caches/Blattwerk` |
+| Linux | `~/.config/Blattwerk` | `~/.cache/Blattwerk` |
+| Windows | `%APPDATA%\Blattwerk` | `%LOCALAPPDATA%\Blattwerk` |
+
+### Opening it the first time on a Mac
 
 **Blattwerk is not notarized by Apple.** That needs a paid Apple developer account. So Apple has not checked the app for malware, and macOS blocks it at first when it was downloaded. Only open it if you trust this source. You can also [build it yourself](#build-it-yourself); on the Mac where you build it, it opens without this step.
 
@@ -51,14 +96,14 @@ Apple's own description: [Open a Mac app from an unknown developer](https://supp
 
 ## Build it yourself
 
-You need a Mac with Apple Silicon, [Node.js](https://nodejs.org) 22.12 or newer (tested with 26), internet and about 3 GB of free space. In Terminal, in the folder of this repository:
+You need [Node.js](https://nodejs.org) 22.12 or newer (tested with 26), internet and about 3 GB of free space. Each system builds its own packages: a Mac with Apple Silicon, Linux with `gcc`, or Windows with the `gcc` of [MinGW-w64](https://www.mingw-w64.org) in the path. In a terminal, in the folder of this repository:
 
 ```sh
 npm ci
 npm run dist
 ```
 
-The first time takes a few minutes, because LaTeX and its packages are downloaded and compared with fixed checksums. Afterwards the app is in `release/mac-arm64/` and the file to pass on is `release/Blattwerk-1.0.0-arm64.dmg`.
+The first time takes a few minutes, because LaTeX and its packages are downloaded and compared with fixed checksums. Afterwards the files to pass on are in `release/`.
 
 To test it:
 
@@ -67,7 +112,7 @@ npm --prefix electron run check
 npm --prefix electron run check:app
 ```
 
-The second line starts the finished app with an empty test folder and makes a real PDF with a bibliography. Your own documents are not touched.
+The first line also tries to break out of the protection around LaTeX. The second one starts the finished app with an empty test folder and uses it like a person would; on Linux and Windows, add ` -- ` and the path of the program at its end. Your own documents are not touched.
 
 There is also a version for the browser, with the quick preview but without real LaTeX: `npm ci`, `npm run build`, then serve the folder `dist` with any static web server, for example `npx serve dist`.
 
@@ -85,12 +130,14 @@ Blattwerk has no account, no statistics, no advertising and no automatic updates
 
 As with every connection, these servers see your internet address. Links that you click open in your browser. The browser version makes no connections of its own.
 
-If your project folder is in iCloud or another cloud, that service handles your files as usual.
+If your project folder is in iCloud, OneDrive or another cloud, that service handles your files as usual.
 
 ## Limits
 
-- Only for Macs with Apple Silicon so far. Linux and Windows are prepared for, but there are no programs and tests for them yet.
-- Not notarized by Apple, see above.
+- Only for Macs with Apple Silicon and for Linux and Windows with a 64-bit Intel or AMD processor.
+- Not notarized by Apple and not signed for Windows, see above.
+- On Linux and Windows misspelled words are only marked after you have set up the grammar check. The Mac has a spelling check of its own.
+- The protection around LaTeX is built differently on each system. What it holds back, and where it has gaps, is in [SECURITY.md](SECURITY.md).
 - No working together at the same time and no sync of its own.
 - The packages are those of TeX Live 2022. A document that needs newer ones may not work.
 - Packages that start other programs, such as `minted`, do not work. This is on purpose: documents can not start programs or read your other files.

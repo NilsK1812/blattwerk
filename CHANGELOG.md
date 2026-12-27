@@ -1,5 +1,12 @@
 # Changes
 
+## Not released yet
+
+- For Linux (.deb and AppImage, x64) and Windows 10 and 11 (installer without administrator, x64), with the same functions as on the Mac
+- A wall around LaTeX, biber, tex-fmt and LanguageTool on Linux (Landlock and seccomp) and Windows (AppContainer); without it the app asks before anything runs
+- Folders, keys, menus and words as usual on each system; file names that every system can hold
+- On every system biber can no longer use the internet while LaTeX loads packages, and LaTeX ends at once when the app crashes
+
 ## 1.0.0
 
 First version.

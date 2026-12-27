@@ -20,7 +20,7 @@ const useWhere = () => {
   return { where, look }
 }
 
-/** A new project: its name and, in the Mac app, its place. */
+/** A new project: its name and, in the app, its place. */
 export function Create({ head, title = '', files, onClose }: { head: string; title?: string; files: (title: string) => FileEntry[]; onClose: () => void }) {
   const t = useT(), { where } = useWhere()
   const [spot, setSpot] = useState<Spot | null>(null)

@@ -1,4 +1,4 @@
-/** What the Mac app tells about a real LaTeX run, and how it is put into words. */
+/** What the app tells about a real LaTeX run, and how it is put into words. */
 import { here } from './i18n'
 export type Kind =
   | 'undefined' | 'package' | 'offline' | 'missing' | 'picture' | 'ended' | 'noend' | 'open' | 'paragraph' | 'extra' | 'environment' | 'math' | 'brace' | 'alignment' | 'number' | 'item' | 'double'

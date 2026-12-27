@@ -9,6 +9,7 @@
     "tools": "node tools/fetch.mjs",
     "check": "node tools/wall.check.mjs && node tools/format.check.mjs && node tools/places.check.mjs && node tools/prose.check.mjs",
     "check:app": "node tools/app.check.mjs",
+    "check:install": "node tools/install.check.mjs",
     "dist": "npm run build && npm run tools && install-electron && node tools/pack.mjs"
   },
   "devDependencies": {

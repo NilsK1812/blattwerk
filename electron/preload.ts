@@ -1,4 +1,4 @@
-/** The only door between the page and the Mac: these few calls, nothing else. */
+/** The only door between the page and the computer: these few calls, nothing else. */
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Bridge } from '../src/mac'
 import type { GrammarState } from '../src/mac'

@@ -1,6 +1,6 @@
 /**
- * Collects the licences of everything that comes with the Mac app into electron/licenses. Only needed again when tools.json
- * or packages.sha256 change; the result belongs to the source. Usage: node tools/licenses.mjs [tectonic|biber|packages|interface|tex-fmt ...], without a name all of
+ * Collects the licences of everything that comes with the app into electron/licenses. Only needed again when tools.json
+ * or packages.sha256 change; the result belongs to the source. Usage: node tools/licenses.mjs [tectonic|biber|packages|interface|tex-fmt|systems ...], without a name all of
  * them. biber needs BIBER, the folder biber unpacked itself into. Where the source code lies stands in THIRD-PARTY.md.
  */
 import { execFileSync } from 'node:child_process'
@@ -111,5 +111,28 @@ function web() {
   console.log('interface:', out.length)
 }
 
-const parts = { tectonic, biber: biberPart, packages, interface: async () => web(), 'tex-fmt': texFmt }
+/** What only the packages for Linux and Windows bring along: other libraries in biber, the start of the AppImage, the installer. */
+async function others() {
+  const git = 'https://raw.githubusercontent.com', x11 = (name) => text(`https://gitlab.freedesktop.org/xorg/lib/${name}/-/raw/master/COPYING`)
+  const [ssl, gcc, mingw, threads, musl, run, squash, zstd, nsis, lgpl3, xss, xtst] = await Promise.all([SPDX('OpenSSL'), SPDX('GCC-exception-3.1'), text(`${git}/mingw-w64/mingw-w64/master/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt`), text(`${git}/mingw-w64/mingw-w64/master/mingw-w64-libraries/winpthreads/COPYING`), text(`${git}/kraj/musl/master/COPYRIGHT`), text(`${git}/AppImage/type2-runtime/main/LICENSE`), text(`${git}/vasi/squashfuse/master/LICENSE`), text(`${git}/facebook/zstd/dev/LICENSE`), text(`${git}/NSIS-Dev/nsis/master/COPYING`), SPDX('LGPL-3.0-only'), x11('libxscrnsaver'), x11('libxtst')])
+  writeFileSync(join(TO, 'Linux and Windows.txt'), [
+    `What only the packages for Linux and Windows contain. Tectonic, biber, tex-fmt and the interface have their own files.
+The GNU GPL 3, the GNU LGPL 2.1 and the licence of zlib stand in biber.txt.
+
+biber for Linux: Perl 5.32.0, OpenSSL 0.9.8o (OpenSSL and SSLeay licences), libxml2, libxslt, zlib 1.2.8, btparse, SQLite
+biber for Windows: Perl 5.32 of Strawberry Perl, OpenSSL 1.1.1g (OpenSSL and SSLeay licences), libxml2, libxslt, GNU libiconv, liblzma, zlib 1.2.11, btparse, SQLite,
+    libgcc and libstdc++ (GNU GPL 3 with the GCC Runtime Library Exception), winpthreads
+wall for Windows, Blattwerk's own program (MIT): parts of the MinGW-w64 runtime and of libgcc
+Tectonic and tex-fmt for Linux: the C library musl
+vcruntime140.dll for Windows: part of the Microsoft Visual C++ runtime, unchanged, as a file that may be passed on with a program under the licence terms of Microsoft Visual Studio
+AppImage: type2-runtime 20251108 with musl, libfuse (GNU LGPL 2.1), squashfuse, zstd and zlib, and in usr/lib: libXss and libXtst (MIT), libnotify and GConf (GNU LGPL 2 or later),
+    libappindicator (GNU LGPL 2.1 or 3), libindicator (GNU GPL 3)
+Installer for Windows: NSIS
+Electron for Linux and Windows brings its licences in the folder of the app: LICENSE.electron.txt and LICENSES.chromium.html`,
+    `OpenSSL and SSLeay\n\n${ssl}`, `GCC Runtime Library Exception\n\n${gcc}`, `MinGW-w64 runtime\n\n${mingw}`, `winpthreads\n\n${threads}`, `musl\n\n${musl}`, `AppImage type2-runtime\n\n${run}`, `squashfuse\n\n${squash}`, `zstd\n\n${zstd}`, `NSIS\n\n${nsis}`, `libXss\n\n${xss}`, `libXtst\n\n${xtst}`, `GNU LGPL 3\n\n${lgpl3}`,
+  ].join(LINE))
+  console.log('systems: written')
+}
+
+const parts = { systems: others, tectonic, biber: biberPart, packages, interface: async () => web(), 'tex-fmt': texFmt }
 for (const r of await Promise.allSettled((wanted.length ? wanted : Object.keys(parts)).map((n) => parts[n]()))) if (r.status === 'rejected') { console.error('MISSING', r.reason); process.exitCode = 1 }

@@ -270,7 +270,7 @@ const de: Record<string, string> = {
   'The preview knows the common parts of LaTeX but is not a complete LaTeX program. Commands it does not know are listed under “Notes”.': 'Die Vorschau kennt die gängigen Teile von LaTeX, ist aber kein vollständiges LaTeX-Programm. Unbekannte Befehle stehen unter „Hinweise“.',
 }
 
-/** Texts that are different in the Mac app: English, German. */
+/** Texts that are different in the app: English, German. */
 const onMac: Record<string, [string, string]> = {
   'Your projects are stored only in this browser. Open the menu with your name and choose “Export backup (.zip)” from time to time: the file holds all projects, tags and your library. “Import backup (.zip)” brings them back without overwriting anything.': ['Your projects are normal folders, usually in Documents/Blattwerk. “Export backup (.zip)” in the menu with your name puts all projects, tags and your library into one file. “Import backup (.zip)” brings them back without overwriting anything, also from the version in the browser.', 'Deine Projekte sind normale Ordner, meist unter Dokumente/Blattwerk. „Backup exportieren (.zip)“ im Menü mit deinem Namen legt alle Projekte, Tags und deine Bibliothek in eine Datei. „Backup importieren (.zip)“ holt sie zurück, ohne etwas zu überschreiben, auch aus der Version im Browser.'],
   '“Download PDF” opens the print window of your browser. Choose “Save as PDF” there.': ['“Recompile” (⌘S or ⌘Enter) lets real LaTeX typeset your project and shows the PDF on the right. “Save as PDF” saves exactly this PDF. The common packages are part of the app; others are downloaded once when a document needs them.', '„Neu erstellen“ (⌘S oder ⌘Enter) lässt dein Projekt von echtem LaTeX setzen und zeigt das PDF rechts an. „Als PDF sichern“ sichert genau dieses PDF. Die gängigen Pakete stecken in der App; andere werden einmal geladen, wenn ein Dokument sie braucht.'],
@@ -297,7 +297,7 @@ const ELSEWHERE: [RegExp, string, string][] = [
   // Chromium would get its word lists from a server on these systems, so there is no spelling without LanguageTool.
   [/ macOS (checks the spelling|prüft die Rechtschreibung)\./, '', ''], [/ (Until you restart it, macOS checks the spelling|Bis du es neu startest, prüft macOS die Rechtschreibung)\./, '', ''],
   [/Show in Finder/, 'Show in File Explorer', 'Show in file manager'], [/Im Finder zeigen/, 'Im Explorer zeigen', 'Im Dateimanager zeigen'],
-  [/⌘V (or|oder) (Ctrl|Strg)\+V/, 'Ctrl+V', 'Ctrl+V'], [/⇧⌘/g, 'Ctrl+Shift+', 'Ctrl+Shift+'], [/⌘/g, 'Ctrl+', 'Ctrl+'],
+  [/⌘V (or|oder) (Ctrl|Strg)\+V/, 'Ctrl+V', 'Ctrl+V'], [/⇧⌘/g, 'Ctrl+Shift+', 'Ctrl+Shift+'], [/⌘/g, 'Ctrl+', 'Ctrl+'], [/⌥/g, 'Alt+', 'Alt+'],
   [/macOS Trash|Trash of the Mac/g, 'Recycle Bin', 'Trash of the system'], [/macOS-Papierkorb/g, 'Papierkorb', 'Papierkorb des Systems'], [/iCloud/g, 'OneDrive', 'the cloud'],
   [/(this|diesem|diesen|dieser) Mac\b/g, '$1 computer', '$1 computer'], [/(diese[mnr]) computer/g, '$1 Computer', '$1 Computer'],
 ]

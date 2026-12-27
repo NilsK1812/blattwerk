@@ -10,9 +10,12 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 assert.ok(process.env.CI, 'This check installs and removes programs. It is only for the computers of GitHub.')
-const HERE = dirname(fileURLToPath(import.meta.url)), file = resolve(process.argv[2] ?? ''), kind = /\.[^.]+$/.exec(file)?.[0]
+const HERE = dirname(fileURLToPath(import.meta.url)), file = resolve(HERE, '../..', process.argv[2] ?? ''), kind = /\.[^.]+$/.exec(file)?.[0]
 const { LOCALAPPDATA = '', APPDATA = '' } = process.env, home = homedir()
 const run = (program, ...args) => execFileSync(program, args, { stdio: 'inherit' }), wait = (ms) => new Promise((done) => setTimeout(done, ms))
+/** Since 24.04 Ubuntu only lets programs build a sandbox that are registered with it. The check always has this rule on, whatever this computer had. */
+const RULE = 'kernel.apparmor_restrict_unprivileged_userns', strict = process.platform === 'linux' && /^ID=ubuntu$/m.test(readFileSync('/etc/os-release', 'utf8')) && Number(/^VERSION_ID="?([\d.]+)/m.exec(readFileSync('/etc/os-release', 'utf8'))[1]) >= 24
+const rule = (on) => { if (strict) run('sudo', 'sysctl', '-w', `${RULE}=${on}`) }
 const use = (program) => run(process.execPath, join(HERE, 'app.check.mjs'), program)
 
 // What a person has when the app is removed: a project, settings, versions.
@@ -23,22 +26,23 @@ const stays = () => { for (const f of kept) assert.equal(readFileSync(f, 'utf8')
 
 if (kind === '.deb') {
   const parts = ['/opt/Blattwerk', '/usr/bin/blattwerk', '/usr/share/applications/blattwerk.desktop'], profile = '/etc/apparmor.d/blattwerk'
-  run('sudo', 'apt-get', 'install', '-y', file)
+  rule(1); run('sudo', 'apt-get', 'install', '-y', file)
   for (const p of parts) assert.ok(existsSync(p), `${p} is missing`)
-  if (existsSync('/proc/sys/kernel/apparmor_restrict_unprivileged_userns')) assert.ok(existsSync(profile), 'Without its AppArmor profile the app can not start here.')
+  if (strict) assert.ok(existsSync(profile), 'Without its AppArmor profile the app can not start here.')
   use('/opt/Blattwerk/blattwerk')
   run('sudo', 'apt-get', 'purge', '-y', 'blattwerk')
   for (const p of [...parts, profile]) assert.ok(!existsSync(p), `${p} was left behind`)
 } else if (kind === '.AppImage') {
   chmodSync(file, 0o755)
-  const rule = 'kernel.apparmor_restrict_unprivileged_userns', at = `/proc/sys/${rule.replaceAll('.', '/')}`
-  if (existsSync(at)) {
-    // Newer versions of Ubuntu let no AppImage build the sandbox. The app must then say so and end, and never start without it.
-    run('sudo', 'sysctl', '-w', `${rule}=1`)
+  // What a desktop has anyway: with it the file opens itself.
+  run('sudo', 'apt-get', 'install', '-y', 'fuse3')
+  if (strict) {
+    // An AppImage can not be registered. The app must then say so and end, and never start without its sandbox.
+    rule(1)
     const no = spawnSync(file, [], { env: { ...process.env, BLATTWERK_HOME: join(home, 'no-sandbox') }, encoding: 'utf8', timeout: 60_000 })
     assert.equal(no.status, 1, `It should have ended by itself: ${no.signal} ${no.stderr}`); assert.match(no.stderr, /sandbox/i)
     assert.ok(!existsSync(join(home, 'no-sandbox/Documents')), 'It started without the sandbox.')
-    run('sudo', 'sysctl', '-w', `${rule}=0`)
+    rule(0)
   }
   use(file)
 } else if (kind === '.exe') {

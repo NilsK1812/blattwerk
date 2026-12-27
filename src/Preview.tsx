@@ -5,7 +5,7 @@ import { paginate } from './latex/pages'
 import type { Result } from './latex/render'
 import type { Built } from './tex'
 
-/** Only the Mac app makes real PDFs, so a browser never loads this part. */
+/** Only the app makes real PDFs, so a browser never loads this part. */
 const PdfView = lazy(() => import('./PdfView'))
 /** The real PDF. `running` tells what LaTeX is doing right now. */
 export interface Real { on: boolean; built: Built | null; running: string; onSwitch: (on: boolean) => void; onCancel: () => void }

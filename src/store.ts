@@ -20,7 +20,7 @@ export interface Project {
   trashed?: boolean
   tags: string[]
   files: FileEntry[]
-  /** Only in the Mac app, and only told by it. `place`: where the folder is, if not where new ones go. `away`: it can not be reached. */
+  /** Only in the app, and only told by it. `place`: where the folder is, if not where new ones go. `away`: it can not be reached. */
   place?: string
   away?: boolean
   /** For a new project: the key of a folder the person has chosen. */
@@ -179,7 +179,7 @@ async function fetchNew() {
 }
 channel?.addEventListener('message', () => queue(fetchNew))
 
-// ---- The Mac app: real files instead of the browser's storage
+// ---- The app: real files instead of the browser's storage
 export interface Held { id: string; name: string; theirs: FileEntry | null }
 /** Files that were changed here and by another program. They are not written until the person has decided. */
 let held: Held[] = []
@@ -236,7 +236,7 @@ export function decide(h: Held, choice: 'mine' | 'theirs' | 'both') {
   })
   else update((d) => ({ ...d }))
 }
-/** Has the Mac app do something with folders and takes over what came of it. Everything typed so far is stored first. */
+/** Has the app do something with folders and takes over what came of it. Everything typed so far is stored first. */
 export const onDisk = (run: () => Promise<Placed>) => new Promise<Placed>((ok) => {
   queue(save)
   queue(async () => {

@@ -65,8 +65,10 @@ win:
     - { from: 'electron/vendor/win32-${arch}', to: tex/bin, filter: [tectonic.exe, biber.exe, tex-fmt.exe, vcruntime140.dll, wall.exe, path/**] }
 nsis:
   # Only for the person who installs it, so nobody has to be an administrator.
+  artifactName: Blattwerk-${version}-${arch}-setup.${ext}
   oneClick: true
   perMachine: false
+  packElevateHelper: false
   # Projects, settings and versions stay when the app is removed.
   deleteAppDataOnUninstall: false
   include: electron/assets/installer.nsh

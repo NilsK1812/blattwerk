@@ -1,4 +1,4 @@
-/** The connection to the Mac app. In a normal browser `mac` is undefined and nothing here does anything. */
+/** The connection to the app. In a normal browser `mac` is undefined and nothing here does anything. */
 import { useEffect, useRef } from 'react'
 import type { Data, FileEntry, Prefs } from './store'
 import type { Id, Looked } from './latex/lookup'
