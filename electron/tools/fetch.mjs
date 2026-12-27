@@ -45,7 +45,7 @@ for (const [name, t] of Object.entries(tools)) {
   const raw = readFileSync(join(tmp, t.file ?? name + exe))
   writeFileSync(to, t.slice ? slice(raw, t.slice) : raw)
   chmodSync(to, 0o755)
-  rmSync(tmp, { recursive: true })
+  rmSync(tmp, { recursive: true, maxRetries: 5 })
   writeFileSync(mark, `${t.sha256} ${sha(to)}`)
   console.log(`${name} ${t.version}: checked and unpacked`)
 }
@@ -69,7 +69,7 @@ if (process.platform === 'darwin') for (const name of Object.keys(tools)) {
 // ---- Packages: typeset the samples and keep what Tectonic fetched for them
 const packs = join(VENDOR, 'packages'), files = (dir) => (existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String).filter((f) => statSync(join(dir, f)).isFile()) : [])
 /** The start file of LaTeX is made on this computer, so only downloaded files are compared. */
-const listed = () => files(join(packs, 'bundles')).filter((f) => !/\.(lock|prefetch)$/.test(f)).sort().map((f) => `${sha(join(packs, 'bundles', f))}  ${f.replaceAll('\\', '/')}`).join('\n') + '\n'
+const listed = () => files(join(packs, 'bundles')).filter((f) => !/\.(lock|prefetch)$/.test(f)).map((f) => f.replaceAll('\\', '/')).sort().map((f) => `${sha(join(packs, 'bundles', f))}  ${f}`).join('\n') + '\n'
 const whole = () => existsSync(LIST) && files(join(packs, 'formats')).length > 0 && listed() === readFileSync(LIST, 'utf8')
 if (whole() && !UPDATE) console.log('packages: ready')
 else {
@@ -85,14 +85,14 @@ else {
     for (let n = 1; ; n++) try { await promisify(execFile)(join(bin, `tectonic${exe}`), ['-X', 'compile', '--untrusted', '--keep-logs', 'main.tex'], { cwd: dir, env, maxBuffer: 1e8 }); return } catch (e) {
       // A run that lost the connection can simply be repeated.
       if (n < 3 && /network|download/i.test(e.stderr.slice(-3000))) continue
-      failed.push(`${name}: ${/^error: .*/m.exec(e.stderr)?.[0] ?? e.message}`); return
+      failed.push(`${name}: ended with ${e.code ?? e.signal}\n${`${e.stdout}\n${e.stderr}`.trim().slice(-2000)}`); return
     }
   }
   await set(names[0])
   const rest = names.slice(1)
   await Promise.all(Array.from({ length: Math.max(1, Math.min(6, cpus().length - 2)) }, async () => { while (rest.length) await set(rest.shift()) }))
   if (failed.length) stop(`Some samples could not be typeset. Is there an internet connection?\n  ${failed.join('\n  ')}\n  (kept in ${tmp})`)
-  rmSync(tmp, { recursive: true })
+  rmSync(tmp, { recursive: true, maxRetries: 5 })
   if (!files(join(packs, 'bundles')).some((f) => f.includes(bundle))) stop('Tectonic now uses another package collection. biber has to be checked against it again.')
   if (UPDATE) writeFileSync(LIST, listed())
   else if (!whole()) {

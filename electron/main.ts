@@ -3,7 +3,7 @@ import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { basename, extname, isAbsolute, join, normalize } from 'node:path'
 import { Disk, putWhole } from './disk'
-import { EXE, MAC, setWall, WIN } from './wall'
+import { EXE, MAC, setLog, setWall, WIN } from './wall'
 import { fit } from '../src/names'
 import { Tex } from './tex'
 import { format } from './format'
@@ -27,6 +27,7 @@ const ROOT = TEST ? join(TEST, 'Documents/Blattwerk') : join(app.getPath('docume
 const CACHE = join(TEST ? join(TEST, AGAIN) : (WIN ? process.env.LOCALAPPDATA : MAC ? '' : process.env.XDG_CACHE_HOME) || join(app.getPath('home'), AGAIN), 'Blattwerk')
 const DOWNLOADS = TEST ? join(TEST, 'Downloads') : app.getPath('downloads')
 app.setPath('userData', OWN)
+if (TEST && process.env.BLATTWERK_LOG) setLog(process.env.BLATTWERK_LOG)
 if (WIN) app.setAppUserModelId('local.blattwerk.app')
 /** The packed AppImage adds this switch by itself where the system does not let Chromium build its sandbox. Blattwerk never runs without it. */
 const BARE = app.commandLine.hasSwitch('no-sandbox') || !!process.env.ELECTRON_DISABLE_SANDBOX

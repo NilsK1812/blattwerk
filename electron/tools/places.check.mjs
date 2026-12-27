@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { spawn } from 'node:child_process'
+import { rm } from 'node:fs/promises'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +16,7 @@ const { Disk } = await import(pathToFileURL(out)), { forbidden } = await import(
 const shown = (...path) => (WIN ? join(HOME, ...path) : ['~', ...path].join('/'))
 const HOME = join(top, 'home'), ROOT = join(HOME, 'Documents/Blattwerk'), OWN = join(HOME, MAC ? 'Library/Application Support/Blattwerk' : WIN ? 'AppData/Roaming/Blattwerk' : '.config/Blattwerk'), BIN = join(top, 'bin'), UNI = join(HOME, 'Uni')
 for (const d of [HOME, BIN, UNI, ROOT]) mkdirSync(d, { recursive: true })
-let bins = 0, broken = false
+let bins = 0, broken = false, d
 const open = async () => { const d = new Disk(ROOT, OWN, HOME, async (p) => { if (broken) throw new Error('no trash'); renameSync(p, join(BIN, `${++bins}`)) }, () => {}); await d.load(); return d }
 const make = (dir, files) => { for (const [n, s] of Object.entries(files)) { mkdirSync(join(dir, n, '..'), { recursive: true }); writeFileSync(join(dir, n), s) } }
 const tree = (dir) => readdirSync(dir, { recursive: true }).map(String).sort().map((n) => { const p = join(dir, n), s = statSync(p); return s.isFile() ? `${n}:${readFileSync(p)}:${s.mtimeMs}` : n }).join('\n')
@@ -41,7 +42,7 @@ try {
   const { ino } = statSync(join(ROOT, 'Alt'))
   make(OWN, { 'projects.json': JSON.stringify({ version: 1, tags: [{ id: 't1', name: 'Uni', color: '#123456' }], projects: [
     { id: 'gone-long-ago', folder: 'Weg', ino: '1', title: 'Weg', created: 5, modified: 5, archived: false, trashed: false, tags: [] }, { id: 'old-1', folder: 'Alt', ino: String(ino), title: 'Alt: schön', created: 5, modified: 6, archived: false, trashed: false, tags: ['t1'] }] }) })
-  let d = await open()
+  d = await open()
   assert.deepEqual(d.data.projects.map((p) => [p.id, p.title, p.tags.join(), p.modified, p.place, p.away]), [['old-1', 'Alt: schön', 't1', 6, undefined, undefined]])
 
   // Opening a folder changes nothing in it
@@ -91,6 +92,7 @@ try {
   assert.equal((await d.save(fresh('n3', 'Nirgends', { into: 'unknown' }))).problem, 'away'); assert.ok(!titled(d, 'Nirgends'))
   await assert.rejects(d.save(change('n1', { place: '/etc' })))
   // While that folder is away, the usual one takes over
+  if (WIN) d.close() // there nobody can rename a folder while something in it is watched
   renameSync(B, join(HOME, 'Zz')); await d.scan(); assert.deepEqual([(await d.where()).away, (await d.where()).dir], [true, ROOT]); await d.save(fresh('n4', 'Ersatz')); assert.ok(existsSync(join(ROOT, 'Ersatz'))); renameSync(join(HOME, 'Zz'), B); await d.scan(); assert.ok(!d.data.projects.some((p) => p.away))
   // Into the Trash with all files
   await d.save({ ...NONE, gone: ['n2'] }); assert.ok(!existsSync(join(UNI, 'Woanders'))); assert.equal(readFileSync(join(BIN, String(bins), 'main.tex'), 'utf8'), 'Woanders')
@@ -103,7 +105,8 @@ try {
     const E = join(UNI, 'Gesperrt'); make(E, { 'main.tex': 'alt', 'CaSe.tex': 'x' }); const { id: locked } = await d.open(E), file = join(E, 'main.tex')
     const hold = async (ms, name, now) => {
       const child = spawn('powershell', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${file}','Open','Read','None');'held';Start-Sleep -Milliseconds ${ms};$f.Close()`], { stdio: ['ignore', 'pipe', 'inherit'] })
-      await new Promise((ok) => child.stdout.once('data', ok)); const got = await d.save(change(locked, {}, [{ name, was: text(name, readName), now: text(name, now) }])); await new Promise((ok) => child.once('exit', ok)); return got
+      const over = new Promise((ok) => child.once('exit', ok)) // it may end before the text is saved
+      await new Promise((ok, no) => { child.on('error', no); child.stdout.once('data', ok); void over.then((c) => no(new Error(`PowerShell did not hold the file: ${c}`))) }); const got = await d.save(change(locked, {}, [{ name, was: text(name, readName), now: text(name, now) }])); await over; return got
     }
     let readName = 'alt'; assert.equal((await hold(700, 'main.tex', 'neu')).problem, undefined); assert.equal(readFileSync(file, 'utf8'), 'neu')
     readName = 'neu'; const got = await hold(6000, 'main.tex', 'neuer'); assert.ok(got.problem); assert.equal(readFileSync(file, 'utf8'), 'neu'); assert.deepEqual(readdirSync(E).sort(), ['CaSe.tex', 'main.tex'])
@@ -128,5 +131,5 @@ try {
   }
   d.close()
   console.log('Places: all fine')
-} finally { rmSync(top, { recursive: true, force: true }) }
+} finally { d?.close(); await rm(top, { recursive: true, force: true, maxRetries: 5 }) }
 process.exit(0)

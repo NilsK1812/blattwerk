@@ -32,7 +32,7 @@ static int connects(int port) {
 static int lists(const char *path) { char all[1024]; WIN32_FIND_DATAA d; snprintf(all, sizeof all, "%s\\*", path); HANDLE h = FindFirstFileA(all, &d); if (h == INVALID_HANDLE_VALUE) return 0; FindClose(h); return 1; }
 /* It counts as started only if it got to do something: `cmd /c exit 7`. */
 static int starts(const char *program) {
-  char line[1024]; STARTUPINFOA s = { sizeof s }; PROCESS_INFORMATION p; DWORD code = 0;
+  char line[1024]; STARTUPINFOA s = { .cb = sizeof s }; PROCESS_INFORMATION p; DWORD code = 0;
   snprintf(line, sizeof line, "\"%s\" /c exit 7", program);
   if (!CreateProcessA(program, line, NULL, NULL, FALSE, 0, NULL, NULL, &s, &p)) return 0;
   WaitForSingleObject(p.hProcess, 10000); GetExitCodeProcess(p.hProcess, &code); CloseHandle(p.hProcess); CloseHandle(p.hThread);
@@ -76,7 +76,10 @@ int main(int n, char **arg) {
     }
     if (!strcmp(line, "child")) {
 #ifdef _WIN32
-      _spawnlp(_P_WAIT, x, x, "x", NULL);
+      /* Like Tectonic: a program of that name beside this one comes before those of the path. */
+      char beside[1024];
+      snprintf(beside, sizeof beside, "%.*s%s.exe", (int)(file - arg[0]), arg[0], x);
+      _spawnlp(_P_WAIT, GetFileAttributesA(beside) != INVALID_FILE_ATTRIBUTES ? beside : x, x, "x", NULL);
 #else
       const pid_t child = fork();
       if (!child) { execlp(x, x, "x", (char *)NULL); _exit(1); }

@@ -13,7 +13,7 @@ import { readAnswer, REST, type Found, type Lang } from '../src/latex/prose'
 import type { GrammarState } from '../src/mac'
 import { place } from './disk'
 import { closed } from './lookup'
-import { behind, guarded, MAC, WIN } from './wall'
+import { behind, guarded, heard, log, MAC, WIN } from './wall'
 
 const HOSTS = ['repo1.maven.org', 'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']
 const JAVA = (list.java.systems as Record<string, { url: string; size: number; sha256: string; program: string } | undefined>)[`${process.platform}-${process.arch}`]
@@ -156,7 +156,7 @@ export class Grammar {
     const up = new Set<string>()
     for (const p of [home, bridge]) for (let d = dirname(p); d !== dirname(d); d = dirname(d)) up.add(d)
     const [command, all] = MAC ? ['/usr/bin/sandbox-exec', [...Object.entries({ JAVA: java, HOME: home, BRIDGE: bridge, TMP: tmp, ...Object.fromEntries([...up].map((d, i) => [`UP${i}`, d])) }).flatMap(([k, v]) => ['-D', `${k}=${v}`]), '-p', WALL(up.size), java, ...args]] : behind({ read: [home, bridge], write: [tmp], run: [java] }, java, args)
-    const child = this.child = spawn(command, all, { cwd: home, env: { HOME: tmp, ...(MAC || WIN ? {} : { LANG: 'C.UTF-8' }) }, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+    const child = this.child = heard(spawn(command, all, { cwd: home, env: { HOME: tmp, ...(MAC || WIN ? {} : { LANG: 'C.UTF-8' }) }, stdio: ['pipe', 'pipe', log ? 'pipe' : 'ignore'], windowsHide: true }), [command, ...all])
     let rest = ''
     child.stdout!.setEncoding('utf8').on('data', (d: string) => {
       const lines = (rest + d).split('\n')

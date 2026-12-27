@@ -4,13 +4,27 @@
  * only what is named here can be used, everything else is closed;
  * where the wall does not hold, nothing runs before the person has been asked.
  */
-import { execFile } from 'node:child_process'
+import { execFile, type ChildProcess } from 'node:child_process'
+import { appendFileSync, mkdirSync } from 'node:fs'
+import { release } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 export const MAC = process.platform === 'darwin', WIN = process.platform === 'win32', EXE = WIN ? '.exe' : ''
 /** `write` includes reading, `run` as well. `biber`: only on Windows, the program LaTeX may have started without the internet. */
 interface Doors { read?: string[]; write?: string[]; run?: string[]; net?: boolean; biber?: string }
+
+/** For tests: every start line, what the programs said and how they ended goes into this file. What stands in the environment never does. */
+export let log = ''
+export function setLog(dir: string) { mkdirSync(dir, { recursive: true }); log = join(dir, 'programs.txt'); say(`${process.platform} ${release()} ${process.arch}\n`) }
+const say = (x: string | Buffer) => { if (log) appendFileSync(log, x) }
+export function heard<T extends ChildProcess>(child: T, line: string[]) {
+  if (!log) return child
+  say(`\n> ${line.join(' ')}\n`)
+  for (const s of [child.stdout, child.stderr]) s?.on('data', say)
+  child.on('error', (e) => say(`\n= ${e}\n`)).on('close', (code, signal) => say(`\n= ended with ${signal ?? code}\n`))
+  return child
+}
 
 /** Libraries of the system, which programs on Linux need before they can do anything. What is not there is left out. On Windows every container may read them anyway. */
 const LIBRARIES = WIN ? [] : ['/lib', '/lib64', '/usr/lib', '/usr/lib64', '/etc/ld.so.cache', '/dev/urandom', '/dev/random']
@@ -25,7 +39,8 @@ export function setWall(at: string, asks: typeof ask, missing = false) { bin = a
 export async function guarded() {
   answer ??= (async () => {
     if (MAC) return 'held'
-    const why = broken ? 'test' : await promisify(execFile)(join(bin, `wall${EXE}`), ['--check'], { cwd: bin, timeout: 30_000, windowsHide: true }).then(() => '', (e: { stderr?: string }) => e.stderr?.trim() || String(e))
+    const why = broken ? 'test' : await promisify(execFile)(join(bin, `wall${EXE}`), ['--check'], { cwd: bin, timeout: 30_000, windowsHide: true }).then(() => '', (e: { stderr?: string; code?: unknown }) => `${e.stderr?.trim() || e} (${e.code})`)
+    say(`\nwall --check: ${why || 'it holds'}\n`)
     if (!why) return 'held'
     open = await ask(why)
     return open ? 'open' : 'refused'

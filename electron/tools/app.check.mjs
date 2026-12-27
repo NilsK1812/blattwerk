@@ -1,11 +1,12 @@
 /**
  * Uses the packed app like a person would, with an empty test folder: write, make a PDF, make a mistake, stop, format, look at old versions, move,
  * crash, check the grammar, and open a document that wants to get out. Only a package that does not come with the app and the grammar check need the internet.
- * Usage: node tools/app.check.mjs [path of the program]. If something fails, a picture, the texts and the messages are in release/check.
+ * Usage: node tools/app.check.mjs [path of the program] [name]. If something fails, a picture, the texts and the messages are in release/check/<name>, usually app.
  */
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -13,7 +14,8 @@ import { fileURLToPath } from 'node:url'
 import { getDocument } from '../../node_modules/pdfjs-dist/legacy/build/pdf.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..'), MAC = process.platform === 'darwin', WIN = process.platform === 'win32'
-const program = resolve(ROOT, process.argv[2] ?? 'release/mac-arm64/Blattwerk.app/Contents/MacOS/Blattwerk')
+const program = resolve(ROOT, process.argv[2] ?? 'release/mac-arm64/Blattwerk.app/Contents/MacOS/Blattwerk'), kept = join(ROOT, 'release/check', process.argv[3] ?? 'app')
+rmSync(kept, { recursive: true, force: true })
 const home = realpathSync.native(mkdtempSync(join(MAC ? '/tmp' : tmpdir(), 'Blattwerk Prüfung '))), docs = join(home, 'Documents/Blattwerk'), project = join(docs, 'Balkon'), SECRET = join(home, 'secret.txt'), ESCAPED = join(home, 'escaped.txt')
 for (const d of ['Downloads', 'Ziel', 'Trash']) mkdirSync(join(home, d))
 writeFileSync(SECRET, 'STRENGGEHEIM')
@@ -40,7 +42,7 @@ const click = (what, find, ms) => until(what, () => run(`(() => { const x = ${fi
 const menu = (name) => run(`dispatchEvent(new CustomEvent('menu-command', { detail: '${name}' }))`)
 async function start(env = {}) {
   let said = ''
-  const child = spawn(program, ['--remote-debugging-port=0'], { env: { ...process.env, BLATTWERK_HOME: home, BLATTWERK_HISTORY_MS: '3000', BLATTWERK_TRASH: process.env.CI ? '' : join(home, 'Trash'), ...env }, stdio: ['ignore', 'ignore', 'pipe'] })
+  const child = spawn(program, ['--remote-debugging-port=0'], { env: { ...process.env, BLATTWERK_HOME: home, BLATTWERK_HISTORY_MS: '3000', BLATTWERK_TRASH: process.env.CI ? '' : join(home, 'Trash'), BLATTWERK_LOG: kept, ...env }, stdio: ['ignore', 'ignore', 'pipe'] })
   app = { child, ended: new Promise((done) => child.on('exit', done)) }
   child.stderr.on('data', (d) => { log += d; said += d }); child.on('error', (e) => { log += e })
   const port = await until('the app starts', () => /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(said)?.[1], 90_000)
@@ -198,17 +200,20 @@ try {
   console.log('the packed app: all fine')
 } catch (e) {
   console.error(e, `\n${log.slice(-3000)}`)
-  const kept = join(ROOT, 'release/check'); mkdirSync(kept, { recursive: true })
-  writeFileSync(join(kept, 'messages.txt'), `${e.stack}\n\n${log}\n\n${left().join('\n')}\n`)
+  mkdirSync(kept, { recursive: true })
+  writeFileSync(join(kept, 'messages.txt'), `${e.stack}\n\nThe app ended with ${app?.child.signalCode ?? app?.child.exitCode}\n${log}\n\n${left().join('\n')}\n`)
+  // The whole screen, because an error window of Windows itself is not part of the app. Never on the computer of a person.
+  if (WIN && process.env.CI) try { execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $s=[Windows.Forms.SystemInformation]::VirtualScreen; $b=New-Object Drawing.Bitmap $s.Width,$s.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen($s.Location,[Drawing.Point]::Empty,$s.Size); $b.Save('${join(kept, 'screen.png')}')`], { stdio: 'inherit' }) } catch { /* the other files have to do */ }
   if (app?.child.exitCode === null && line?.readyState === 1) {
     const picture = await Promise.race([send('Page.captureScreenshot', { format: 'png' }), wait(5000)])
     if (picture?.result?.data) writeFileSync(join(kept, 'window.png'), Buffer.from(picture.result.data, 'base64'))
     writeFileSync(join(kept, 'window.txt'), String(await Promise.race([run('document.body.innerText').catch(String), wait(5000)])))
   }
   // LaTeX's own reports; everything in here was made by this check.
-  for (const d of [docs, join(home, 'Ziel'), ...['Library/Caches', 'AppData/Local', '.cache'].map((x) => join(home, x, 'Blattwerk/build'))]) if (existsSync(d)) for (const f of readdirSync(d, { recursive: true }).map(String)) if (/\.(tex|bib|log|blg|bbl)$/.test(f)) cpSync(join(d, f), join(kept, f.replace(/[\\/]/g, '-')))
+  for (const d of [docs, join(home, 'Ziel'), ...['Library/Caches', 'AppData/Local', '.cache'].map((x) => join(home, x, 'Blattwerk/build'))]) if (existsSync(d)) for (const f of readdirSync(d, { recursive: true }).map(String)) if (/\.(tex|bib|log|blg|bbl)$/.test(f)) copyFileSync(join(d, f), join(kept, f.replace(/[\\/]/g, '-')))
   process.exitCode = 1
 } finally {
   server.close(); app?.child.kill('SIGKILL'); line?.close()
-  await wait(500); rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
+  // A file that Windows still holds must not hide the result.
+  await wait(500); await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch((e) => console.error(`Left behind: ${e.message}`))
 }

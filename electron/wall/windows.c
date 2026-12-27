@@ -24,6 +24,7 @@
 #include <userenv.h>
 #include <wchar.h>
 
+/* Older headers of MinGW-w64 do not know these yet. The values are those of Microsoft's own WinBase.h. */
 #ifndef PROC_THREAD_ATTRIBUTE_JOB_LIST
 #define PROC_THREAD_ATTRIBUTE_JOB_LIST 0x0002000D
 #endif
@@ -45,6 +46,8 @@ enum { READ_ONLY = 1, WRITE = 2, RUN = 4 };
 struct place { const wchar_t *path; int access; PSID sid; wchar_t *real; };
 static struct place places[MOST];
 static int count;
+/* The real biber. LaTeX must not even see it: Tectonic looks beside itself first and would start it with the internet. */
+static const wchar_t *biber;
 
 /* The one long name of a file, without links and short forms. */
 static wchar_t *real(const wchar_t *path) {
@@ -61,8 +64,15 @@ static PSID number(const struct place *p) {
   DWORD hash[8];
   swprintf(text, wcslen(p->real) + 20, L"blattwerk %d %ls", p->access, p->real);
   CharLowerW(text);
-  const LONG no = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, NULL, 0, (PUCHAR)text, (ULONG)(wcslen(text) * sizeof *text), (PUCHAR)hash, sizeof hash);
+  /* The short way, BCryptHash and BCRYPT_SHA256_ALG_HANDLE, is missing in older headers of MinGW-w64. */
+  BCRYPT_ALG_HANDLE kind = NULL;
+  BCRYPT_HASH_HANDLE sum = NULL;
+  LONG no = BCryptOpenAlgorithmProvider(&kind, BCRYPT_SHA256_ALGORITHM, NULL, 0);
+  if (!no) no = BCryptCreateHash(kind, &sum, NULL, 0, NULL, 0, 0);
+  if (!no) no = BCryptHashData(sum, (PUCHAR)text, (ULONG)(wcslen(text) * sizeof *text), 0);
+  if (!no) no = BCryptFinishHash(sum, (PUCHAR)hash, sizeof hash, 0);
   if (no) stop(L"hash", (DWORD)no);
+  BCryptDestroyHash(sum); BCryptCloseAlgorithmProvider(kind, 0);
   swprintf(sid, 200, L"S-1-15-3-1024-%lu-%lu-%lu-%lu-%lu-%lu-%lu-%lu", hash[0], hash[1], hash[2], hash[3], hash[4], hash[5], hash[6], hash[7]);
   PSID out;
   MUST(ConvertStringSidToSidW(sid, &out), "capability");
@@ -162,15 +172,17 @@ static wchar_t *line(int n, wchar_t **arg) {
 }
 
 struct run { const wchar_t *program; wchar_t *line; const wchar_t *dir; PSID sid; int net, processes; HANDLE in, out, err, pass[2]; };
+static int hidden(const struct run *r, const struct place *p) { return biber && r->program != biber && !_wcsicmp(p->path, biber); }
 /* May this program run at all? Asked by Windows before its first step. */
-static int allowed(HANDLE file) {
+static int allowed(const struct run *r, HANDLE file) {
   wchar_t *path = room(LONG_PATH * sizeof *path);
-  const DWORD n = GetFinalPathNameByHandleW(file, path, LONG_PATH, 0);
+  const DWORD n = GetFinalPathNameByHandleW(file, path, LONG_PATH, 0), error = n ? 0 : GetLastError();
   int ok = 0;
-  for (int i = 0; n && n < LONG_PATH && i < count && !ok; i++) if (places[i].access == RUN) {
+  for (int i = 0; n && n < LONG_PATH && i < count && !ok; i++) if (places[i].access == RUN && !hidden(r, &places[i])) {
     const size_t len = wcslen(places[i].real);
     ok = !_wcsnicmp(path, places[i].real, len) && (!path[len] || path[len] == L'\\');
   }
+  if (!ok) fwprintf(stderr, L"wall: not allowed to start: %ls: error %lu\n", path, error);
   HeapFree(GetProcessHeap(), 0, path);
   return ok;
 }
@@ -179,7 +191,7 @@ static DWORD start(struct run *r) {
   DWORD size = sizeof net;
   SID_AND_ATTRIBUTES can[MOST + 1];
   SECURITY_CAPABILITIES inside = { r->sid, can, 0, 0 };
-  for (int i = 0; i < count; i++) can[inside.CapabilityCount++] = (SID_AND_ATTRIBUTES){ places[i].sid, SE_GROUP_ENABLED };
+  for (int i = 0; i < count; i++) if (!hidden(r, &places[i])) can[inside.CapabilityCount++] = (SID_AND_ATTRIBUTES){ places[i].sid, SE_GROUP_ENABLED };
   if (r->net) { MUST(CreateWellKnownSid(WinCapabilityInternetClientSid, NULL, net, &size), "internet"); can[inside.CapabilityCount++] = (SID_AND_ATTRIBUTES){ net, SE_GROUP_ENABLED }; }
 
   HANDLE job = CreateJobObjectW(NULL, NULL);
@@ -227,7 +239,7 @@ static DWORD start(struct run *r) {
     DWORD on = DBG_CONTINUE;
     int over = 0;
     if (e.dwDebugEventCode == CREATE_PROCESS_DEBUG_EVENT) {
-      if (!allowed(e.u.CreateProcessInfo.hFile)) TerminateProcess(e.u.CreateProcessInfo.hProcess, 126);
+      if (!allowed(r, e.u.CreateProcessInfo.hFile) && !TerminateProcess(e.u.CreateProcessInfo.hProcess, 126)) stop(L"end", GetLastError());
       if (e.u.CreateProcessInfo.hFile) CloseHandle(e.u.CreateProcessInfo.hFile);
     } else if (e.dwDebugEventCode == LOAD_DLL_DEBUG_EVENT) { if (e.u.LoadDll.hFile) CloseHandle(e.u.LoadDll.hFile); }
     else if (e.dwDebugEventCode == EXCEPTION_DEBUG_EVENT) { if (e.u.Exception.ExceptionRecord.ExceptionCode != EXCEPTION_BREAKPOINT) on = DBG_EXCEPTION_NOT_HANDLED; }
@@ -247,7 +259,7 @@ static DWORD start(struct run *r) {
 
 /* ---- biber: LaTeX may use the internet to get packages, biber may not. So LaTeX only gets a stand-in, which asks here. */
 struct wish { DWORD pid, dir, line; HANDLE out, err; };
-struct office { HANDLE ask, answer; const wchar_t *biber; PSID sid; };
+struct office { HANDLE ask, answer; PSID sid; };
 static int whole(HANDLE h, void *to, DWORD n, int writing) {
   for (DWORD done; n; n -= done, to = (char *)to + done) if (!(writing ? WriteFile(h, to, n, &done, NULL) : ReadFile(h, to, n, &done, NULL)) || !done) return 0;
   return 1;
@@ -259,7 +271,10 @@ static DWORD WINAPI serve(LPVOID arg) {
     if (w.dir > LONG_PATH || w.line > LONG_PATH) stop(L"biber", ERROR_INVALID_DATA);
     wchar_t *dir = room((w.dir + 1) * sizeof *dir), *args = room((w.line + 1) * sizeof *args);
     if (!whole(o->ask, dir, w.dir * sizeof *dir, 0) || !whole(o->ask, args, w.line * sizeof *args, 0)) break;
-    struct run r = { .program = o->biber, .line = args, .dir = dir, .sid = o->sid, .processes = 2 };
+    /* biber finds its own file by the first word of the line, so that has to be its whole path. */
+    wchar_t *all = room((wcslen(biber) * 2 + w.line + 5) * sizeof *all), *at = quote(all, biber);
+    *at++ = L' '; wcscpy(at, args);
+    struct run r = { .program = biber, .line = all, .dir = dir, .sid = o->sid, .processes = 2 };
     /* Its output goes where LaTeX wants to read it. Only a process of this container can be meant, so nothing foreign can be handed over. */
     HANDLE from = OpenProcess(PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, w.pid), token = NULL;
     BYTE info[SECURITY_MAX_SID_SIZE + sizeof(TOKEN_APPCONTAINER_INFORMATION)];
@@ -276,7 +291,7 @@ static DWORD WINAPI serve(LPVOID arg) {
     if (from) CloseHandle(from);
     if (r.out) CloseHandle(r.out);
     if (r.err) CloseHandle(r.err);
-    HeapFree(GetProcessHeap(), 0, dir); HeapFree(GetProcessHeap(), 0, args);
+    HeapFree(GetProcessHeap(), 0, dir); HeapFree(GetProcessHeap(), 0, args); HeapFree(GetProcessHeap(), 0, all);
     if (!whole(o->answer, &code, sizeof code, 1)) break;
   }
   return 0;
@@ -285,8 +300,7 @@ static int stand_in(int n, wchar_t **arg) {
   wchar_t text[64], *dir = room(LONG_PATH * sizeof *dir);
   unsigned long long ask, answer;
   if (!GetEnvironmentVariableW(L"BLATTWERK_WALL", text, 64) || swscanf(text, L"%llu,%llu", &ask, &answer) != 2) stop(L"biber", ERROR_ENVVAR_NOT_FOUND);
-  arg[0] = L"biber";
-  wchar_t *args = line(n, arg);
+  wchar_t *args = line(n - 1, arg + 1);
   struct wish w = { GetCurrentProcessId(), GetCurrentDirectoryW(LONG_PATH, dir), (DWORD)wcslen(args), GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE) };
   DWORD code = 125;
   const HANDLE to = (HANDLE)(uintptr_t)ask;
@@ -331,7 +345,7 @@ static int try_all(const wchar_t *foreign) {
 }
 
 int wmain(int n, wchar_t **arg) {
-  wchar_t *me = room(LONG_PATH * sizeof *me), *biber = NULL;
+  wchar_t *me = room(LONG_PATH * sizeof *me);
   int net = 0, i = 1;
   MUST(GetModuleFileNameW(NULL, me, LONG_PATH), "name");
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -374,7 +388,7 @@ int wmain(int n, wchar_t **arg) {
     SECURITY_ATTRIBUTES pass = { sizeof pass, NULL, TRUE };
     MUST(CreatePipe(&o.ask, &r.pass[0], &pass, 0) && CreatePipe(&r.pass[1], &o.answer, &pass, 0), "biber");
     MUST(SetHandleInformation(o.ask, HANDLE_FLAG_INHERIT, 0) && SetHandleInformation(o.answer, HANDLE_FLAG_INHERIT, 0), "biber");
-    o.biber = biber; o.sid = r.sid;
+    o.sid = r.sid;
     swprintf(text, 64, L"%llu,%llu", (unsigned long long)(uintptr_t)r.pass[0], (unsigned long long)(uintptr_t)r.pass[1]);
     MUST(SetEnvironmentVariableW(L"BLATTWERK_WALL", text) && CreateThread(NULL, 0, serve, &o, 0, NULL), "biber");
     /* Without it, Windows makes memory much slower for programs that are watched. */

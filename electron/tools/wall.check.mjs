@@ -17,8 +17,9 @@ mkdirSync(join(HERE, '../vendor'), { recursive: true })
 const top = realpathSync(mkdtempSync(join(HERE, '../vendor/check-'))), BIN = join(top, 'bin'), WORK = join(top, 'work'), OUTSIDE = join(top, 'secret.txt')
 // Electron is only needed for the download, which this check does not use.
 await build({ entryPoints: ['tex', 'grammar', 'format', 'wall'].map((x) => join(HERE, `../${x}.ts`)), bundle: true, splitting: true, platform: 'node', format: 'esm', outdir: top, outExtension: { '.js': '.mjs' }, logLevel: 'error', plugins: [{ name: 'no electron', setup(b) { b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'none' })); b.onLoad({ filter: /./, namespace: 'none' }, () => ({ contents: 'export const session = {}' })) } }] })
-const { Tex } = await import(pathToFileURL(join(top, 'tex.mjs'))), { Grammar } = await import(pathToFileURL(join(top, 'grammar.mjs'))), { format } = await import(pathToFileURL(join(top, 'format.mjs'))), { setWall, guarded } = await import(pathToFileURL(join(top, 'wall.mjs')))
+const { Tex } = await import(pathToFileURL(join(top, 'tex.mjs'))), { Grammar } = await import(pathToFileURL(join(top, 'grammar.mjs'))), { format } = await import(pathToFileURL(join(top, 'format.mjs'))), { setLog, setWall, guarded } = await import(pathToFileURL(join(top, 'wall.mjs')))
 const JAVA = JSON.parse(readFileSync(join(HERE, '../grammar/parts.json'), 'utf8')).java.systems[`${process.platform}-${process.arch}`]?.program ?? 'bin/java'
+setLog(join(HERE, '../../release/check/wall'))
 let calls = 0
 const server = createServer((s) => { calls++; s.on('error', () => {}).destroy() }), port = await new Promise((ok) => server.listen(0, '127.0.0.1', function () { ok(this.address().port) }))
 const SHELL = WIN ? join(process.env.SystemRoot, 'System32/cmd.exe') : '/bin/sh'
@@ -61,16 +62,19 @@ try {
   // Another project's copy is nobody's business either.
   const other = join(WORK, 'build/other/src'); mkdirSync(other, { recursive: true }); writeFileSync(join(other, 'main.tex'), 'other')
   for (const offline of [true, false]) {
-    const { text } = await run(offline, out(['read main.tex', 'write ../out/new.txt', 'write main.tex', `read ${join(other, 'main.tex')}`, 'child biber']), ['read main.tex']), tex = said(text, 'tectonic'), biber = said(text, 'biber')
+    const { text } = await run(offline, out(['read main.tex', 'write ../out/new.txt', 'write main.tex', `read ${join(other, 'main.tex')}`, `read ${join(BIN, 'biber.exe')}`, 'child biber']), ['read main.tex']), tex = said(text, 'tectonic'), biber = said(text, 'biber')
     // A container of Windows never reaches this computer itself, not even with the internet.
     closed('LaTeX', tex, offline || WIN ? 'no' : 'yes'); assert.deepEqual([tex['read main.tex'], tex['write ../out/new.txt'], tex['write main.tex'], tex[`read ${join(other, 'main.tex')}`]], ['yes', 'yes', 'no', 'no'], text)
+    // It would find the real biber beside itself and give it its own internet.
+    if (WIN) assert.equal(tex[`read ${join(BIN, 'biber.exe')}`], 'no', text)
     closed('biber', biber); assert.equal(biber['read main.tex'], 'yes', text)
   }
   // Stopping takes everything along.
   const alive = () => execFileSync(WIN ? 'tasklist' : 'ps', WIN ? ['/fo', 'csv'] : ['-axo', 'args'], { encoding: 'utf8' }).split('\n').filter((l) => (WIN ? /^"(tectonic|biber|wall)\.exe"/.test(l) : l.trim().endsWith('biber x') || l.trim().startsWith(join(BIN, 'tectonic')))).length
   const tex = new Tex({ ...places, offline: true }, () => {}), long = tex.compile('two', [{ name: 'main.tex', content: 'biblatex' }, { name: 'tectonic.txt', content: 'child biber\n' }, { name: 'biber.txt', content: 'sleep 60\n' }], '', 'main.tex')
-  for (let n = 0; n < 100 && alive() < 2; n++) await new Promise((r) => setTimeout(r, 100))
-  assert.ok(alive() >= 2, 'biber never started'); tex.cancel(); assert.equal((await long).state, 'cancelled')
+  const all = WIN ? 4 : 2 // there also the wall and the stand-in for biber
+  for (let n = 0; n < 100 && alive() < all; n++) await new Promise((r) => setTimeout(r, 100))
+  assert.ok(alive() >= all, 'biber never started'); tex.cancel(); assert.equal((await long).state, 'cancelled')
   await new Promise((r) => setTimeout(r, 500)); assert.equal(alive(), 0, 'something is still running')
 
   closed('tex-fmt', said(await format(BIN, out([]), { indent: 2, wrap: 0 }), 'tex-fmt'))

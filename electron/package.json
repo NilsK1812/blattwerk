@@ -7,7 +7,7 @@
   "scripts": {
     "build": "cd .. && tsc --noEmit -p electron && esbuild electron/main.ts electron/preload.ts --bundle --platform=node --target=node22 --format=cjs --external:electron --outdir=dist-mac --out-extension:.js=.cjs",
     "tools": "node tools/fetch.mjs",
-    "check": "node tools/wall.check.mjs && node tools/format.check.mjs && node tools/places.check.mjs && node tools/prose.check.mjs",
+    "check": "node tools/check.mjs",
     "check:app": "node tools/app.check.mjs",
     "check:install": "node tools/install.check.mjs",
     "dist": "npm run build && npm run tools && install-electron && node tools/pack.mjs"

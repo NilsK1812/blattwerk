@@ -9,7 +9,7 @@ import { build } from 'esbuild'
 const tmp = mkdtempSync(join(tmpdir(), 'blattwerk-prose-')), outfile = join(tmp, 'prose.mjs')
 await build({ entryPoints: [join(dirname(fileURLToPath(import.meta.url)), '../../src/latex/prose.ts')], bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'error' })
 const P = await import(pathToFileURL(outfile).href)
-rmSync(tmp, { recursive: true })
+rmSync(tmp, { recursive: true, maxRetries: 5 })
 
 const babel = { name: 'main.tex', content: '\\usepackage[ngerman]{babel}' }
 const read = (s, lang = 'de-DE', files = [babel]) => {

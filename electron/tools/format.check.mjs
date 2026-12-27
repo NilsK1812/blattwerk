@@ -8,8 +8,9 @@ import { build } from 'esbuild'
 
 const HERE = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'blattwerk-format-'))
 const load = async (entry, name) => { const outfile = join(tmp, `${name}.mjs`); await build({ stdin: { contents: entry.map((x) => `export * from '${x}'`).join('\n'), resolveDir: HERE }, bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'error' }); return import(pathToFileURL(outfile).href) }
-const F = await load(['../../src/latex/format.ts'], 'core'), { format, setWall } = await load(['../format.ts', '../wall.ts'], 'run')
-rmSync(tmp, { recursive: true })
+const F = await load(['../../src/latex/format.ts'], 'core'), { format, setLog, setWall } = await load(['../format.ts', '../wall.ts'], 'run')
+rmSync(tmp, { recursive: true, maxRetries: 5 })
+setLog(join(HERE, '../../release/check/format'))
 const bin = join(HERE, '../vendor', `${process.platform}-${process.arch}`)
 setWall(bin, async (why) => { throw new Error(`There is no wall here: ${why}`) })
 

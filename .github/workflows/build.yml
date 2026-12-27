@@ -27,7 +27,8 @@ jobs:
     # A pull request from a branch of this repository has already been built by the push.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    # The steps end before the job does, because after its end nothing would be kept.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -43,7 +44,7 @@ jobs:
           # The older Ubuntu, so that the packages also run there. The next job tries the same files on the newer one.
           - name: linux-x64
             runner: ubuntu-22.04
-            test: xvfb-run -a npm --prefix electron run check:install -- release/*.deb && xvfb-run -a npm --prefix electron run check:install -- release/*.AppImage
+            test: xvfb-run -a npm --prefix electron run check:install -- release/*.deb
             files: |
               release/*.deb
               release/*.AppImage
@@ -88,24 +89,49 @@ jobs:
             ${{ matrix.caches }}
           key: ${{ matrix.name }}-${{ hashFiles('package-lock.json', 'electron/package-lock.json', 'electron/tools/tools.json', 'electron/tools/packages.sha256', 'electron/tools/samples.mjs', 'electron/tools/fetch.mjs', 'electron/support/**', 'electron/wall/*.c') }}
 
+      # What the tests say is kept in release/check as well, for the case that one fails.
       - name: Install packages
-        run: npm ci && npm --prefix electron ci
+        run: mkdir -p release/check && npm ci && npm --prefix electron ci
 
       - name: Check types
         run: npx tsc --noEmit && npx tsc --noEmit -p electron
 
       - name: Get LaTeX, compared with its checksums
-        run: npm --prefix electron run tools
+        id: tools
+        run: npm --prefix electron run tools 2>&1 | tee release/check/tools.txt
 
       # Starts with the attempts to break out of the wall. They are never skipped: where there is no wall, this fails.
+      # The steps below also run when this one or each other fail. The whole job fails all the same.
       - name: Test
-        run: npm --prefix electron run check
+        timeout-minutes: 10
+        run: npm --prefix electron run check 2>&1 | tee release/check/test.txt
 
       - name: Build the app
-        run: npm run dist
+        id: build
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: npm run dist 2>&1 | tee release/check/build.txt
+
+      # The packages for Linux are always handed on, because the next job tries them. A release still needs every test to pass.
+      - name: Hand over the files
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.ref_type == 'tag' || runner.os == 'Linux') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
       - name: Test the packed app
-        run: ${{ matrix.test }}
+        timeout-minutes: 20
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: ${{ matrix.test }} 2>&1 | tee release/check/packed.txt
+
+      # In a home folder of its own, because a failed test before it leaves its files in the usual one.
+      - name: Test the AppImage
+        timeout-minutes: 20
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os == 'Linux' }}
+        run: HOME=$(mktemp -d) xvfb-run -a npm --prefix electron run check:install -- release/*.AppImage 2>&1 | tee release/check/appimage.txt
 
       - name: Keep pictures and messages of a failure
         if: failure()
@@ -116,25 +142,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      # The packages for Linux are always handed on, because the next job tries them.
-      - name: Hand over the files
-        if: github.ref_type == 'tag' || runner.os == 'Linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ matrix.name }}
-          path: ${{ matrix.files }}
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-
   # Newer versions of Ubuntu restrict what the sandbox and the wall need. Nothing is built again here.
   ubuntu-24:
     name: linux-x64 on Ubuntu 24.04
     needs: build
-    # Also when only the Mac or Windows had trouble.
+    # Also when the Mac, Windows or a test on the older Ubuntu had trouble.
     if: ${{ !cancelled() && needs.build.result != 'skipped' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,18 +166,27 @@ jobs:
           path: release
 
       - name: Install packages
-        run: npm ci --ignore-scripts && npm --prefix electron ci
+        id: packages
+        run: mkdir -p release/check && npm ci --ignore-scripts && npm --prefix electron ci
 
       # The very programs that are in the package, not new ones.
       - name: Test the wall of the package
+        timeout-minutes: 10
         run: |
           dpkg-deb -x release/*.deb unpacked
           mkdir -p electron/vendor
           cp -a unpacked/opt/Blattwerk/resources/tex/bin electron/vendor/linux-x64
-          npm --prefix electron run check
+          npm --prefix electron run check 2>&1 | tee release/check/test.txt
 
       - name: Test the packed app
-        run: xvfb-run -a npm --prefix electron run check:install -- release/*.deb && xvfb-run -a npm --prefix electron run check:install -- release/*.AppImage
+        timeout-minutes: 20
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+        run: xvfb-run -a npm --prefix electron run check:install -- release/*.deb 2>&1 | tee release/check/packed.txt
+
+      - name: Test the AppImage
+        timeout-minutes: 20
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+        run: HOME=$(mktemp -d) xvfb-run -a npm --prefix electron run check:install -- release/*.AppImage 2>&1 | tee release/check/appimage.txt
 
       - name: Keep pictures and messages of a failure
         if: failure()

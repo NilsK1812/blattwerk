@@ -18,7 +18,7 @@ import type { FileEntry } from '../src/store'
 import type { Built, Compiled, Step, Sync, TexNote } from '../src/tex'
 import { encode, place } from './disk'
 import { failure, positions, warnings } from './texlog'
-import { behind, EXE, guarded, MAC, WIN } from './wall'
+import { behind, EXE, guarded, heard, MAC, WIN } from './wall'
 
 interface Places { bin: string; packages: string; support: string; work: string; hide: string; offline?: boolean }
 interface Run { id: string; child: ChildProcess | null; stopped: '' | 'person' | 'time' }
@@ -128,7 +128,7 @@ export class Tex {
     return new Promise<{ code: number | null; out: string }>((done, fail) => {
       if (run.stopped) return done({ code: null, out: '' })
       const [command, list] = wall ? walled(wall, program, args, this.at.offline) : [program, args]
-      const child = run.child = spawn(command, list, { cwd, env, detached: !WIN, stdio: ['ignore', 'pipe', 'pipe', ...(wall && !WIN ? ['pipe' as const] : [])], windowsHide: true })
+      const child = run.child = heard(spawn(command, list, { cwd, env, detached: !WIN, stdio: ['ignore', 'pipe', 'pipe', ...(wall && !WIN ? ['pipe' as const] : [])], windowsHide: true }), [command, ...list])
       child.on('exit', () => (child.stdio[3] as Socket | undefined)?.destroy())
       let out = '', rest = '', quiet = setTimeout(() => this.stop(run, 'time'), QUIET)
       const late = setTimeout(() => this.stop(run, 'time'), LONGEST)
