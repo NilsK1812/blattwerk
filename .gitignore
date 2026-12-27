@@ -15,3 +15,8 @@ electron/vendor/
 .env*
 .DS_Store
 Thumbs.db
+
+# The prototype with Tauri
+dist-tauri/
+src-tauri/target/
+src-tauri/gen/

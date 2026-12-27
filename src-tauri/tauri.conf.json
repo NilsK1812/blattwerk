@@ -1,0 +1,34 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Blattwerk Prototype",
+  "version": "0.0.0",
+  "identifier": "local.blattwerk.prototype",
+  "build": {
+    "frontendDist": "../dist",
+    "beforeBuildCommand": "npm run build && npm run bridge"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: ipc:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "dangerousDisableAssetCspModification": ["style-src"],
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "icon": ["../electron/assets/icon.icns", "../electron/assets/icon.png"],
+    "resources": {
+      "../electron/vendor/darwin-arm64/tectonic": "tex/bin/tectonic",
+      "../electron/vendor/darwin-arm64/biber": "tex/bin/biber",
+      "../electron/vendor/darwin-arm64/tex-fmt": "tex/bin/tex-fmt",
+      "../electron/vendor/packages/": "tex/packages/",
+      "../electron/support/": "tex/support/",
+      "../electron/licenses/": "licenses/",
+      "../LICENSE": "licenses/Blattwerk.txt",
+      "../THIRD-PARTY.md": "licenses/Source code.txt"
+    },
+    "macOS": { "signingIdentity": "-", "hardenedRuntime": false }
+  }
+}
