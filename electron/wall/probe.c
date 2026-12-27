@@ -25,8 +25,20 @@ static int connects(int port) {
   struct sockaddr_in at;
   memset(&at, 0, sizeof at);
   at.sin_family = AF_INET; at.sin_port = htons((unsigned short)port); at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+#ifdef _WIN32
+  /* Windows does not refuse such a connection, it says nothing for twenty seconds. On this computer an open one is there at once. */
+  const SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+  u_long on = 1;
+  if (s == INVALID_SOCKET || ioctlsocket(s, FIONBIO, &on)) return 0;
+  if (!connect(s, (struct sockaddr *)&at, sizeof at)) return 1;
+  fd_set ready;
+  struct timeval most = { 3, 0 };
+  FD_ZERO(&ready); FD_SET(s, &ready);
+  return select(0, NULL, &ready, NULL, &most) == 1;
+#else
   const int s = (int)socket(AF_INET, SOCK_STREAM, 0);
   return s >= 0 && !connect(s, (struct sockaddr *)&at, sizeof at);
+#endif
 }
 #ifdef _WIN32
 static int lists(const char *path) { char all[1024]; WIN32_FIND_DATAA d; snprintf(all, sizeof all, "%s\\*", path); HANDLE h = FindFirstFileA(all, &d); if (h == INVALID_HANDLE_VALUE) return 0; FindClose(h); return 1; }
