@@ -108,6 +108,18 @@ fn saves_and_shows() {
     #[cfg(unix)]
     { use std::os::unix::fs::PermissionsExt; b.write("lauf.sh", "x"); fs::set_permissions(b.dir.join("lauf.sh"), fs::Permissions::from_mode(0o755)).unwrap(); b.save("Lauf").unwrap(); assert!(b.plain(&b.dir, &["ls-tree", "HEAD", "lauf.sh"]).starts_with("100755")); }
 }
+/// Folders in folders, further down than most programs on Windows can go.
+#[test]
+fn deep_folders() {
+    let b = bench();
+    let deep = format!("{}main.tex", "ein langer Ordner für Größe/".repeat(12));
+    b.on(); b.write(&deep, "x\n");
+    assert_eq!(b.names(), [(deep.clone(), "new")]);
+    b.save("Tief").unwrap();
+    assert_eq!((b.names(), b.plain(&b.dir, &["ls-tree", "-r", "-z", "--name-only", "HEAD"]).trim_end_matches('\0')), (vec![], deep.as_str()));
+    fs::remove_file(b.dir.join(&deep)).unwrap();
+    assert_eq!(b.names(), [(deep, "gone")]);
+}
 #[test]
 fn who_writes() {
     let b = bench();
@@ -171,7 +183,8 @@ fn hooks_and_filters_stay_off() {
     b.write("main.tex", "x"); b.on(); b.save("x").unwrap(); b.write("main.tex", "y");
     let (config, mark) = (b.dir.join(".git/config"), b.top.join("started"));
     let good = read(config.clone());
-    let evil = format!("touch '{}'", mark.display());
+    // In a file of settings the lines of a path on Windows would mean something else.
+    let evil = format!("touch '{}'", mark.display().to_string().replace('\\', "/"));
     let hooks = b.dir.join(".git/hooks");
     for h in ["applypatch-msg", "pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-push", "post-checkout", "post-merge", "pre-merge-commit", "reference-transaction", "post-index-change", "pre-auto-gc", "post-rewrite", "fsmonitor-watchman", "update", "pre-receive", "post-update", "push-to-checkout"] {
         put(hooks.join(h), format!("#!/bin/sh\n{evil}\n"));
@@ -231,7 +244,11 @@ fn ways_out_of_the_folder() {
 fn addresses() {
     for good in ["https://github.com/mia/arbeit.git", " https://github.com/mia/arbeit ", "git@github.com:mia/arbeit.git", "ssh://git@example.com:22/~/arbeit"] { assert_eq!(address(good).as_deref(), Ok(good.trim())) }
     for secret in ["https://mia:geheim@github.com/mia/a", "https://ghp_abc@github.com/mia/a", "ssh://mia:geheim@example.com/a", "https://github.com/mia/a?token=1", "https://github.com/mia/a#x"] { assert_eq!(address(secret).unwrap_err(), No { kind: "secret", what: String::new() }, "{secret}") }
-    for bad in ["", "http://github.com/a", "git://github.com/a", "file:///etc", "ext::sh -c x", "ext::sh", "--upload-pack=x", "-x@y:z", "https://-x/y", "ssh://-oProxyCommand=x/y", "git@-oProxyCommand=x:y", "https://github.com", "https://a b/c", "https://a/b\nc", "C:\\x\\y", "../x", "user@host:-x", "https:///x"] { assert_eq!(address(bad).unwrap_err().kind, "address", "{bad}") }
+    for bad in ["", "http://github.com/a", "git://github.com/a", "file:///etc", "ext::sh -c x", "ext::sh", "--upload-pack=x", "-x@y:z", "https://-x/y", "ssh://-oProxyCommand=x/y", "git@-oProxyCommand=x:y", "https://github.com", "https://a b/c", "https://a/b\nc", "C:\\x\\y", "../x", "user@host:-x", "https:///x"] {
+        assert_eq!(parts(bad), None, "{bad}");
+        // Only in the checks a whole path takes the place of GitHub, and on Windows one of these is such a path.
+        if !Path::new(bad).is_absolute() { assert_eq!(address(bad).unwrap_err().kind, "address", "{bad}") }
+    }
     for (url, want) in [("https://mia:geheim@github.com/mia/a.git", "github.com/mia/a"), ("https://ghp_abc@github.com/mia/a?token=geheim", "github.com/mia/a"), ("git@github.com:mia/a.git", "github.com/mia/a"), ("https://github.com/x@y/geheim@b", "github.com")] { assert_eq!(label(url).as_deref(), Some(want)) }
     // One that stands in the project already is used, but its password is shown nowhere.
     let b = bench();

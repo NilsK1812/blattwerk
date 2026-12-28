@@ -28,6 +28,8 @@ Blattwerk's own code is under the MIT License (`LICENSE`). Everything listed her
 | 276 LaTeX packages and fonts from TeX Live 2022, unchanged | Mostly LPPL; also GPL, LGPL, OFL, GUST Font License and others. `LaTeX packages.txt` names every package with its files and licence | <https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2022/>, <https://ctan.org> |
 | Interface: React, CodeMirror, KaTeX, PDF.js, JSZip (used under MIT), mammoth, marked and others | MIT, BSD, Apache 2.0, ISC, PSF, zlib | Listed with version in `Blattwerk interface.txt`, <https://www.npmjs.com> |
 | Fonts in the interface: Noto Sans, Noto Sans Mono, DM Mono, Computer Modern Unicode, Instrument Sans, Commit Mono | SIL Open Font License 1.1 | Same place |
+| Fonts and decoders that come with KaTeX and PDF.js: KaTeX fonts, Foxit fonts, OpenJPEG, JBIG2 from PDFium, qcms | MIT, BSD, BSD, BSD, MIT | Same place |
+| Liberation Sans, for PDFs that do not bring their fonts along, in PDF.js | GNU GPL 2 with an exception for documents that use the font; the GPL 2 stands in `biber.txt` | <https://github.com/liberationfonts/liberation-1.7-fonts> |
 | Symbols: Phosphor Icons and Material Symbols | MIT and Apache 2.0 | <https://github.com/phosphor-icons/react>, <https://github.com/google/material-design-icons> |
 
 ## Only in the packages for Linux and Windows

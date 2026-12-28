@@ -88,7 +88,7 @@ jobs:
 
       - name: Install what Linux needs
         if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y -q libwebkit2gtk-4.1-dev bubblewrap xdg-dbus-proxy xvfb dbus openbox wmctrl
+        run: sudo apt-get update -q && sudo apt-get install -y -q libwebkit2gtk-4.1-dev bubblewrap xdg-dbus-proxy xvfb dbus openbox wmctrl imagemagick
 
       - name: Install Rust and packages
         run: |
@@ -122,13 +122,13 @@ jobs:
       # The attempts to break out of the wall are among them, and so are the tests that need the internet. None is ever skipped.
       - name: Test the Rust code
         if: runner.os != 'Windows'
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: cd src-tauri && cargo test --locked -- --include-ignored 2>&1 | tee ../release/check/rust.txt
 
       # The bash there hands on the right of an administrator to write everywhere, so a protected folder would not be one.
       - name: Test the Rust code on Windows
         if: runner.os == 'Windows'
-        timeout-minutes: 15
+        timeout-minutes: 25
         shell: pwsh
         run: |
           whoami /priv
@@ -170,25 +170,25 @@ jobs:
 
       - name: Install, use and remove them
         if: runner.os == 'Linux'
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           for x in "Blattwerk Test" Blattwerk; do
-            xvfb-run -a dbus-run-session -- node src-tauri/install.check.mjs src-tauri/target/release/bundle/deb/"$x"_*.deb 2>&1 | tee -a release/check/installed.txt
+            xvfb-run -a dbus-run-session -- node tools/pictures.mjs "release/pictures/$x" node src-tauri/install.check.mjs src-tauri/target/release/bundle/deb/"$x"_*.deb 2>&1 | tee -a release/check/installed.txt
           done
 
       - name: Install, use and remove them on Windows
         if: runner.os == 'Windows'
-        timeout-minutes: 20
+        timeout-minutes: 30
         shell: pwsh
         run: |
           foreach ($x in "Blattwerk Test", "Blattwerk") {
-            node src-tauri/install.check.mjs (Get-Item "src-tauri/target/release/bundle/nsis/$($x)_*.exe").FullName 2>&1 | Tee-Object -Append release/check/installed.txt
+            node tools/pictures.mjs "release/pictures/$x" node src-tauri/install.check.mjs (Get-Item "src-tauri/target/release/bundle/nsis/$($x)_*.exe").FullName 2>&1 | Tee-Object -Append release/check/installed.txt
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
       - name: Use them on a Mac
         if: runner.os == 'macOS'
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           node src-tauri/check.mjs 2>&1 | tee release/check/used.txt
           node src-tauri/normal.check.mjs 2>&1 | tee -a release/check/used.txt
@@ -204,12 +204,14 @@ jobs:
             src-tauri/target
           key: rust-${{ matrix.name }}-${{ env.RUST }}-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Keep the messages of a failure
-        if: failure()
+      - name: Keep the messages and the pictures of the app
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: check-${{ matrix.name }}
-          path: release/check
+          path: |
+            release/check
+            release/pictures
           if-no-files-found: ignore
           retention-days: 7
 
@@ -220,7 +222,7 @@ jobs:
     # Also when only Windows had trouble. Without a package from Linux the download fails.
     if: ${{ !cancelled() && needs.build.result != 'skipped' && (github.ref_type == 'tag' || !contains(github.event.head_commit.message, '[only windows]')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,11 +239,11 @@ jobs:
           path: files
 
       - name: Install what the tests need
-        run: sudo apt-get update -q && sudo apt-get install -y -q libwebkit2gtk-4.1-0 xvfb dbus openbox wmctrl
+        run: sudo apt-get update -q && sudo apt-get install -y -q libwebkit2gtk-4.1-0 xvfb dbus openbox wmctrl imagemagick
 
       # With the very programs that are in the package.
       - name: Test the Rust code
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           mkdir -p release/check vendor src-tauri/target
           dpkg-deb -x files/src-tauri/target/release/bundle/deb/Blattwerk_*.deb unpacked
@@ -252,20 +254,22 @@ jobs:
 
       # The check reads the PDFs with the same package as the page.
       - name: Install, use and remove them
-        timeout-minutes: 20
+        timeout-minutes: 30
         if: ${{ !cancelled() }}
         run: |
           npm ci --ignore-scripts
           for x in "Blattwerk Test" Blattwerk; do
-            xvfb-run -a dbus-run-session -- node src-tauri/install.check.mjs files/src-tauri/target/release/bundle/deb/"$x"_*.deb 2>&1 | tee -a release/check/installed.txt
+            xvfb-run -a dbus-run-session -- node tools/pictures.mjs "release/pictures/$x" node src-tauri/install.check.mjs files/src-tauri/target/release/bundle/deb/"$x"_*.deb 2>&1 | tee -a release/check/installed.txt
           done
 
-      - name: Keep the messages of a failure
-        if: failure()
+      - name: Keep the messages and the pictures of the app
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: check-ubuntu-24
-          path: release/check
+          path: |
+            release/check
+            release/pictures
           if-no-files-found: ignore
           retention-days: 7
 

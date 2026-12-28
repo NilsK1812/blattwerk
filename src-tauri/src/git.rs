@@ -238,7 +238,8 @@ impl Git {
         if let Some([name, mail]) = call.who { for x in ["AUTHOR", "COMMITTER"] { c.env(format!("GIT_{x}_NAME"), name).env(format!("GIT_{x}_EMAIL"), mail); } }
         if let Some(i) = call.index { c.env("GIT_INDEX_FILE", i); }
         let nowhere = self.own.join("no-hooks").to_string_lossy().into_owned();
-        let mut set: Vec<(String, &str)> = [("core.hooksPath", nowhere.as_str()), ("core.fsmonitor", "false"), ("core.quotePath", "false"), ("core.fsync", "all"), ("commit.gpgSign", "false"), ("push.gpgSign", "false"), ("log.showSignature", "false"), ("gc.auto", "0"), ("maintenance.auto", "false"),
+        // Without the long paths Git for Windows leaves out what lies deep in folders, and hardly says so.
+        let mut set: Vec<(String, &str)> = [("core.hooksPath", nowhere.as_str()), ("core.fsmonitor", "false"), ("core.quotePath", "false"), ("core.longPaths", "true"), ("core.fsync", "all"), ("commit.gpgSign", "false"), ("push.gpgSign", "false"), ("log.showSignature", "false"), ("gc.auto", "0"), ("maintenance.auto", "false"),
             ("submodule.recurse", "false"), ("fetch.recurseSubmodules", "false"), ("push.recurseSubmodules", "no"), ("transfer.bundleURI", "false"), ("fetch.writeCommitGraph", "false")].map(|(k, v)| (k.to_string(), v)).into();
         // A file of the folder can ask for one of the person's own filters, for example Git LFS. None of them runs.
         for f in self.filters(&program)? { for (k, v) in [("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")] { set.push((format!("filter.{f}.{k}"), v)) } }

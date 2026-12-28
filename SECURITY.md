@@ -11,6 +11,7 @@ What Blattwerk is meant to guarantee:
 - A LaTeX document can not start programs, read other personal files or write outside of its own output folder.
 - The grammar check has no internet and sees only its own folder.
 - The window can not name files or folders by itself; it can only use projects that you have chosen.
+- A project folder from someone else can not start a program through Git: before each call its settings are read, and one that is not known to be harmless ends it, with its name. Hooks, filters and other programs named in the folder never run, and only https and ssh are allowed. Passwords are neither stored nor shown.
 - Every downloaded program is compared with a fixed checksum. LaTeX packages that are loaded later come over https from the Tectonic project.
 - The window itself always runs in the sandbox of the system's browser: WebKit on the Mac, WebView2 on Windows, WebKitGTK with bubblewrap on Linux. Where Linux does not allow it, or someone switches it off, the app says so and does not start.
 - If a computer can not hold the wall described below, nothing runs behind your back: the app explains it and asks first, each time it is started.

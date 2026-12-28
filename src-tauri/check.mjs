@@ -349,7 +349,7 @@ try {
     mine.on('exit', (code) => { if (MAC || seen.held === 2 || code !== 0 || !said.includes('{"at":"end"')) over(code) })
   }
   run()
-  const late = setTimeout(() => { over('too late'); app.kill('SIGKILL') }, 50_000 * MORE), code = await ended; clearTimeout(late)
+  const late = setTimeout(() => { over('too late'); app.kill('SIGKILL') }, 90_000 * MORE), code = await ended; clearTimeout(late)
   const got = said.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((x) => x.at === 'end' || x.at === 'error')
   console.log(got, seen, said.match(/(?<=^{"at":")\w+/gm)?.join(' '))
   assert.equal(got?.at, 'end'); assert.equal(code, 0, 'It did not end by itself.')

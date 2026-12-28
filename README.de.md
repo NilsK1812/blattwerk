@@ -4,9 +4,13 @@
 
 Ein Arbeitsplatz für LaTeX auf Mac, Linux und Windows: alle Projekte in einer Liste, ein Editor und daneben das fertige PDF. Alles liegt in normalen Ordnern auf deinem Computer. Es gibt kein Konto und keinen Server.
 
-![Der Editor mit einem erfundenen Beispieltext und dem PDF dazu](docs/editor-de.png)
+![Die neue Oberfläche: links Änderungen und Stände, ein erfundener Beispieltext und das PDF dazu](docs/git-de.png)
 
-![Die Liste der Projekte](docs/projects-de.png)
+![Alle Projekte mit ihrer ersten Seite](docs/projects-de.png)
+
+Es gibt zwei Oberflächen, und du kannst in den Einstellungen jederzeit wechseln: oben „Neu“, hier „Klassisch“.
+
+![Die klassische Oberfläche, dunkel](docs/editor-de.png)
 
 Blattwerk ist ein unabhängiges Projekt. Es gehört nicht zu Overleaf, wird nicht von Overleaf unterstützt und steht in keiner Verbindung dazu.
 
@@ -17,10 +21,12 @@ Blattwerk ist ein unabhängiges Projekt. Es gehört nicht zu Overleaf, wird nich
 - **Fehler in einfachen Worten**, auf Deutsch oder Englisch, mit einem Klick zur Zeile.
 - **Eigene Ordner**: Projekte liegen im Ordner `Blattwerk` in deinen Dokumenten oder wo du willst. Andere Programme können dieselben Dateien öffnen.
 - **Frühere Versionen** jedes Projekts zum Vergleichen und Zurückholen.
+- **Git**, nur wenn du es für ein Projekt einschaltest: Stände mit Notiz sichern, Dateien zurückholen, zu GitHub hochladen und Neues holen. Hochgeladen wird nur, wenn du klickst, und nichts wird überschrieben, wenn sich beide Seiten geändert haben. Dafür nutzt die App das Git auf deinem Computer (ab 2.31).
+- **Eine Suche** für Dateien, Befehle und Text (⌘K oder Strg+K) und eine Übersicht mit der ersten Seite jedes Projekts, beides in der neuen Oberfläche.
 - **Vorschläge** für Befehle, Labels und Quellen, Suche in allen Dateien, Wörter zählen, Code formatieren.
 - **Quellen per DOI oder ISBN** und eine Bibliothek, die alle Projekte nutzen können.
 - **Rechtschreib- und Grammatikprüfung** für Deutsch und Englisch mit LanguageTool, auf deinem Computer. Sie wird nur eingerichtet, wenn du das willst.
-- Import und Export als .zip, ein Backup von allem, hell und dunkel, Deutsch und Englisch.
+- Import aus .zip, Word und Markdown, Export als .zip, ein Backup von allem, zwei Oberflächen, hell und dunkel, Deutsch und Englisch.
 
 ## Installieren
 
@@ -119,12 +125,13 @@ Wie alles im Inneren funktioniert, steht auf Englisch in [docs/how-it-works.md](
 
 ## Datenschutz
 
-Blattwerk hat kein Konto, keine Statistik, keine Werbung und keine automatischen Updates. Deine Texte verlassen deinen Computer nie. Ins Internet geht die App nur dafür:
+Blattwerk hat kein Konto, keine Statistik, keine Werbung und keine automatischen Updates. Deine Texte verlassen deinen Computer nie, außer du lädst ein Projekt selbst mit Git hoch. Ins Internet geht die App nur dafür:
 
 | Wann | Wohin | Was gesendet wird |
 | --- | --- | --- |
 | **Von selbst:** Ein Dokument braucht ein LaTeX-Paket, das noch nicht in der App ist. Jede Datei wird nur einmal geladen. | Paketserver des Tectonic-Projekts (`relay.fullyjustified.net` und die Server, auf die er verweist) | Welche Paketdateien gebraucht werden |
 | Du klickst auf das Einrichten der Grammatikprüfung | `repo1.maven.org` (Maven Central) und `github.com` (Java von Adoptium) | Nur die Anfrage nach den Dateien |
+| Du klickst mit Git auf Hochladen oder auf Holen | Die Adresse, die du für dieses Projekt eingetragen hast, zum Beispiel `github.com` | Beim Hochladen: die gesicherten Stände mit Dateien, Notizen, Namen und E-Mail-Adressen. Vor dem ersten Mal zeigt dir die App das alles. Beim Holen: nur die Anfrage |
 | Du suchst eine DOI oder ISBN | `api.crossref.org` und `api.datacite.org` oder `services.dnb.de` (Deutsche Nationalbibliothek) und `openlibrary.org` | Nur die Nummer |
 
 Wie bei jeder Verbindung sehen diese Server deine Internetadresse. Links, die du anklickst, öffnen sich in deinem Browser. Die Browser-Fassung baut selbst keine Verbindungen auf.
@@ -138,6 +145,7 @@ Liegt dein Projektordner in iCloud, OneDrive oder einer anderen Cloud, behandelt
 - Unter Linux und Windows werden falsch geschriebene Wörter erst markiert, wenn du die Grammatikprüfung eingerichtet hast. Der Mac hat eine eigene Rechtschreibprüfung.
 - Der Schutz um LaTeX ist auf jedem System anders gebaut. Was er abhält und wo er Lücken hat, steht auf Englisch in [SECURITY.md](SECURITY.md).
 - Kein gleichzeitiges Arbeiten mehrerer Personen und kein eigener Abgleich zwischen Geräten.
+- Mit Git: kein Wechsel zwischen Zweigen, keine Submodule und kein Git LFS. Dateien über 100 MB bleiben draußen, weil GitHub sie nicht annimmt. Liegt ein Projekt in einem größeren Git-Ordner, lassen sich Stände sichern, aber nicht hochladen. Die App speichert keine Passwörter; sie nutzt die Anmeldung vom Git auf deinem Computer.
 - Die Pakete sind die von TeX Live 2022. Ein Dokument, das neuere braucht, geht eventuell nicht.
 - Pakete, die andere Programme starten, etwa `minted`, gehen nicht. Das ist Absicht: Dokumente können keine Programme starten und deine anderen Dateien nicht lesen.
 - Die schnelle Vorschau ist kein vollständiges LaTeX. Zeilen und Seiten können anders umbrechen; es zählt das PDF.
