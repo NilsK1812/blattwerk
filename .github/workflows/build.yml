@@ -290,7 +290,11 @@ jobs:
 
       - name: Checksums
         working-directory: files
-        run: sha256sum -- * | tee ../SHA256SUMS.txt
+        # Each package comes in a folder of its own (deb, dmg, nsis). The release takes files only, and the list only names.
+        run: |
+          mv -- */* .
+          rmdir -- */
+          sha256sum -- * | tee ../SHA256SUMS.txt
 
       # Only a draft: someone has to look at it and publish it by hand.
       - name: Draft
