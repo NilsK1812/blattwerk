@@ -112,7 +112,8 @@ const again = async (report, { more, text }) => {
   await until(() => document.body.innerText.includes('los.txt'))
   // Quitting while the folder can not be written, with the real dialog, which ends without a click and has to be a no, and once more when it can
   report({ at: 'lock' }); await wait(500); view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); report({ at: 'quit' })
-  await wait(1500); report({ at: 'dismiss' }); await wait(1000); report({ at: 'unlock' }); await wait(500); report({ at: 'quit' })
+  // The dialog only comes once saving has failed.
+  await wait(1500 * more); report({ at: 'dismiss' }); await wait(1000); report({ at: 'unlock' }); await wait(500); report({ at: 'quit' })
 }
 /** Runs in the page: a bibliography, an endless document that is stopped, and one the app is killed with. */
 const work = async (report, { cited, endless }, { until, view, menu, idle, write, enter, typeset }) => {
@@ -139,7 +140,7 @@ const open = async (report, { text }, { idle, write, enter, typeset }) => {
   } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 800) }) }
 }
 /** Runs in the page, in the new interface: files of other programs, and a backup of everything. */
-const bring = async (report, { files, backup }, { until, view, menu, idle, click, typeset }) => {
+const bring = async (report, { files, backup }, { until, view, saved, menu, idle, click, typeset }) => {
   const shut = () => until('the dialog is closed', () => !document.querySelector('dialog')), send = () => click('the dialog can be confirmed', () => [...document.querySelectorAll('dialog[open] footer button')].at(-1))
   const give = async (where, name, raw) => { const input = await until('files can be given', () => document.querySelector(where)), all = new DataTransfer(); all.items.add(new File([Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))], name)); input.files = all.files; input.dispatchEvent(new Event('change', { bubbles: true })) }
   try {
@@ -150,7 +151,7 @@ const bring = async (report, { files, backup }, { until, view, menu, idle, click
     } else {
       for (const [name, raw] of Object.entries(files)) {
         location.hash = '#/'; await until('the overview', () => document.querySelector('.shelf li')); await give('.top input[type=file]', name, raw); await send(); await shut()
-        const id = await until(`${name} is open`, () => view() && location.hash.startsWith('#/project/') && decodeURIComponent(location.hash.split('/')[2])); await idle()
+        const id = await until(`${name} is open`, () => view() && location.hash.startsWith('#/project/') && decodeURIComponent(location.hash.split('/')[2])); await until(`${name} is saved`, () => saved(view().state.doc.toString())); await idle()
         out[name] = { text: view().state.doc.toString(), state: (await typeset(id)).state }
       }
       menu('export')
