@@ -4,8 +4,6 @@ node_modules/
 # Everything that a build makes again
 dist/
 dist-tauri/
-# Left behind by builds with Electron
-dist-mac/
 release/
 src-tauri/target/
 src-tauri/gen/
