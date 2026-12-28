@@ -47,6 +47,8 @@ struct Listed {
     #[serde(default)] modified: f64,
     #[serde(default)] archived: bool,
     #[serde(default)] trashed: bool,
+    /// The person has switched Git on for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")] git: bool,
     tags: Vec<String>,
 }
 /// `fresh`: known from the list, but not read yet.
@@ -258,6 +260,8 @@ impl Disk {
     /// Where a project lies and what is in it, with the marks of its files.
     pub fn files(&self, id: &str) -> Option<(PathBuf, BTreeMap<String, Hash>)> { let p = &self.projects[self.find(id)?]; Some((self.folder_of(id)?, p.known.iter().map(|(n, k)| (n.clone(), k.hash)).collect())) }
     pub fn title(&self, id: &str) -> Option<String> { Some(self.projects[self.find(id)?].at.title.clone()) }
+    /// Whether Git is switched on for a project, and with `to` from now on.
+    pub fn git(&mut self, id: &str, to: Option<bool>) -> Done<bool> { let i = self.find(id).ok_or(Trouble::Why("other"))?; if let Some(on) = to { self.projects[i].at.git = on; self.write_state()? } Ok(self.projects[i].at.git) }
     pub fn ids(&self) -> Vec<String> { self.projects.iter().map(|p| p.at.id.clone()).collect() }
     /// Does it lie where new projects go? Only there the folder follows the name of the project.
     fn usual(&self, at: &Listed) -> bool { up(&self.dir_of(at)) == *self.base.as_ref().unwrap_or(&self.real) }
@@ -393,7 +397,7 @@ impl Disk {
         let fresh = old.is_some();
         let mut o = old.unwrap_or_default();
         o.tags.retain(|t| self.tags.iter().any(|x| x.id == *t));
-        self.projects.insert(0, Project { fresh, at: Listed { id: id.clone(), created: o.created, modified: o.modified, archived: o.archived, trashed: o.trashed, tags: o.tags, ..at }, ..Project::default() });
+        self.projects.insert(0, Project { fresh, at: Listed { id: id.clone(), created: o.created, modified: o.modified, archived: o.archived, trashed: o.trashed, git: o.git, tags: o.tags, ..at }, ..Project::default() });
         id
     }
     /// One folder that can not be read does not hide the others.
@@ -823,17 +827,46 @@ impl Disk {
     }
     /// Where a file lies. Makes the folders on the way, and refuses any way out of the project.
     fn way(&mut self, dir: &Path, name: &str, make: bool) -> Done<PathBuf> {
-        let mut at = dir.to_path_buf();
-        let is_dir = |p: &Path| -> Done<Option<bool>> { Ok(stat(p)?.map(|m| m.is_dir())) };
-        if !good(name) || is_dir(&at)? != Some(true) { return Err(Trouble::Why("other")) }
-        let (ups, last) = name.rsplit_once('/').unwrap_or(("", name));
-        for x in ups.split('/').filter(|x| !x.is_empty()) {
-            at.push(x);
-            match is_dir(&at)? { Some(true) => {} None if make => fs::create_dir(&at)?, _ => return Err(Trouble::Why("other")) }
-        }
-        let cloud = at.join(format!(".{last}.icloud"));
+        if !good(name) { return Err(Trouble::Why("other")) }
+        let path = steps(dir, name, make)?;
+        let cloud = up(&path).join(format!(".{}.icloud", base(&path)));
         if MAC && stat(&cloud)?.is_some() { self.fetch(&cloud, None); return Err(Trouble::Why("cloud")) }
-        Ok(at.join(last))
+        Ok(path)
+    }
+    /// Turns a file from one content into another, for Git. Says no if it is neither of them, and then leaves it alone. `run`: it is a program.
+    pub fn swap(&self, dir: &Path, name: &str, was: Option<&[u8]>, now: Option<&[u8]>, run: bool) -> Done<bool> {
+        let here = inner(dir, name)?;
+        let done = here.as_deref() == now;
+        if !done && here.as_deref() != was { return Ok(false) }
+        let Some(raw) = now else {
+            if !done {
+                let path = steps(dir, name, false)?;
+                self.discard(&path)?;
+                sweep(dir, &path);
+            }
+            return Ok(true);
+        };
+        let path = steps(dir, name, true)?;
+        let old = stat(&path)?;
+        if !done {
+            if old.as_ref().is_some_and(|m| m.permissions().readonly()) { return Err(io::Error::from(ErrorKind::PermissionDenied).into()) }
+            let t = temp(&up(&path));
+            let put = put(&t, raw).and_then(|()| old.map_or(Ok(()), |m| fs::set_permissions(&t, m.permissions())));
+            let same = put.map_err(Trouble::from).and_then(|()| inner(dir, name)).map(|x| x == here);
+            let moved = same.and_then(|same| if same { place(&t, &path)?; Ok(true) } else { Ok(false) });
+            if !matches!(moved, Ok(true)) { let _ = fs::remove_file(&t); return moved }
+            sync_dir(&up(&path))?;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path)?.permissions().mode();
+            let new = if run { mode | 0o111 } else { mode & !0o111 };
+            if new != mode { fs::set_permissions(&path, fs::Permissions::from_mode(new))? }
+        }
+        #[cfg(not(unix))]
+        let _ = run;
+        Ok(true)
     }
     /// Is what the page started from still what the app knows?
     fn agreed(&self, i: usize, name: &str, was: Option<&Entry>) -> Done<bool> {
@@ -933,11 +966,32 @@ impl Disk {
     }
     /// Takes away folders inside the project that became empty. A folder with anything in it stays.
     fn sweep(&self, i: usize, path: &Path) {
-        let (top, mut dir) = (self.dir_of(&self.projects[i].at), up(path));
-        while dir != top && dir.starts_with(&top) && fs::remove_dir(&dir).is_ok() { dir = up(&dir) }
+        sweep(&self.dir_of(&self.projects[i].at), path)
     }
 }
+fn sweep(top: &Path, path: &Path) { let mut dir = up(path); while dir != top && dir.starts_with(top) && fs::remove_dir(&dir).is_ok() { dir = up(&dir) } }
 
+/// Goes down to a file without ever following a link. Makes the folders on the way if wanted.
+fn steps(dir: &Path, name: &str, make: bool) -> Done<PathBuf> {
+    let mut at = dir.to_path_buf();
+    let is_dir = |p: &Path| -> Done<Option<bool>> { Ok(stat(p)?.map(|m| m.is_dir())) };
+    if is_dir(&at)? != Some(true) { return Err(Trouble::Why("other")) }
+    let (ups, last) = name.rsplit_once('/').unwrap_or(("", name));
+    for x in ups.split('/').filter(|x| !x.is_empty()) {
+        at.push(x);
+        match is_dir(&at)? { Some(true) => {} None if make => fs::create_dir(&at)?, None => return Err(io::Error::from(ErrorKind::NotFound).into()), _ => return Err(Trouble::Why("other")) }
+    }
+    Ok(at.join(last))
+}
+/// What a file inside a folder holds, or nothing if there is none.
+pub fn inner(dir: &Path, name: &str) -> Done<Option<Vec<u8>>> {
+    match steps(dir, name, false) {
+        Err(e) if e.gone() => Ok(None),
+        Err(Trouble::Why(_)) => Err(Trouble::Why("names")),
+        Err(e) => Err(e),
+        Ok(p) => match stat(&p)? { None => Ok(None), Some(m) if m.is_file() => Ok(Some(read(&p)?.0)), _ => Err(Trouble::Why("link")) },
+    }
+}
 /// The mark of a file that was just moved to its place. If another program was quicker and put its own there, there is no mark, and the next look reads that file.
 fn after(path: &Path, moved: &Meta) -> Option<Stamp> { stat(path).ok().flatten().filter(|m| (m.ino(), m.len(), m.mtime(), m.mtime_nsec()) == (moved.ino(), moved.len(), moved.mtime(), moved.mtime_nsec())).map(|m| stamp(&m)) }
 /// Tries again while another program has the file open, which only matters on Windows.

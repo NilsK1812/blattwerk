@@ -2,6 +2,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 mod disk;
 mod format;
+mod git;
 mod grammar;
 mod history;
 mod net;
@@ -11,6 +12,7 @@ mod tex;
 mod wall;
 mod window;
 use disk::{Disk, Entry, Outcome, Patch};
+use git::Git;
 use grammar::{Grammar, LANGS};
 use history::{good_title, good_version, listed, History, Keeper, Shown};
 use serde_json::{json, Value};
@@ -33,6 +35,7 @@ struct App {
     halt: Arc<AtomicBool>,
     tex: Tex,
     grammar: Arc<Grammar>,
+    git: Git,
     keeper: Keeper,
     asking: AtomicBool,
     /// Folders the person has chosen. The page gets a key and can never name a folder itself.
@@ -72,7 +75,10 @@ fn load(window: WebviewWindow, app: Here) -> (Outcome, Value) {
     // Not a single text goes to a page that could reach the person's files. This never comes back if it is one.
     #[cfg(target_os = "linux")]
     { window::own::shielded(&window); let _ = window.show(); }
-    let (out, ids) = { let mut d = app.disk.lock().unwrap(); let out = d.load(); (out, d.ids()) };
+    let load = || { let mut d = app.disk.lock().unwrap(); let out = d.load(); (out, d.ids()) };
+    let (mut out, mut ids) = load();
+    // What a crash has cut off comes to its end before the page sees anything of it.
+    if app.git.recover(&app.disk) { (out, ids) = load() }
     if out.problem.is_none() { app.tex.tidy(&ids) }
     (out, app.prefs.lock().unwrap().clone())
 }
@@ -169,6 +175,51 @@ fn drop_version(app: Here, id: String, version: String) -> Result<(), String> { 
 /// How files were before another program changed them.
 #[tauri::command(async)]
 fn was(app: Here, id: &str, old: Vec<(String, Option<Entry>)>) -> Answer<()> { app.disk.lock().unwrap().was(id, old).map_err(|e| e.kind()) }
+
+// ---- Git. The page names a project, a state and files, never a place on the disk.
+impl App {
+    fn dir(&self, id: &str) -> Answer<PathBuf> { self.disk.lock().unwrap().folder_of(id).ok_or("away") }
+}
+#[tauri::command(async)]
+fn git_show(app: Here, id: &str) -> Answer<git::Shown> { let on = app.disk.lock().unwrap().git(id, None).map_err(|e| e.kind())?; Ok(app.git.show(&app.dir(id)?, on)) }
+/// How many files have changed in each project that uses Git.
+#[tauri::command(async)]
+fn git_counts(app: Here) -> HashMap<String, usize> {
+    let all: Vec<(String, PathBuf)> = { let mut d = app.disk.lock().unwrap(); d.ids().into_iter().filter_map(|id| if d.git(&id, None).ok()? { let dir = d.folder_of(&id)?; Some((id, dir)) } else { None }).collect() };
+    all.into_iter().filter_map(|(id, dir)| Some((id, app.git.count(&dir)?))).collect()
+}
+#[tauri::command(async)]
+fn git_on(app: Here, id: &str, on: bool) -> Answer<Value> {
+    if on { let made = app.git.begin(&app.dir(id)?); if made.is_err() { return Ok(git::told(made)) } }
+    app.disk.lock().unwrap().git(id, Some(on)).map_err(|e| e.kind())?;
+    Ok(git::told(Ok(())))
+}
+#[tauri::command(async)]
+fn git_name(app: Here, id: &str, name: &str, mail: &str) -> Answer<Value> { Ok(git::told(app.git.name(&app.dir(id)?, name, mail))) }
+#[tauri::command(async)]
+fn git_save(app: Here, id: &str, note: &str) -> Value { git::told(app.git.save(id, &app.disk, note)) }
+#[tauri::command(async)]
+fn git_rows(app: Here, id: &str, state: &str, now: bool) -> Answer<Value> { Ok(git::told(app.git.rows(&app.dir(id)?, state, now))) }
+#[tauri::command(async)]
+fn git_file(app: Here, id: &str, state: &str, before: bool, name: &str) -> Answer<Value> { Ok(git::told(app.git.file(&app.dir(id)?, state, before, name))) }
+#[tauri::command(async)]
+fn git_connect(app: Here, id: &str, url: &str) -> Answer<Value> { Ok(git::told(app.git.connect(&app.dir(id)?, url))) }
+#[tauri::command(async)]
+fn git_plan(app: Here, id: &str) -> Answer<Value> { Ok(git::told(app.git.upload_plan(&app.dir(id)?))) }
+#[tauri::command(async)]
+fn git_upload(app: Here, id: &str, head: &str) -> Answer<Value> { Ok(git::told(app.git.upload(&app.dir(id)?, head))) }
+#[tauri::command(async)]
+fn git_fetch(app: Here, id: &str) -> Answer<Value> { Ok(git::told(app.git.fetch(id, &app.disk, &app.dir(id)?))) }
+/// Changes files, so the answer also holds what the page does not know yet. The state from before is kept first, or nothing happens.
+#[tauri::command(async)]
+fn git_take(app: Here, id: String, token: &str, answers: Vec<git::Answer>, note: &str) -> Result<(Outcome, Value), String> {
+    let now = app.disk.lock().unwrap().now(&id).ok_or("away")?;
+    app.history({ let id = id.clone(); move |h| h.take(&id, now, "before", None) })?;
+    let done = git::told(app.git.take(&id, &app.disk, token, answers, note));
+    Ok((app.disk.lock().unwrap().scan(), done))
+}
+#[tauri::command(async)]
+fn git_stop(app: Here) { app.git.stop() }
 
 #[tauri::command(async)]
 fn tidy_text(app: Here, text: String, style: Value) -> Result<String, String> { format::format(&app.tex.wall, text, &format::style(&style).ok_or(BAD)?).map_err(|e| e.to_string()) }
@@ -269,7 +320,7 @@ fn main() {
     let builder = builder.on_web_content_process_terminate(|w| { let _ = w.reload(); });
     let app = builder
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, flushed, here, formattable, zoom, keys, menu, save_pdf, report])
+        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, git_show, git_counts, git_on, git_name, git_save, git_rows, git_file, git_connect, git_plan, git_upload, git_fetch, git_take, git_stop, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, flushed, here, formattable, zoom, keys, menu, save_pdf, report])
         .on_menu_event(|h, e| window::picked(h, e.id().as_ref()))
         .setup(move |app| {
             let (own, parts, work) = (sys::below(&home, sys::PLACES[0]), real(&app.path().resource_dir()?)?, sys::below(&home, sys::PLACES[1]));
@@ -299,6 +350,7 @@ fn main() {
             app.manage(App {
                 frame: Frame::default(), _lock: lock,
                 grammar: Grammar::new(if WIN { &work } else { &own }.join("Grammar"), parts.join("grammar"), wall.clone(), offline, Box::new(move |s| tell(&handle, "grammar", s))),
+                git: Git::new(own.join("Git"), home.clone()),
                 keeper: disk.keeper.clone(), asking: AtomicBool::new(false), halt: disk.halt.clone(), disk: Mutex::new(disk), spots: Mutex::default(), choosing: Mutex::default(),
                 prefs: Mutex::new(prefs), own,
                 tex: Tex { wall, packages: tools.join("packages"), support: tools.join("support"), work, hide: home.clone(),
@@ -343,7 +395,7 @@ fn main() {
         RunEvent::ExitRequested { code: None, api, .. } if MAC => api.prevent_exit(),
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => window::open_window(h),
-        RunEvent::Exit => { let app = h.state::<App>(); app.tex.cancel(); app.grammar.stop(); app.grammar.end() }
+        RunEvent::Exit => { let app = h.state::<App>(); app.tex.cancel(); app.git.stop(); app.grammar.stop(); app.grammar.end() }
         _ => {}
     });
 }

@@ -41,9 +41,10 @@ pub fn forbidden(dir: &Path, home: &Path, own: &Path) -> Option<&'static str> {
     (inside(dir, &library) && !cloud).then_some("system")
 }
 
-/// Files the app never shows: they belong to the system or are its own unfinished ones.
+/// Files the app never shows: they belong to the system or to Git, or are its own unfinished ones.
 pub fn hidden(n: &str) -> bool {
     let low = n.to_lowercase();
+    if low == ".git" { return true }
     let n = if MAC { n } else { &low };
     n.starts_with("._") || n.starts_with(".blattwerk-") || if MAC { matches!(n, ".DS_Store" | ".localized" | "Icon\r") } else { matches!(n, ".ds_store" | ".localized" | "desktop.ini" | "thumbs.db" | ".directory") }
 }
@@ -83,7 +84,7 @@ fn only_folders_of_the_person() {
 }
 #[test]
 fn names() {
-    for bad in ["", ".", "..", "a/../b", "/a", "a//b", ".git/x", ".DS_Store", ".blattwerk-x", "a\0b", " /b"] { assert!(!good(bad), "{bad}") }
+    for bad in ["", ".", "..", "a/../b", "/a", "a//b", ".git/x", ".git", "a/.GIT", ".DS_Store", ".blattwerk-x", "a\0b", " /b"] { assert!(!good(bad), "{bad}") }
     for fine in ["main.tex", ".latexmkrc", "teil/Größe 1.tex"] { assert!(good(fine), "{fine}") }
     for (x, want) in [("main.tex", "main.tex"), ("Größe 1.tex", "Größe 1.tex"), ("a:b?.tex", "a_b_.tex"), (r"a\b", "a_b"), ("nul.tex", "nul_.tex"), ("COM1", "COM1_"), ("com¹.x", "com¹_.x"), ("console.tex", "console.tex"), ("Ende. ", "Ende__"), ("CON .txt", "CON_ .txt")] { assert_eq!(for_windows(x), want, "{x}") }
     for x in ["teil/aux.tex", r"..\x", "C:x", "a. "] { assert_eq!(good(x), !WIN, "{x}") }

@@ -3,8 +3,8 @@ import type { FileEntry } from './store'
 
 export const sameName = (a: string, b: string) => fold(a) === fold(b)
 const fold = (s: string) => s.normalize('NFC').toLowerCase()
-/** Files the app never shows: they belong to the system or are its own unfinished ones. */
-export const HIDDEN = /^mac/i.test(navigator.platform) ? /^(\.DS_Store|\.localized|\._.*|\.blattwerk-.*|Icon\r)$/ : /^(\.DS_Store|\.localized|\._.*|\.blattwerk-.*|desktop\.ini|Thumbs\.db|\.directory)$/i
+/** Files the app never shows: they belong to the system or to Git, or are its own unfinished ones. */
+export const HIDDEN = /^mac/i.test(navigator.platform) ? /^(\.DS_Store|\.localized|\._.*|\.blattwerk-.*|Icon\r|\.[gG][iI][tT])$/ : /^(\.DS_Store|\.localized|\._.*|\.blattwerk-.*|desktop\.ini|Thumbs\.db|\.directory|\.git)$/i
 /** Windows refuses some signs and names, and any name that ends with a dot or a space. */
 export const forWindows = (x: string) => x.replace(/[<>:"/\\|?*\0-\x1f]/g, '_').replace(/[. ]+$/, (m) => '_'.repeat(m.length)).replace(/^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³])(?=\s*(\.|$))/i, '$&_')
 /** Both the window and the app itself have a `navigator`. */
