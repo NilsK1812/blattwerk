@@ -294,7 +294,7 @@ const ELSEWHERE: [RegExp, string, string][] = [
   [/macOS does not let Blattwerk into this folder\..*/, 'Windows does not let Blattwerk into this folder. Check who may use it, and whether another program has a file in it open.', 'Blattwerk may not use this folder. Check who may read and write there.'],
   [/macOS lässt Blattwerk nicht in diesen Ordner\..*/, 'Windows lässt Blattwerk nicht in diesen Ordner. Prüfe, wer ihn benutzen darf und ob ein anderes Programm eine Datei daraus geöffnet hat.', 'Blattwerk darf diesen Ordner nicht benutzen. Prüfe, wer dort lesen und schreiben darf.'],
   [/In the Finder, right-click the folder, choose “Download Now”/, 'In File Explorer, right-click the folder, choose “Always keep on this device”', 'Download them'], [/Klicke im Finder mit rechts auf den Ordner, wähle „Jetzt laden“/, 'Klicke im Explorer mit rechts auf den Ordner, wähle „Immer auf diesem Gerät behalten“', 'Lade sie herunter'],
-  // Chromium would get its word lists from a server on these systems, so there is no spelling without LanguageTool.
+  // The browsers there would get their word lists from a server on these systems, so there is no spelling without LanguageTool.
   [/ macOS (checks the spelling|prüft die Rechtschreibung)\./, '', ''], [/ (Until you restart it, macOS checks the spelling|Bis du es neu startest, prüft macOS die Rechtschreibung)\./, '', ''],
   [/Show in Finder/, 'Show in File Explorer', 'Show in file manager'], [/Im Finder zeigen/, 'Im Explorer zeigen', 'Im Dateimanager zeigen'],
   [/⌘V (or|oder) (Ctrl|Strg)\+V/, 'Ctrl+V', 'Ctrl+V'], [/⇧⌘/g, 'Ctrl+Shift+', 'Ctrl+Shift+'], [/⌘/g, 'Ctrl+', 'Ctrl+'], [/⌥/g, 'Alt+', 'Alt+'],

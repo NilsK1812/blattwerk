@@ -1,4 +1,4 @@
-Software in the interface of Blattwerk. Electron and Chromium have their own files, LICENSE.electron.txt and LICENSES.chromium.html, in the folder above.
+Software in the interface of Blattwerk.
 ==============================================================================
 @codemirror/autocomplete 6.20.4 (MIT)
 

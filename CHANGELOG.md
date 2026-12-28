@@ -2,7 +2,10 @@
 
 ## Not released yet
 
-- For Linux (.deb and AppImage, x64) and Windows 10 and 11 (installer without administrator, x64), with the same functions as on the Mac
+- The app is now built with Tauri and Rust instead of Electron: much smaller, and it needs less memory
+- Settings and earlier versions are in a folder of their own, `local.blattwerk.editor`; those of older test versions are neither used nor changed
+- A file of the app that it does not understand is put aside instead of being written over
+- For Linux (.deb, x64) and Windows 10 and 11 (installer without administrator, x64), with the same functions as on the Mac
 - A wall around LaTeX, biber, tex-fmt and LanguageTool on Linux (Landlock and seccomp) and Windows (AppContainer); without it the app asks before anything runs
 - Folders, keys, menus and words as usual on each system; file names that every system can hold
 - On every system biber can no longer use the internet while LaTeX loads packages, and LaTeX ends at once when the app crashes

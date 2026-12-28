@@ -8,11 +8,11 @@ Thank you for helping. Questions, mistakes and ideas are welcome as an issue, in
 
 1. Build and test it as described in the [README](README.md#build-it-yourself). [docs/how-it-works.md](docs/how-it-works.md) explains the parts.
 2. Keep a change small, and say why it is needed.
-3. Before you open a pull request, run `npm run dist`, `npm --prefix electron run check` and `npm --prefix electron run check:app`. GitHub runs the same on all three systems. `check:install` installs and removes programs, so leave that one to GitHub.
-4. Always test with `BLATTWERK_HOME=/some/empty/folder`, never with your own documents.
+3. Before you open a pull request, run the tests named there. GitHub runs the same on Linux and Windows, and on a Mac for every version. `src-tauri/install.check.mjs` installs and removes programs, so leave that one to GitHub.
+4. Always test with “Blattwerk Test” (`npm run dist:test`) and `BLATTWERK_HOME=/some/empty/folder`, never with your own documents. The normal app does not know this switch.
 5. Texts in the app exist in English and German (`src/i18n.ts`). Please add both.
 
-**Other people's work:** no logos, pictures, texts or code from other products. The sandbox of Electron stays on everywhere, also in tests: `--no-sandbox` is not accepted. A new library, font or program needs a licence that fits, a line in [THIRD-PARTY.md](THIRD-PARTY.md) and its licence text in `electron/licenses/`. Downloads need a fixed version and a checksum.
+**Other people's work:** no logos, pictures, texts or code from other products. The sandbox of the page stays on everywhere, also in tests. A new library, font or program needs a licence that fits, a line in [THIRD-PARTY.md](THIRD-PARTY.md) and its licence text in `src-tauri/licenses/`. Downloads need a fixed version and a checksum.
 
 By contributing you agree that your contribution is under the [MIT License](LICENSE).
 

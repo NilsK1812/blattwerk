@@ -28,10 +28,9 @@ Alles liegt auf der Seite „Releases“ dieses Repositorys.
 
 | Dein Computer | Datei |
 | --- | --- |
-| Mac mit Apple-Chip (M1 oder neuer), macOS 13 oder neuer; getestet nur mit macOS 27 | `Blattwerk-1.0.0-arm64.dmg` |
-| Ubuntu ab 22.04, Debian ab 12, 64 Bit mit Intel oder AMD | `blattwerk_1.0.0_amd64.deb` |
-| Andere Linux-Systeme mit so einem Prozessor, Linux 5.13 oder neuer | `Blattwerk-1.0.0.AppImage` |
-| Windows 10 oder 11, 64 Bit mit Intel oder AMD | `Blattwerk-1.0.0-x64-setup.exe` |
+| Mac mit Apple-Chip (M1 oder neuer), macOS 13 oder neuer; getestet nur mit macOS 27 | `Blattwerk_1.0.0_aarch64.dmg` |
+| Ubuntu ab 22.04, Debian ab 12, 64 Bit mit Intel oder AMD | `Blattwerk_1.0.0_amd64.deb` |
+| Windows 10 oder 11, 64 Bit mit Intel oder AMD | `Blattwerk_1.0.0_x64-setup.exe` |
 
 Die Fassungen für Linux und Windows sind neu. Ein Release entsteht erst, nachdem GitHub sie auf Ubuntu 22.04, Ubuntu 24.04 und Windows Server 2022 selbst installiert, benutzt und entfernt hat. Auf vielen echten Computern liefen sie noch nicht; melde bitte, was nicht geht.
 
@@ -48,19 +47,17 @@ Willst du sichergehen, dass eine Datei unverändert angekommen ist, vergleiche i
 
 ### Linux
 
-**Mit dem .deb-Paket** (Ubuntu, Debian und Verwandte), im Ordner mit der Datei:
+Für Ubuntu, Debian und Verwandte, im Ordner mit der Datei:
 
 ```sh
-sudo apt install ./blattwerk_1.0.0_amd64.deb
+sudo apt install ./Blattwerk_1.0.0_amd64.deb
 ```
 
 Danach steht Blattwerk in der Liste deiner Programme. `sudo apt remove blattwerk` entfernt es wieder.
 
-**Mit dem AppImage:** Erlaube das Ausführen (Rechtsklick, Eigenschaften, oder `chmod +x Blattwerk-1.0.0.AppImage`) und öffne es. Es braucht die C-Bibliothek glibc 2.35 oder neuer; unter Fedora und Verwandten braucht das Literaturverzeichnis außerdem die Pakete `libxcrypt-compat` und `libnsl`. Ab Ubuntu 24.04 nimm stattdessen das .deb-Paket: Diese Versionen lassen nur richtig installierte Programme ihren Sandkasten aufbauen. Blattwerk sagt das dann und startet nicht; ohne den Sandkasten läuft es nie.
-
 ### Windows
 
-1. Öffne die Datei `Blattwerk-1.0.0-x64-setup.exe`. Sie installiert Blattwerk nur für dich und braucht keine Adminrechte.
+1. Öffne die Datei `Blattwerk_1.0.0_x64-setup.exe`. Sie installiert Blattwerk nur für dich und braucht keine Adminrechte.
 2. **Die App ist nicht signiert**, denn dafür bräuchte es ein bezahltes Zertifikat. Windows weiß also nicht, von wem sie stammt, und SmartScreen meldet „Der Computer wurde durch Windows geschützt“. Mach nur weiter, wenn du dieser Quelle vertraust und die Prüfsumme stimmt: Klicke auf **Weitere Informationen**, dann auf **Trotzdem ausführen**.
 
 Du musst SmartScreen nicht abschalten und solltest es auch nicht. Fehlt der Knopf, oder blockiert die „Intelligente App-Steuerung“ von Windows 11 die Datei, erlaubt dein Computer keine unsignierten Programme; dann lässt sich Blattwerk dort nicht nutzen.
@@ -69,13 +66,13 @@ Entfernen: **Einstellungen → Apps → Installierte Apps → Blattwerk → Dein
 
 ### Was beim Entfernen bleibt
 
-Deine Projekte bleiben immer, auf jedem System. Auch Einstellungen, frühere Versionen und die Grammatikprüfung bleiben. Brauchst du sie nicht mehr, lösche diese Ordner von Hand:
+Deine Projekte bleiben immer, auf jedem System. Auch Einstellungen, frühere Versionen, deine Bibliothek mit Quellen und die Grammatikprüfung bleiben. Unter Windows kannst du beim Deinstallieren ankreuzen, dass sie mit gelöscht werden; das Kästchen ist zuerst leer, und es wird noch einmal nachgefragt, denn sie lassen sich nicht zurückholen. Brauchst du sie sonst nicht mehr, lösche diese Ordner von Hand:
 
 | | Einstellungen und frühere Versionen | Was die App neu laden oder erstellen kann |
 | --- | --- | --- |
-| Mac | `~/Library/Application Support/Blattwerk` | `~/Library/Caches/Blattwerk` |
-| Linux | `~/.config/Blattwerk` | `~/.cache/Blattwerk` |
-| Windows | `%APPDATA%\Blattwerk` | `%LOCALAPPDATA%\Blattwerk` |
+| Mac | `~/Library/Application Support/local.blattwerk.editor` | `~/Library/Caches/local.blattwerk.editor` |
+| Linux | `~/.config/local.blattwerk.editor` | `~/.cache/local.blattwerk.editor` |
+| Windows | `%APPDATA%\local.blattwerk.editor` | `%LOCALAPPDATA%\local.blattwerk.editor` |
 
 ### Das erste Öffnen auf dem Mac
 
@@ -96,23 +93,25 @@ Apples eigene Beschreibung: [Mac-App eines unbekannten Entwicklers öffnen](http
 
 ## Selber bauen
 
-Du brauchst [Node.js](https://nodejs.org) 22.12 oder neuer (getestet mit 26), Internet und etwa 3 GB freien Platz. Jedes System baut seine eigenen Pakete: ein Mac mit Apple-Chip, Linux mit `gcc` oder Windows mit dem `gcc` von [MinGW-w64](https://www.mingw-w64.org) im Pfad. Im Terminal, im Ordner dieses Repositorys:
+Du brauchst [Node.js](https://nodejs.org) 22.12 oder neuer (getestet mit 26), [Rust](https://rustup.rs) (getestet mit 1.101), Internet und etwa 5 GB freien Platz. Jedes System baut seine eigenen Pakete: ein Mac mit Apple-Chip und den Kommandozeilen-Werkzeugen von Xcode; Linux mit `gcc`, `libwebkit2gtk-4.1-dev`, `bubblewrap` und `xdg-dbus-proxy`; oder Windows mit den C++-Build-Tools von Visual Studio und dem `gcc` von [MinGW-w64](https://www.mingw-w64.org) im Pfad. Im Terminal, im Ordner dieses Repositorys:
 
 ```sh
 npm ci
 npm run dist
 ```
 
-Beim ersten Mal dauert es einige Minuten, weil LaTeX und seine Pakete geladen und mit festen Prüfsummen verglichen werden. Danach liegen die Dateien zum Weitergeben in `release/`.
+Beim ersten Mal dauert es einige Minuten, weil LaTeX und seine Pakete geladen und mit festen Prüfsummen verglichen werden. Danach liegen die Dateien zum Weitergeben in `src-tauri/target/release/bundle/`.
 
 Testen:
 
 ```sh
-npm --prefix electron run check
-npm --prefix electron run check:app
+npm run check
+(cd src-tauri && cargo test)
+npm run dist:test
+node src-tauri/check.mjs
 ```
 
-Die erste Zeile versucht auch, aus dem Schutz um LaTeX auszubrechen. Die zweite startet die fertige App mit einem leeren Test-Ordner und benutzt sie wie ein Mensch; unter Linux und Windows gehören ` -- ` und der Pfad des Programms ans Ende. Deine eigenen Dokumente werden nicht angefasst.
+`cargo test` versucht auch, aus dem Schutz um LaTeX auszubrechen. Die letzten beiden Zeilen bauen eine zweite App, „Blattwerk Test“, die nur mit einem Test-Ordner läuft, und benutzen sie wie ein Mensch; unter Linux und Windows gehört der Pfad des installierten Programms ans Ende. Deine eigenen Dokumente werden nicht angefasst.
 
 Es gibt auch eine Fassung für den Browser, mit der schnellen Vorschau, aber ohne echtes LaTeX: `npm ci`, `npm run build`, dann den Ordner `dist` mit einem beliebigen Webserver ausliefern, zum Beispiel `npx serve dist`.
 
@@ -146,6 +145,6 @@ Liegt dein Projektordner in iCloud, OneDrive oder einer anderen Cloud, behandelt
 
 ## Lizenz
 
-Der eigene Code von Blattwerk steht unter der [MIT-Lizenz](LICENSE). Eine Datei, `electron/support/fontenc.sty`, ist eine geänderte Datei von LaTeX und steht unter der LaTeX Project Public License. Die Programme, Schriften und Pakete in der fertigen App haben eigene Lizenzen, einige davon GNU GPL und LGPL: [THIRD-PARTY.md](THIRD-PARTY.md) nennt sie und ihren Quellcode.
+Der eigene Code von Blattwerk steht unter der [MIT-Lizenz](LICENSE). Eine Datei, `src-tauri/support/fontenc.sty`, ist eine geänderte Datei von LaTeX und steht unter der LaTeX Project Public License. Die Programme, Schriften und Pakete in der fertigen App haben eigene Lizenzen, einige davon GNU GPL und LGPL: [THIRD-PARTY.md](THIRD-PARTY.md) nennt sie und ihren Quellcode.
 
 [Mitmachen](CONTRIBUTING.md) · [Sicherheit](SECURITY.md) · [Änderungen](CHANGELOG.md) (auf Englisch)

@@ -52,7 +52,7 @@ async function texFmt() {
   console.log('tex-fmt:', count, 'packages,', texts.length, 'texts')
 }
 
-/** What the app itself is made of with Tauri, on all systems together. Only its packages contain this file. */
+/** What the app itself is made of, on all systems together. */
 async function rust() {
   const { count, texts: [list, ...texts] } = await crates(readFileSync(join(HERE, '../src-tauri/Cargo.lock'), 'utf8'))
   // The start of WebView2 for Windows lies in one of these packages, but its licence does not.
@@ -119,14 +119,14 @@ function web() {
   }
   const wasm = join(root, 'pdfjs-dist/wasm'), fonts = join(root, 'pdfjs-dist/standard_fonts')
   for (const d of [wasm, fonts]) for (const f of readdirSync(d)) if (/^LICENSE/.test(f)) out.push(`pdfjs-dist, ${f}\n\n${readFileSync(join(d, f), 'utf8').trim()}`)
-  writeFileSync(join(TO, 'Blattwerk interface.txt'), `Software in the interface of Blattwerk. Electron and Chromium have their own files, LICENSE.electron.txt and LICENSES.chromium.html, in the folder above.${LINE}${out.join(LINE)}\n`)
+  writeFileSync(join(TO, 'Blattwerk interface.txt'), `Software in the interface of Blattwerk.${LINE}${out.join(LINE)}\n`)
   console.log('interface:', out.length)
 }
 
-/** What only the packages for Linux and Windows bring along: other libraries in biber, the start of the AppImage, the installer. */
+/** What only the packages for Linux and Windows bring along: other libraries in biber, the installer. */
 async function others() {
-  const git = 'https://raw.githubusercontent.com', x11 = (name) => text(`https://gitlab.freedesktop.org/xorg/lib/${name}/-/raw/master/COPYING`)
-  const [ssl, gcc, mingw, threads, musl, run, squash, zstd, nsis, lgpl3, xss, xtst] = await Promise.all([SPDX('OpenSSL'), SPDX('GCC-exception-3.1'), text(`${git}/mingw-w64/mingw-w64/master/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt`), text(`${git}/mingw-w64/mingw-w64/master/mingw-w64-libraries/winpthreads/COPYING`), text(`${git}/kraj/musl/master/COPYRIGHT`), text(`${git}/AppImage/type2-runtime/main/LICENSE`), text(`${git}/vasi/squashfuse/master/LICENSE`), text(`${git}/facebook/zstd/dev/LICENSE`), text(`${git}/NSIS-Dev/nsis/master/COPYING`), SPDX('LGPL-3.0-only'), x11('libxscrnsaver'), x11('libxtst')])
+  const git = 'https://raw.githubusercontent.com'
+  const [ssl, gcc, mingw, threads, musl, nsis] = await Promise.all([SPDX('OpenSSL'), SPDX('GCC-exception-3.1'), text(`${git}/mingw-w64/mingw-w64/master/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt`), text(`${git}/mingw-w64/mingw-w64/master/mingw-w64-libraries/winpthreads/COPYING`), text(`${git}/kraj/musl/master/COPYRIGHT`), text(`${git}/NSIS-Dev/nsis/master/COPYING`)])
   writeFileSync(join(TO, 'Linux and Windows.txt'), [
     `What only the packages for Linux and Windows contain. Tectonic, biber, tex-fmt and the interface have their own files.
 The GNU GPL 3, the GNU LGPL 2.1 and the licence of zlib stand in biber.txt.
@@ -137,11 +137,8 @@ biber for Windows: Perl 5.32 of Strawberry Perl, OpenSSL 1.1.1g (OpenSSL and SSL
 wall for Windows, Blattwerk's own program (MIT): parts of the MinGW-w64 runtime and of libgcc
 Tectonic and tex-fmt for Linux: the C library musl
 vcruntime140.dll for Windows: part of the Microsoft Visual C++ runtime, unchanged, as a file that may be passed on with a program under the licence terms of Microsoft Visual Studio
-AppImage: type2-runtime 20251108 with musl, libfuse (GNU LGPL 2.1), squashfuse, zstd and zlib, and in usr/lib: libXss and libXtst (MIT), libnotify and GConf (GNU LGPL 2 or later),
-    libappindicator (GNU LGPL 2.1 or 3), libindicator (GNU GPL 3)
-Installer for Windows: NSIS
-Electron for Linux and Windows brings its licences in the folder of the app: LICENSE.electron.txt and LICENSES.chromium.html`,
-    `OpenSSL and SSLeay\n\n${ssl}`, `GCC Runtime Library Exception\n\n${gcc}`, `MinGW-w64 runtime\n\n${mingw}`, `winpthreads\n\n${threads}`, `musl\n\n${musl}`, `AppImage type2-runtime\n\n${run}`, `squashfuse\n\n${squash}`, `zstd\n\n${zstd}`, `NSIS\n\n${nsis}`, `libXss\n\n${xss}`, `libXtst\n\n${xtst}`, `GNU LGPL 3\n\n${lgpl3}`,
+Installer for Windows: NSIS, with nsis_tauri_utils of the Tauri project (MIT or Apache-2.0, see Rust packages.txt), and the setup of WebView2 by Microsoft, unchanged`,
+    `OpenSSL and SSLeay\n\n${ssl}`, `GCC Runtime Library Exception\n\n${gcc}`, `MinGW-w64 runtime\n\n${mingw}`, `winpthreads\n\n${threads}`, `musl\n\n${musl}`, `NSIS\n\n${nsis}`,
   ].join(LINE))
   console.log('systems: written')
 }

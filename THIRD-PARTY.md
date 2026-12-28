@@ -1,24 +1,23 @@
 # Software and fonts by others, and where their source code is
 
-Blattwerk's own code is under the MIT License (`LICENSE`). Everything listed here keeps its own licence. The app starts the programs as separate programs and does not change them. The full licence texts are in `electron/licenses/`, and in the app under Help, Licenses.
+Blattwerk's own code is under the MIT License (`LICENSE`). Everything listed here keeps its own licence. The app starts the programs as separate programs and does not change them. The full licence texts are in `src-tauri/licenses/`, and in the app under Help, Licenses.
 
 ## In this repository
 
 | Part | Licence | Source |
 | --- | --- | --- |
-| `electron/support/fontenc.sty`, a changed version of LaTeX's file of the same name | LaTeX Project Public License 1.3c or later, not MIT | Original: <https://ctan.org/pkg/latex-base> (`ltoutenc.dtx`) |
-| `electron/licenses/`, licence texts | The texts belong to their authors and are kept word for word | Named in each file |
+| `src-tauri/support/fontenc.sty`, a changed version of LaTeX's file of the same name | LaTeX Project Public License 1.3c or later, not MIT | Original: <https://ctan.org/pkg/latex-base> (`ltoutenc.dtx`) |
+| `src-tauri/licenses/`, licence texts | The texts belong to their authors and are kept word for word | Named in each file |
 
-No other program, font or package is in the repository. The build downloads them and compares them with fixed checksums.
+`src-tauri/packages/English.nsh` and `German.nsh` hold the words of Tauri's installer (MIT or Apache 2.0). No other program, font or package is in the repository. The build downloads them and compares them with fixed checksums.
 
 ## In the finished app, on every system
 
 | Part | Licence | Source code |
 | --- | --- | --- |
-| Electron 45.8.2 with Chromium, Node.js and FFmpeg | MIT, BSD, LGPL 2.1 (FFmpeg) and others: `LICENSE.electron.txt` and `LICENSES.chromium.html` in the app's folder (on a Mac `Contents/Resources`) | <https://github.com/electron/electron/tree/v45.8.2>, its file `DEPS` names the exact Chromium and FFmpeg |
-| Tectonic 0.17.0; on Windows with one file name changed, see `electron/tools/fetch.mjs` | MIT; the part that writes the PDF (xdvipdfmx) is under the GNU GPL 2 or later; its libraries have licences of their own | <https://github.com/tectonic-typesetting/tectonic/tree/tectonic%400.17.0> |
+| Tectonic 0.17.0; on Windows with one file name changed, see `tools/fetch.mjs` | MIT; the part that writes the PDF (xdvipdfmx) is under the GNU GPL 2 or later; its libraries have licences of their own | <https://github.com/tectonic-typesetting/tectonic/tree/tectonic%400.17.0> |
 | Rust packages in Tectonic and tex-fmt, among them `option-ext` 0.2.0 and `colored` 2.2.0 (MPL 2.0) | Listed in `Tectonic.txt` and `tex-fmt.txt` | `https://static.crates.io/crates/NAME/NAME-VERSION.crate` |
-| Rust packages in the version of the app with Tauri, among them `cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext` and `selectors` (MPL 2.0) | Listed in `src-tauri/licenses/Rust packages.txt` | Same place |
+| Tauri and the other Rust packages the app is made of, among them `cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext` and `selectors` (MPL 2.0) | Listed in `src-tauri/licenses/Rust packages.txt` | Same place |
 | tex-fmt 0.6.0 | MIT | <https://github.com/WGUNDERWOOD/tex-fmt/tree/v0.6.0> |
 | biber 2.17 | Artistic License 2.0 | <https://github.com/plk/biber/tree/v2.17> |
 | Perl 5.32 and its modules, in biber (for Windows from Strawberry Perl) | Artistic License 1.0 or GNU GPL 1 or later | <https://www.cpan.org/src/5.0/>, modules: <https://metacpan.org> |
@@ -39,14 +38,12 @@ The licence texts are in `Linux and Windows.txt`.
 | --- | --- | --- |
 | OpenSSL 0.9.8o (Linux) and 1.1.1g (Windows), in biber | OpenSSL and SSLeay licences | <https://github.com/openssl/openssl> |
 | libgcc, libstdc++ and winpthreads, in biber for Windows; parts of libgcc and of the MinGW-w64 runtime in `wall.exe` | GNU GPL 3 with the GCC Runtime Library Exception; MIT and BSD | <https://gcc.gnu.org>, <https://github.com/mingw-w64/mingw-w64> |
-| musl, in Tectonic and tex-fmt for Linux and in the AppImage | MIT | <https://musl.libc.org> |
+| musl, in Tectonic and tex-fmt for Linux | MIT | <https://musl.libc.org> |
 | `vcruntime140.dll` for Windows, taken unchanged from the Java package of Eclipse Temurin | Microsoft's terms for files that may be passed on with a program | Not open source |
-| Start of the AppImage: type2-runtime 20251108 with libfuse, squashfuse, zstd and zlib | MIT, GNU LGPL 2.1, BSD, BSD, zlib | <https://github.com/AppImage/type2-runtime/tree/20251108>, <https://github.com/libfuse/libfuse>, <https://github.com/vasi/squashfuse>, <https://github.com/facebook/zstd> |
-| Libraries in the AppImage: libXss, libXtst | MIT | <https://gitlab.freedesktop.org/xorg/lib> |
-| libnotify, GConf, libappindicator, libindicator, also in the AppImage | GNU LGPL 2 or later, the same, GNU LGPL 2.1 or 3, GNU GPL 3 | <https://gitlab.gnome.org/GNOME/libnotify>, <https://gitlab.gnome.org/Archive/gconf>, <https://launchpad.net/libappindicator>, <https://launchpad.net/libindicator> |
-| Installer for Windows, made with NSIS 3.0.4.1 | zlib and others | <https://sourceforge.net/projects/nsis/> |
+| Installer for Windows, made with NSIS 3.13 and the plugin `nsis_tauri_utils` 0.6.1 | zlib and others; MIT or Apache 2.0 | <https://sourceforge.net/projects/nsis/>, <https://github.com/tauri-apps/nsis-tauri-utils> |
+| Small program in the installer that gets WebView2 from Microsoft where it is missing; the page runs in WebView2, which belongs to Windows | Microsoft's terms for files that may be passed on with a program | Not open source |
 
-The programs `wall` and the stand-in for biber are Blattwerk's own (`electron/wall/`, MIT).
+The programs `wall` and the stand-in for biber are Blattwerk's own (`src-tauri/wall/`, MIT).
 
 ## Only downloaded when you set up the grammar check
 

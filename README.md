@@ -28,10 +28,9 @@ Everything is on the Releases page of this repository.
 
 | Your computer | File |
 | --- | --- |
-| Mac with Apple Silicon (M1 or newer), macOS 13 or newer; only tested with macOS 27 | `Blattwerk-1.0.0-arm64.dmg` |
-| Ubuntu 22.04 or newer, Debian 12 or newer, 64-bit Intel or AMD | `blattwerk_1.0.0_amd64.deb` |
-| Other Linux systems with a processor like that, Linux 5.13 or newer | `Blattwerk-1.0.0.AppImage` |
-| Windows 10 or 11, 64-bit Intel or AMD | `Blattwerk-1.0.0-x64-setup.exe` |
+| Mac with Apple Silicon (M1 or newer), macOS 13 or newer; only tested with macOS 27 | `Blattwerk_1.0.0_aarch64.dmg` |
+| Ubuntu 22.04 or newer, Debian 12 or newer, 64-bit Intel or AMD | `Blattwerk_1.0.0_amd64.deb` |
+| Windows 10 or 11, 64-bit Intel or AMD | `Blattwerk_1.0.0_x64-setup.exe` |
 
 The versions for Linux and Windows are new. A release is only put together after GitHub has installed, used and removed them by itself on Ubuntu 22.04, Ubuntu 24.04 and Windows Server 2022. They have not been used on many real computers yet, so please report what does not work.
 
@@ -48,19 +47,17 @@ If you want to be sure that a file arrived unchanged, compare its checksum with 
 
 ### Linux
 
-**With the .deb package** (Ubuntu, Debian and their relatives), in the folder with the file:
+For Ubuntu, Debian and their relatives, in the folder with the file:
 
 ```sh
-sudo apt install ./blattwerk_1.0.0_amd64.deb
+sudo apt install ./Blattwerk_1.0.0_amd64.deb
 ```
 
 Blattwerk is then in the list of your apps. `sudo apt remove blattwerk` takes it away again.
 
-**With the AppImage:** allow it to run (right-click, Properties, or `chmod +x Blattwerk-1.0.0.AppImage`) and open it. It needs the C library glibc 2.35 or newer; on Fedora and its relatives, bibliographies also need the packages `libxcrypt-compat` and `libnsl`. On Ubuntu 24.04 and newer, use the .deb package instead: these versions only let programs build their sandbox that were installed properly. Blattwerk then says so and does not start; it never runs without the sandbox.
-
 ### Windows
 
-1. Open the file `Blattwerk-1.0.0-x64-setup.exe`. It installs Blattwerk only for you and needs no administrator.
+1. Open the file `Blattwerk_1.0.0_x64-setup.exe`. It installs Blattwerk only for you and needs no administrator.
 2. **The app is not signed**, because that needs a paid certificate. So Windows does not know who made it, and SmartScreen shows “Windows protected your PC”. Only go on if you trust this source and the checksum is right: click **More info**, then **Run anyway**.
 
 You do not have to switch off SmartScreen, and you should not. If the button is missing, or Smart App Control of Windows 11 blocks the file, your computer does not allow unsigned programs; then Blattwerk can not be used there.
@@ -69,13 +66,13 @@ To remove it: **Settings → Apps → Installed apps → Blattwerk → Uninstall
 
 ### What stays when you remove it
 
-Your projects always stay, on every system. Settings, earlier versions and the grammar check stay too. If you do not need them any more, delete these folders by hand:
+Your projects always stay, on every system. Settings, earlier versions, your library of sources and the grammar check stay too. On Windows the uninstaller has a box to delete them as well; it is empty until you tick it, and it asks once more, because they can not be brought back. Elsewhere, if you do not need them any more, delete these folders by hand:
 
 | | Settings and earlier versions | What the app can load or make again |
 | --- | --- | --- |
-| Mac | `~/Library/Application Support/Blattwerk` | `~/Library/Caches/Blattwerk` |
-| Linux | `~/.config/Blattwerk` | `~/.cache/Blattwerk` |
-| Windows | `%APPDATA%\Blattwerk` | `%LOCALAPPDATA%\Blattwerk` |
+| Mac | `~/Library/Application Support/local.blattwerk.editor` | `~/Library/Caches/local.blattwerk.editor` |
+| Linux | `~/.config/local.blattwerk.editor` | `~/.cache/local.blattwerk.editor` |
+| Windows | `%APPDATA%\local.blattwerk.editor` | `%LOCALAPPDATA%\local.blattwerk.editor` |
 
 ### Opening it the first time on a Mac
 
@@ -96,23 +93,25 @@ Apple's own description: [Open a Mac app from an unknown developer](https://supp
 
 ## Build it yourself
 
-You need [Node.js](https://nodejs.org) 22.12 or newer (tested with 26), internet and about 3 GB of free space. Each system builds its own packages: a Mac with Apple Silicon, Linux with `gcc`, or Windows with the `gcc` of [MinGW-w64](https://www.mingw-w64.org) in the path. In a terminal, in the folder of this repository:
+You need [Node.js](https://nodejs.org) 22.12 or newer (tested with 26), [Rust](https://rustup.rs) (tested with 1.101), internet and about 5 GB of free space. Each system builds its own packages: a Mac with Apple Silicon and the command line tools of Xcode; Linux with `gcc`, `libwebkit2gtk-4.1-dev`, `bubblewrap` and `xdg-dbus-proxy`; or Windows with the C++ build tools of Visual Studio and the `gcc` of [MinGW-w64](https://www.mingw-w64.org) in the path. In a terminal, in the folder of this repository:
 
 ```sh
 npm ci
 npm run dist
 ```
 
-The first time takes a few minutes, because LaTeX and its packages are downloaded and compared with fixed checksums. Afterwards the files to pass on are in `release/`.
+The first time takes a few minutes, because LaTeX and its packages are downloaded and compared with fixed checksums. Afterwards the files to pass on are in `src-tauri/target/release/bundle/`.
 
 To test it:
 
 ```sh
-npm --prefix electron run check
-npm --prefix electron run check:app
+npm run check
+(cd src-tauri && cargo test)
+npm run dist:test
+node src-tauri/check.mjs
 ```
 
-The first line also tries to break out of the protection around LaTeX. The second one starts the finished app with an empty test folder and uses it like a person would; on Linux and Windows, add ` -- ` and the path of the program at its end. Your own documents are not touched.
+`cargo test` also tries to break out of the protection around LaTeX. The last two lines build a second app, “Blattwerk Test”, that only runs with a test folder, and use it like a person would; on Linux and Windows, add the path of the installed program at the end. Your own documents are not touched.
 
 There is also a version for the browser, with the quick preview but without real LaTeX: `npm ci`, `npm run build`, then serve the folder `dist` with any static web server, for example `npx serve dist`.
 
@@ -146,6 +145,6 @@ If your project folder is in iCloud, OneDrive or another cloud, that service han
 
 ## Licence
 
-Blattwerk's own code is under the [MIT License](LICENSE). One file, `electron/support/fontenc.sty`, is a changed file of LaTeX and is under the LaTeX Project Public License. The programs, fonts and packages in the finished app have licences of their own, some of them GNU GPL and LGPL: [THIRD-PARTY.md](THIRD-PARTY.md) names them and their source code.
+Blattwerk's own code is under the [MIT License](LICENSE). One file, `src-tauri/support/fontenc.sty`, is a changed file of LaTeX and is under the LaTeX Project Public License. The programs, fonts and packages in the finished app have licences of their own, some of them GNU GPL and LGPL: [THIRD-PARTY.md](THIRD-PARTY.md) names them and their source code.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md)

@@ -34,6 +34,8 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+# Messages of a crash would otherwise name the folders of whoever builds the app.
+trim-paths = "object"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

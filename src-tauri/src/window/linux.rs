@@ -41,14 +41,13 @@ fn shut_in() -> Result<(), String> {
 /// Called before the page gets anything. Ends the app if the page is not shielded.
 pub fn shielded(w: &WebviewWindow) {
     if let Err(why) = shut_in() { refuse(w.app_handle(), &why); loop { std::thread::park() } }
-    if cfg!(feature = "measure") { println!("{{\"at\":\"shielded\"}}") }
+    if cfg!(feature = "testing") { println!("{{\"at\":\"shielded\"}}") }
     UP.store(true, SeqCst);
 }
 static UP: AtomicBool = AtomicBool::new(false);
 fn refuse(h: &AppHandle, why: &str) {
     eprintln!("The page is not shielded: {why}");
-    let app = h.clone();
-    let _ = h.run_on_main_thread(move || crate::give_up(&app.state::<App>().home, NO_SANDBOX[german() as usize]));
+    let _ = h.run_on_main_thread(|| crate::give_up(NO_SANDBOX[german() as usize]));
 }
 
 /// Without its page the app would wait for ever, and nobody could see it.

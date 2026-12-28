@@ -16,6 +16,7 @@ const program = process.argv[2] ?? join(HERE, 'target/release/bundle/macos/Blatt
 const raw = readFileSync(program).toString('latin1'), switches = [...new Set(readFileSync(join(HERE, 'src/main.rs'), 'utf8').concat(readFileSync(join(HERE, 'src/window.rs'), 'utf8')).match(/(?<=switch\(")BLATTWERK_\w+/g))]
 assert.equal(switches.length, 6, `${switches}`)
 for (const x of [...switches, 'pick.json']) assert.ok(!raw.includes(x), `The normal app knows ${x}.`)
+assert.ok(!raw.includes(homedir()), 'The program names the home folder of whoever has built it.')
 
 assert.ok(MAC || process.env.CI, 'Here it would use the real folders of whoever runs this.')
 const top = realpathSync.native(mkdtempSync(join(MAC ? '/tmp' : tmpdir(), 'blattwerk-normal-'))), home = MAC ? join(top, 'home') : homedir(), other = join(top, 'other')
