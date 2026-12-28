@@ -60,7 +60,14 @@ pub fn let_others_forward() {}
 pub fn answer(_: bool) {}
 pub fn run(w: &WebviewWindow, script: String) { let _ = w.eval(script); }
 /// Without its process the page is only an empty window. What was stored comes back.
-pub fn watch(w: &WebviewWindow) { let _ = w.with_webview(|v| { v.inner().connect_web_process_terminated(|v, _| v.reload()); }); }
+pub fn watch(w: &WebviewWindow) {
+    let _ = w.with_webview(|v| {
+        v.inner().connect_web_process_terminated(|v, _| v.reload());
+        // The window is always dark behind the page, but the words of the menu bar have the colour of the system's theme. So its ground has to come from there too.
+        let css = gtk::CssProvider::new();
+        if let (Ok(()), Some(screen)) = (css.load_from_data(b"menubar { background-color: @theme_bg_color; }"), gtk::gdk::Screen::default()) { gtk::StyleContext::add_provider_for_screen(&screen, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION) }
+    });
+}
 /// Whichever program the person uses for it.
 pub fn open(what: &Path) -> bool { Command::new("xdg-open").arg(what).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok() }
 pub fn reveal(dir: &Path) -> bool {

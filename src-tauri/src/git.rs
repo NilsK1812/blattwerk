@@ -378,7 +378,7 @@ impl Git {
         let out = self.git(r, &args)?;
         let mut s = Seen { head: None, branch: None, changes: vec![], left: vec![], staged: None, torn: false };
         let texts: HashSet<String> = tex_files(&r.dir);
-        let mut found: BTreeMap<String, &'static str> = BTreeMap::new();
+        let (mut found, mut staged): (BTreeMap<String, &'static str>, Vec<String>) = Default::default();
         for line in out.split(|b| *b == 0).filter(|x| !x.is_empty()) {
             let Ok(line) = std::str::from_utf8(line) else { continue };
             if let Some(x) = line.strip_prefix("# branch.oid ") { s.head = state_name(x).then(|| x.into()); continue }
@@ -396,13 +396,15 @@ impl Git {
                 let [_, xy, _, _, _, now, was, _, x] = f[..] else { continue };
                 let Some(x) = x.strip_prefix(&r.before) else { continue };
                 // Something else than the file on the disk was made ready in another program.
-                if xy.starts_with(|c| c != '.') && !xy.ends_with('.') { s.staged.get_or_insert(x.into()); }
+                if xy.starts_with(|c| c != '.') && !xy.ends_with('.') { staged.push(x.into()) }
                 (if was.bytes().all(|b| b == b'0') { "new" } else if now == "000000" { "gone" } else { "changed" }, x)
             };
-            if found.insert(name.into(), kind).is_some() { s.staged.get_or_insert(name.into()); }
+            if found.insert(name.into(), kind).is_some() { staged.push(name.into()) }
         }
         let stay: Vec<&String> = found.iter().filter(|(_, k)| **k != "gone").map(|x| x.0).collect();
         let filtered = self.filtered(r, &stay)?;
+        // Without its program such a file always seems to differ from what was made ready. It is not saved here anyway, so nothing of it can get lost.
+        s.staged = staged.into_iter().find(|x| !filtered.contains(x));
         for (name, state) in found {
             let why = if state == "gone" { None } else {
                 match look(&r.dir.join(&name)) { Ok(m) if !m.is_file() => Some("link"), Ok(m) if m.len() > BIG => Some("big"), _ => filtered.contains(&name).then_some("filter") }

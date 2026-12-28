@@ -209,6 +209,9 @@ fn hooks_and_filters_stay_off() {
     // They were no empty threat.
     b.plain(&b.dir, &["add", "x.geheim"]);
     assert!(mark.exists());
+    // What was made ready there with its program does not stand in the way of all other files.
+    b.write("x.geheim", "klar und neu");
+    assert_eq!((b.show().no, b.show().left.len()), (None, 2));
 
     // Settings that Git, VS Code and GitHub Desktop write are fine.
     fs::write(&config, format!("{good}[core]\n\tfsmonitor = true\n\tautocrlf = input\n\tlongpaths = true\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n\tvscode-merge-base = origin/main\n\tgithub-pr-owner-number = \"a#b#1\"\n[pull]\n\trebase = true\n[remote \"origin\"]\n\turl = {}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n\tgh-resolved = base\n[lfs]\n\trepositoryformatversion = 0\n[user]\n\tname = Ben\n\temail = ben@example.com\n", far.display().to_string().replace('\\', "/"))).unwrap();

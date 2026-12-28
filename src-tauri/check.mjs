@@ -33,10 +33,12 @@ const kit = (more) => {
   const click = (what, find) => until(what, () => { const x = find(); if (!x || x.disabled) return false; x.click(); return true }), menu = (name) => dispatchEvent(new CustomEvent('menu-command', { detail: name })), idle = () => until('LaTeX is through', () => !document.querySelector('.running'))
   const write = async (text) => { type(text); await until('the text is saved', () => saved(text)) }
   const enter = async (title) => { await click(`${title} is listed`, () => [...document.querySelectorAll('main .c-title a')].find((a) => a.textContent === title)); await until('the project opens', view); return decodeURIComponent(location.hash.split('/')[2]) }
-  return { wait, until, view, type, saved, click, menu, idle, write, enter }
+  /** The editor makes a PDF of its own when a project opens, and a newer one always takes the place of an older one. Then it is asked for again. */
+  const typeset = (id) => until('LaTeX has an answer', async () => { const x = await blattwerk.compile(id, 'main.tex'); return x.state !== 'cancelled' && x })
+  return { wait, until, view, type, saved, click, menu, idle, write, enter, typeset }
 }
 /** Runs in the page. */
-const page = async (report, { more, first, wrong, evil, last, cites, moved, messy }, { wait, until, view, type, saved, click, menu, idle }) => {
+const page = async (report, { more, first, wrong, evil, last, cites, moved, messy }, { wait, until, view, type, saved, click, menu, idle, typeset }) => {
   const rows = () => [...document.querySelectorAll('main .c-title a')].map((a) => a.textContent)
   const name = (x) => until('a name can be given', () => { const i = document.querySelector('dialog[open] input'); if (!i) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, x); i.dispatchEvent(new Event('input', { bubbles: true })); return true })
   const send = () => click('the dialog can be confirmed', () => [...document.querySelectorAll('dialog[open] footer button')].at(-1)), shut = () => until('the dialog is closed', () => !document.querySelector('dialog'))
@@ -46,16 +48,16 @@ const page = async (report, { more, first, wrong, evil, last, cites, moved, mess
     await until('the first PDF', () => document.querySelector('.pdf-sheet canvas'))
     const id = decodeURIComponent(location.hash.split('/')[2]), out = { shown: (await until('its text', () => document.querySelector('.pdf-text')?.textContent)) }
     type(first); await until('the text is saved', () => saved(first)); report({ at: 'saved' })
-    const made = await blattwerk.compile(id, 'main.tex'); Object.assign(out, { state: made.state, sync: made.built.sync.files, pdf: String.fromCharCode(...made.built.pdf.slice(0, 5)) })
-    type(wrong); await until('the mistake is saved', () => saved(wrong)); out.wrong = (await blattwerk.compile(id, 'main.tex')).notes[0]
+    const made = await typeset(id); Object.assign(out, { state: made.state, sync: made.built.sync.files, pdf: String.fromCharCode(...made.built.pdf.slice(0, 5)) })
+    type(wrong); await until('the mistake is saved', () => saved(wrong)); out.wrong = (await typeset(id)).notes[0]
     await blattwerk.savePdf(id, true); report({ at: 'old' })
-    type(evil); await until('the evil text is saved', () => saved(evil)); out.evil = await blattwerk.compile(id, 'main.tex').then((x) => ({ state: x.state, notes: JSON.stringify(x.notes), log: x.built ? x.built.pdf.length : 0 }))
+    type(evil); await until('the evil text is saved', () => saved(evil)); out.evil = await typeset(id).then((x) => ({ state: x.state, notes: JSON.stringify(x.notes), log: x.built ? x.built.pdf.length : 0 }))
     out.refused = await Promise.all([['version_file', { id, version: '../../x', name: 'main.tex' }], ['ask', { catalogue: 'https://example.com', value: 'x' }], ['menu', { name: '../../x' }], ['menu', { name: 'compile' }], ['write', { id, was: null, now: { name: '../../../escaped.txt', content: 'x' } }], ['compile', { id, main: '../../../secret.txt' }], ['made', { id: '../..', sync: false }], ['plugin:event|emit', { event: 'x' }], ['plugin:webview|create_webview_window', { options: { label: 'x', url: 'https://example.com' } }]].map(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a).then(() => `${n} worked`, () => 'no')))
     out.broken = broken
     // Someone else writes a file, and it appears by itself
     let gesture; addEventListener('blattwerk-change', () => { gesture ??= navigator.userActivation.isActive }); report({ at: 'outside' }); await until('the file from outside is there', () => document.body.innerText.includes('sources.bib')); out.watched = true; await until('a change is told', () => gesture !== undefined); out.gesture = gesture
     // A source that only stands in the app's library
-    type(cites); await until('the source is cited', () => saved(cites)); await idle(); out.cites = await blattwerk.compile(id, 'main.tex').then((x) => ({ state: x.state, notes: x.notes }))
+    type(cites); await until('the source is cited', () => saved(cites)); await idle(); out.cites = await typeset(id).then((x) => ({ state: x.state, notes: x.notes }))
     // Both end up in the folder for downloads
     menu('zip'); menu('pdf'); report({ at: 'files' }); await until('the files were looked for', () => document.body.innerText.includes('gesucht.txt'))
     // The other interface and back, with text that is not saved yet and while LaTeX works
@@ -113,31 +115,31 @@ const again = async (report, { more, text }) => {
   await wait(1500); report({ at: 'dismiss' }); await wait(1000); report({ at: 'unlock' }); await wait(500); report({ at: 'quit' })
 }
 /** Runs in the page: a bibliography, an endless document that is stopped, and one the app is killed with. */
-const work = async (report, { cited, endless }, { until, view, menu, idle, write, enter }) => {
+const work = async (report, { cited, endless }, { until, view, menu, idle, write, enter, typeset }) => {
   try {
-    const id = await enter('Balkon'), made = (await write(cited), await blattwerk.compile(id, 'main.tex')); report({ at: 'cited', state: made.state, notes: made.notes, pdf: made.built && btoa(String.fromCharCode(...made.built.pdf)) })
+    const id = await enter('Balkon'), made = (await write(cited), await typeset(id)); report({ at: 'cited', state: made.state, notes: made.notes, pdf: made.built && btoa(String.fromCharCode(...made.built.pdf)) })
     await idle(); await write(endless); menu('compile'); report({ at: 'busy' }); await until('LaTeX was seen', () => document.body.innerText.includes('laeuft.txt'))
     menu('cancel'); await idle(); report({ at: 'stopped' }); await until('LaTeX was seen to end', () => document.body.innerText.includes('steht.txt'))
     menu('compile'); report({ at: 'end' })
   } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 800) }) }
 }
 /** Runs in the page after the crash, with the internet: a document that wants to get out. */
-const evil = async (report, { texts }, { view, idle, write, enter }) => {
+const evil = async (report, { texts }, { view, idle, write, enter, typeset }) => {
   try {
     const id = await enter('Balkon'), kept = view().state.doc.toString(), out = []
-    for (const x of texts) { await idle(); await write(x); await idle(); const made = await blattwerk.compile(id, 'main.tex'); out.push({ state: made.state, notes: made.notes, pdf: made.built && btoa(String.fromCharCode(...made.built.pdf)) }) }
+    for (const x of texts) { await idle(); await write(x); await idle(); const made = await typeset(id); out.push({ state: made.state, notes: made.notes, pdf: made.built && btoa(String.fromCharCode(...made.built.pdf)) }) }
     report({ at: 'end', kept, out })
   } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 800) }) }
 }
 /** Runs in the page where nothing can be shielded. */
-const open = async (report, { text }, { idle, write, enter }) => {
+const open = async (report, { text }, { idle, write, enter, typeset }) => {
   try {
     const id = await enter('Balkon'); await write(text); await idle()
-    const made = await blattwerk.compile(id, 'main.tex'); report({ at: 'end', state: made.state, kind: made.notes[0]?.kind, tidy: await blattwerk.format('x', { indent: 2, wrap: 0 }).then(() => true, () => false) })
+    const made = await typeset(id); report({ at: 'end', state: made.state, kind: made.notes[0]?.kind, tidy: await blattwerk.format('x', { indent: 2, wrap: 0 }).then(() => true, () => false) })
   } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 800) }) }
 }
 /** Runs in the page, in the new interface: files of other programs, and a backup of everything. */
-const bring = async (report, { files, backup }, { until, view, menu, idle, click }) => {
+const bring = async (report, { files, backup }, { until, view, menu, idle, click, typeset }) => {
   const shut = () => until('the dialog is closed', () => !document.querySelector('dialog')), send = () => click('the dialog can be confirmed', () => [...document.querySelectorAll('dialog[open] footer button')].at(-1))
   const give = async (where, name, raw) => { const input = await until('files can be given', () => document.querySelector(where)), all = new DataTransfer(); all.items.add(new File([Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))], name)); input.files = all.files; input.dispatchEvent(new Event('change', { bubbles: true })) }
   try {
@@ -149,7 +151,7 @@ const bring = async (report, { files, backup }, { until, view, menu, idle, click
       for (const [name, raw] of Object.entries(files)) {
         location.hash = '#/'; await until('the overview', () => document.querySelector('.shelf li')); await give('.top input[type=file]', name, raw); await send(); await shut()
         const id = await until(`${name} is open`, () => view() && location.hash.startsWith('#/project/') && decodeURIComponent(location.hash.split('/')[2])); await idle()
-        out[name] = { text: view().state.doc.toString(), state: (await until(`${name} is typeset`, async () => { const x = await blattwerk.compile(id, 'main.tex'); return x.state !== 'cancelled' && x })).state }
+        out[name] = { text: view().state.doc.toString(), state: (await typeset(id)).state }
       }
       menu('export')
     }
@@ -157,13 +159,13 @@ const bring = async (report, { files, backup }, { until, view, menu, idle, click
   } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 800) }) }
 }
 /** Runs in the page, in both interfaces: states of a project with Git, up to a place that stands for GitHub and back. */
-const states = async (report, { far, fresh, missing, peek }, { wait, until, view, type, saved, menu, idle, click, write }) => {
+const states = async (report, { far, fresh, missing, peek }, { wait, until, view, type, saved, menu, idle, click, write, typeset }) => {
   const button = (words, inside = document) => click(words.join(), () => [...inside.querySelectorAll('button:not(:disabled), [role=menuitem]')].findLast((b) => words.some((w) => b.textContent.trim() === w || (w.endsWith('*') && b.textContent.trim().startsWith(w.slice(0, -1))))))
   const give = (el, x) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, x); el.dispatchEvent(new Event('input', { bubbles: true })) }, says = (...words) => until(words.join(), () => words.some((w) => document.querySelector('.git')?.innerText.includes(w)))
   const field = (where) => until(where, () => document.querySelector(where)), known = async () => (await window.__TAURI_INTERNALS__.invoke('load'))[0], back = () => { location.hash = '#/' }
   try {
     const { id } = await until('the project is known', async () => (await known()).projects.find((p) => p.title === 'Kräuter & Git')); location.hash = `#/project/${id}`; await until('the project opens', view); await idle(); (await field('.rail-git')).click()
-    if (missing) { await says('Git is not installed', 'ist Git nicht installiert'); const made = await blattwerk.compile(id, 'main.tex'); report({ at: 'end', state: made.state, notes: made.notes }); return }
+    if (missing) { await says('Git is not installed', 'ist Git nicht installiert'); const made = await typeset(id); report({ at: 'end', state: made.state, notes: made.notes }); return }
     const out = {}, text = view().state.doc.toString(), save = async (note) => { give(await field('.git-note'), note); await button(['Save state', 'Stand sichern']); await says('State saved.', 'Stand gesichert.') }
     if (!fresh) {
       await button(['Turn on Git', 'Git einschalten']); await until('all files are listed', () => document.querySelectorAll('.git-files li').length === 2); out.names = [...document.querySelectorAll('.git-files span')].map((x) => x.textContent).sort()
@@ -184,7 +186,7 @@ const states = async (report, { far, fresh, missing, peek }, { wait, until, view
     // A file comes back from an earlier state.
     await click('the state is listed', () => [...document.querySelectorAll('.git-states button')].find((b) => b.innerText.includes('Meins'))); await until('its files are listed', () => document.querySelector('.git-look .history-files button')); await button(['Restore this file*', 'Diese Datei *']); await wait(100); await button(['Restore this file*', 'Diese Datei *']); await until('the text is back', () => view().state.doc.toString() === mine); await until('it is on the disk', () => saved(mine)); await button(['Close', 'Schließen'], document.querySelector('dialog[open]'))
     // The folder of Git is no part of the project.
-    out.files = Object.keys((await known()).files[id]).filter((n) => /git/i.test(n)); await write(peek); await idle(); const made = await blattwerk.compile(id, 'main.tex'); out.latex = [made.state, JSON.stringify(made.notes).includes('OFFEN')]
+    out.files = Object.keys((await known()).files[id]).filter((n) => /git/i.test(n)); await write(peek); await idle(); const made = await typeset(id); out.latex = [made.state, JSON.stringify(made.notes).includes('OFFEN')]
     if (fresh) menu('zip'); await write(mine.replace('Ende', 'Schluss')); back(); await until('the overview tells of the change', () => /^1 (change|Änderung)$/.test(document.querySelector('.git-count')?.textContent ?? '')); report({ at: 'end', out })
   } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 1500) }) }
 }
