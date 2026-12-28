@@ -52,7 +52,7 @@ type Here<'a> = State<'a, App>;
 /// Only what the settings know, and only in words they know.
 fn taken(p: &Value) -> Value {
     let mut out = json!({});
-    for (k, fine) in [("lang", matches!(p["lang"].as_str(), Some("de" | "en"))), ("theme", matches!(p["theme"].as_str(), Some("light" | "dark" | "system"))), ("banner", p["banner"].is_boolean()),
+    for (k, fine) in [("lang", matches!(p["lang"].as_str(), Some("de" | "en"))), ("theme", matches!(p["theme"].as_str(), Some("light" | "dark" | "system"))), ("look", matches!(p["look"].as_str(), Some("classic" | "new"))), ("banner", p["banner"].is_boolean()),
         ("name", p["name"].as_str().is_some_and(|x| x.len() < 500)), ("mail", p["mail"].as_str().is_some_and(|x| x.len() < 500))] { if fine { out[k] = p[k].clone() } }
     out
 }
@@ -206,6 +206,8 @@ fn zoom(handle: AppHandle, step: i32) { window::zoom(&handle, step) }
 #[tauri::command(async)]
 fn keys(handle: AppHandle, typed: &str) { window::keys(&handle, typed) }
 #[tauri::command(async)]
+fn menu(handle: AppHandle, name: &str) -> Answer<()> { if window::from_page(name) { window::picked(&handle, name); Ok(()) } else { Err(BAD) } }
+#[tauri::command(async)]
 fn save_pdf(window: WebviewWindow, app: Here, id: &str, old: bool) -> Answer<()> { let title = app.disk.lock().unwrap().title(id).ok_or(BAD)?; app.save_pdf(&window, id, &title, old); Ok(()) }
 /// Only for checks: what a script in the page has found out. Some of them also close the window, or a dialog without a click.
 #[tauri::command(async)]
@@ -260,7 +262,7 @@ fn main() {
     let builder = builder.on_web_content_process_terminate(|w| { let _ = w.reload(); });
     let app = builder
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, flushed, here, formattable, zoom, keys, save_pdf, report])
+        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, flushed, here, formattable, zoom, keys, menu, save_pdf, report])
         .on_menu_event(|h, e| window::picked(h, e.id().as_ref()))
         .setup(move |app| {
             let (own, parts, work) = (sys::below(&home, sys::PLACES[0]), real(&app.path().resource_dir()?)?, sys::below(&home, sys::PLACES[1]));
@@ -337,4 +339,9 @@ fn main() {
         RunEvent::Exit => { let app = h.state::<App>(); app.tex.cancel(); app.grammar.stop(); app.grammar.end() }
         _ => {}
     });
+}
+#[test]
+fn only_known_settings_are_kept() {
+    assert_eq!(taken(&json!({ "look": "new", "lang": "de", "theme": "dark" })), json!({ "look": "new", "lang": "de", "theme": "dark" }));
+    assert_eq!(taken(&json!({ "look": "../x", "theme": 3, "other": "x" })), json!({}));
 }

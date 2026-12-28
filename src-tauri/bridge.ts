@@ -88,15 +88,20 @@ async function lookup(typed: string): Promise<Looked> {
 }
 
 const on = <T,>(name: string, run: (x: T) => void) => { const f = (e: Event) => run((e as CustomEvent<T>).detail); addEventListener(`blattwerk-${name}`, f); return () => removeEventListener(`blattwerk-${name}`, f) }
+/** On Linux the menu bar hears its keys itself, unless the new interface has taken its place. */
+let barless = false
+const dressed = (prefs: Partial<Prefs>) => { barless = !MAC && prefs.look === 'new' }
 const bridge: Bridge = {
   load: async () => {
     const [outcome, prefs] = await call<[Told, Partial<Prefs>]>('load')
     data = { projects: [], tags: [], library: '' }
     const { problem } = await take(outcome)
+    dressed(prefs)
     return { data, prefs, problem }
   },
   scan: () => placed('scan'),
-  prefs: (prefs) => call('prefs', { prefs }),
+  prefs: (prefs) => call<void>('prefs', { prefs }).finally(() => dressed(prefs)),
+  menu: (name) => call('menu', { name }),
   pick: (what, id) => call('pick', { what, id }),
   where: () => call('place_for_new'),
   setBase: (into) => placed('set_base', { into }),
@@ -145,7 +150,7 @@ addEventListener('contextmenu', (e) => { if (!getSelection()?.toString() && !(e.
 // The menu only knows ⌘= or Ctrl+=, which is another key on many keyboards.
 addEventListener('keydown', (e) => { if ((MAC ? e.metaKey : e.ctrlKey) && e.key === '+') { e.preventDefault(); void call('zoom', { step: 1 }) } })
 // On Windows the menu bar does not hear its keys while the page has them. What the page did not use itself goes there. A text field undoes by itself.
-if (WIN) addEventListener('keydown', (e) => {
-  if (e.defaultPrevented || e.altKey || (/^z$/i.test(e.key) && (e.target as Element).closest('input, textarea'))) return
+if (!MAC) addEventListener('keydown', (e) => {
+  if (!(WIN || barless) || e.defaultPrevented || e.altKey || (/^z$/i.test(e.key) && (e.target as Element).closest('input, textarea'))) return
   if (e.key === 'F11' || (e.ctrlKey && e.key.length === 1)) void call('keys', { typed: e.key === 'F11' ? e.key : `${e.shiftKey ? 'Shift+' : ''}CmdOrCtrl+${e.key.toUpperCase()}` })
 })

@@ -32,6 +32,7 @@ export type Theme = 'light' | 'system' | 'dark'
 export interface Prefs {
   lang: 'en' | 'de'
   theme: Theme
+  look: 'classic' | 'new'
   banner: boolean
   name: string
   mail: string
@@ -48,7 +49,7 @@ let data: Data = { projects: [], tags: [], library: '' }
 /** What the browser's storage held when this tab last looked. The difference to `data` still has to be saved. */
 let base = data
 let rev = ''
-let prefs: Prefs = { lang: 'en', theme: 'dark', banner: true, name: 'Your name', mail: 'name@example.com' }
+let prefs: Prefs = { lang: 'en', theme: 'dark', look: 'classic', banner: true, name: 'Your name', mail: 'name@example.com' }
 let failed: '' | 'browser' | Problem = ''
 let pending = false
 const subs = new Set<() => void>()
@@ -299,6 +300,8 @@ export function setPrefs(p: Partial<Prefs>) {
 export const getData = () => data
 export const useData = () => useSyncExternalStore(subscribe, () => data)
 export const usePrefs = () => useSyncExternalStore(subscribe, () => prefs)
+/** shortcut: the overview is still the classic one, so only an open project has the new look. Goes when the overview has its own. */
+export const useNew = () => usePrefs().look === 'new' && location.hash.startsWith('#/project/')
 export const useStorageFailed = () => useSyncExternalStore(subscribe, () => failed)
 export const usePending = () => useSyncExternalStore(subscribe, () => pending)
 

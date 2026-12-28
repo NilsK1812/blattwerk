@@ -4,6 +4,7 @@ import { Icon, Menu, type Item } from './ui'
 import { paginate } from './latex/pages'
 import type { Result } from './latex/render'
 import type { Built } from './tex'
+import type { Place } from './latex/place'
 
 /** Only the app makes real PDFs, so a browser never loads this part. */
 const PdfView = lazy(() => import('./PdfView'))
@@ -11,7 +12,10 @@ const PdfView = lazy(() => import('./PdfView'))
 export interface Real { on: boolean; built: Built | null; running: string; onSwitch: (on: boolean) => void; onCancel: () => void }
 
 export interface PreviewApi { show: (file: string, line: number) => void; where: () => { file: string; line: number } | null; ready: () => Promise<void> }
-type Zoom = 'width' | 'height' | number
+/** The lines someone writes in, as they were when the pages were made. */
+export interface Here extends Place { file: string }
+/** `auto`: the width, but a single page of the new interface is shown as a whole. */
+type Zoom = 'auto' | 'width' | 'height' | number
 const STEPS = [0.5, 0.75, 1, 1.5, 2, 4]
 const GAP = 20
 
@@ -30,7 +34,9 @@ async function measurePictures(html: string) {
 let fonts: Promise<unknown> | undefined
 const loadFonts = () => (fonts ??= Promise.all(['500 16px "CMU Serif"', '700 16px "CMU Serif"', 'italic 500 16px "CMU Serif"', '700 16px "CMU Sans Serif"', '500 16px "CMU Typewriter Text"'].map((f) => document.fonts.load(f, 'aä„').catch(() => {}))))
 
-export function Preview({ result, real, notes, busy, auto, api, grow, children, onAuto, onCompile, onNotes, onPdf, onZip, onGoto }: {
+export function Preview({ result, real, notes, wrong, busy, auto, api, grow, fresh, here, layouts, children, onAuto, onCompile, onNotes, onPdf, onZip, onGoto }: {
+  /** `fresh`: the new interface, with a line below instead of the bar above. */
+  fresh: boolean; here: Here | null; layouts: Item[]; wrong: boolean
   result: Result; real?: Real; notes: number; busy: boolean; auto: boolean; api: Ref<PreviewApi>; grow: number; children?: ReactNode
   onAuto: (v: boolean) => void; onCompile: () => void; onNotes: () => void; onPdf: () => void; onZip: () => void; onGoto: (file: string, line: number) => void
 }) {
@@ -38,13 +44,14 @@ export function Preview({ result, real, notes, busy, auto, api, grow, children, 
   const bench = useRef<HTMLDivElement>(null)
   const paper = useRef<HTMLElement>(null)
   const desk = useRef<HTMLDivElement>(null)
-  const [zoom, setZoom] = useState<Zoom>('width')
+  const [zoom, setZoom] = useState<Zoom>('auto')
   const [room, setRoom] = useState({ w: 0, h: 0 })
   const [invert, setInvert] = useState(false)
   const [again, setAgain] = useState(0)
   const pdf = useRef<PreviewApi>(null)
   const [sheet, setSheet] = useState({ w: 794, h: 1123 })
   const on = !!real?.on
+  const [pages, setPages] = useState(0), [seen, setSeen] = useState(1), [made, setMade] = useState(0)
   // Settles once the sheets show the latest result, so printing never catches an older version.
   const done = useRef<{ promise: Promise<void>; end: () => void }>(null)
 
@@ -70,6 +77,7 @@ export function Preview({ result, real, notes, busy, auto, api, grow, children, 
         slot.append(s)
         return slot
       }))
+      setPages(sheets.length); setMade((n) => n + 1)
       done.current!.end()
     })()
     return () => { live = false }
@@ -93,20 +101,39 @@ export function Preview({ result, real, notes, busy, auto, api, grow, children, 
 
   useLayoutEffect(() => {
     const d = desk.current!
-    const see = () => setRoom({ w: d.clientWidth, h: d.clientHeight })
+    // The new interface keeps the scroll bar beside the pages, so it takes nothing from their width.
+    const see = () => setRoom({ w: fresh ? d.parentElement!.clientWidth : d.clientWidth, h: d.clientHeight })
     see()
     const o = new ResizeObserver(see)
     o.observe(d)
     return () => o.disconnect()
-  }, [])
-  const edge = room.w < 440 ? 8 : GAP
-  const scale = Math.max(0.1, zoom === 'width' ? (room.w - 2 * edge) / w : zoom === 'height' ? (room.h - 2 * 12) / h : zoom)
+  }, [fresh])
+  const edge = fresh ? 0 : room.w < 440 ? 8 : GAP, wide = (room.w - 2 * edge) / w, high = (room.h - (fresh ? 0 : 2 * 12)) / h
+  const scale = Math.max(0.1, zoom === 'auto' ? (fresh && pages === 1 ? Math.min(wide, high) : wide) : zoom === 'width' ? wide : zoom === 'height' ? high : zoom)
   const old = useRef(scale)
   useLayoutEffect(() => {
     const d = desk.current!
     if (old.current > 0) d.scrollTop *= scale / old.current
     old.current = scale
   }, [scale])
+
+  // Which page one is looking at
+  const look = useRef(0)
+  const count = () => {
+    cancelAnimationFrame(look.current)
+    look.current = requestAnimationFrame(() => {
+      const d = desk.current
+      if (!d) return
+      const middle = d.getBoundingClientRect().top + d.clientHeight / 2, all = d.querySelectorAll('.paper:not([hidden]) > .slot')
+      let a = 0, b = all.length - 1
+      while (a < b) { const m = (a + b) >> 1; if (all[m].getBoundingClientRect().bottom + 12 < middle) a = m + 1; else b = m }
+      setSeen(d.scrollTop + d.clientHeight >= d.scrollHeight - 2 ? all.length : a + 1)
+    })
+  }
+  useEffect(() => { if (fresh) count(); return () => cancelAnimationFrame(look.current) }, [fresh, pages, made, scale, on, room.h])
+  useEffect(() => {
+    paper.current!.querySelectorAll<HTMLElement>('[data-line]').forEach((x) => x.classList.toggle('here', !!here && !on && x.dataset.file === here.file && Number(x.dataset.line) >= here.from && Number(x.dataset.line) <= here.to))
+  }, [here, on, made])
 
   const reveal = (el: Element) => {
     const d = desk.current!, still = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -134,27 +161,30 @@ export function Preview({ result, real, notes, busy, auto, api, grow, children, 
   const pct = `${Math.round(scale * 100)}%`
   const zooms: Item[] = [
     { label: t('Zoom in'), onPick: () => step(1) }, { label: t('Zoom out'), onPick: () => step(-1) },
-    { label: t('Fit to width'), selected: zoom === 'width', onPick: () => setZoom('width') }, { label: t('Fit to height'), selected: zoom === 'height', onPick: () => setZoom('height') },
+    ...(fresh ? [{ label: t('Automatic'), selected: zoom === 'auto', onPick: () => setZoom('auto') }] : []),
+    { label: t('Fit to width'), selected: zoom === 'width' || (!fresh && zoom === 'auto'), onPick: () => setZoom('width') }, { label: t('Fit to height'), selected: zoom === 'height', onPick: () => setZoom('height') },
     { kind: 'line' }, ...STEPS.map((z): Item => ({ label: `${z * 100}%`, selected: zoom === z, onPick: () => setZoom(z) })),
+  ]
+
+  const shown: Item[] = [
+    ...(real ? [
+      { kind: 'head', label: t('Shown on the right') }, { label: t('PDF from LaTeX'), selected: on, onPick: () => real.onSwitch(true) }, { label: t('Quick preview'), selected: !on, onPick: () => real.onSwitch(false) },
+      ...(on ? [] : [{ kind: 'line' }]),
+    ] as Item[] : []),
+    ...(on ? [] : [
+      { kind: 'head', label: t('Auto compile') },
+      { label: t('On'), selected: auto, onPick: () => onAuto(true) }, { label: t('Off'), selected: !auto, onPick: () => onAuto(false) },
+    ] as Item[]),
   ]
 
   return (
     <section className="preview" aria-label={t('Preview')} style={{ flexGrow: grow }}>
-      <div className="preview-bar">
+      {!fresh && <div className="preview-bar">
         <div className="compile">
           {real?.running
             ? <button type="button" onClick={real.onCancel}>{t('Cancel')}</button>
             : <button type="button" onClick={onCompile} aria-busy={busy}>{t('Recompile')}</button>}
-          <Menu className="compile-more" label={t('Compile options')} items={[
-            ...(real ? [
-              { kind: 'head', label: t('Shown on the right') }, { label: t('PDF from LaTeX'), selected: on, onPick: () => real.onSwitch(true) }, { label: t('Quick preview'), selected: !on, onPick: () => real.onSwitch(false) },
-              ...(on ? [] : [{ kind: 'line' }]),
-            ] as Item[] : []),
-            ...(on ? [] : [
-              { kind: 'head', label: t('Auto compile') },
-              { label: t('On'), selected: auto, onPick: () => onAuto(true) }, { label: t('Off'), selected: !auto, onPick: () => onAuto(false) },
-            ] as Item[]),
-          ]}><Icon name="chevron" size={18} /></Menu>
+          <Menu className="compile-more" label={t('Compile options')} items={shown}><Icon name="chevron" size={18} /></Menu>
         </div>
         <button type="button" className="tool" aria-label={`${t('Notes')} (${notes})`} title={t('Notes')} onClick={onNotes}><Icon name="log" size={18} />{notes > 0 && <span className="tool-count">{notes}</span>}</button>
         <button type="button" className="tool" aria-label={t('Download PDF')} title={t('Download PDF')} onClick={onPdf}><Icon name="download" size={18} /></button>
@@ -164,13 +194,13 @@ export function Preview({ result, real, notes, busy, auto, api, grow, children, 
         <Menu className="tool" place="right" label={t('More')} items={[
           { label: t('Download PDF'), onPick: onPdf }, { label: t('Download .zip file'), onPick: onZip },
         ]}><Icon name="dots" size={18} /></Menu>
-      </div>
-      {real?.running && <p className="running" role="status"><i aria-hidden />{real.running}</p>}
+      </div>}
+      {!fresh && real?.running && <p className="running" role="status"><i aria-hidden />{real.running}</p>}
       {children}
-      <div className={`desk${invert ? ' inverted' : ''}`} ref={desk} tabIndex={0} aria-label={t('Preview')} style={{ ['--zoom' as string]: scale, ['--edge' as string]: `${edge}px` }}>
+      <div className={`desk${invert ? ' inverted' : ''}`} ref={desk} tabIndex={0} aria-label={t('Preview')} onScroll={fresh ? count : undefined} style={{ ['--room' as string]: `${room.w}px`, ['--zoom' as string]: scale, ['--edge' as string]: `${edge}px` }}>
         {on && (real!.built
-          ? <Suspense><PdfView built={real!.built} scale={scale} desk={desk} api={pdf} onSize={(w, h) => setSheet((s) => (s.w === w && s.h === h ? s : { w, h }))} onGoto={onGoto} /></Suspense>
-          : !real!.running && <p className="no-pdf">{t('There is no PDF yet. Click “Recompile”, or look under “Notes” if there was a mistake.')}</p>)}
+          ? <Suspense><PdfView built={real!.built} scale={scale} desk={desk} api={pdf} here={fresh ? here : null} onSize={(w, h, n) => { setPages(n); setSheet((s) => (s.w === w && s.h === h ? s : { w, h })) }} onGoto={onGoto} /></Suspense>
+          : !real!.running && <p className="no-pdf">{t(fresh ? 'There is no PDF yet. Click “Create PDF”; if there was a mistake, it is listed below.' : 'There is no PDF yet. Click “Recompile”, or look under “Notes” if there was a mistake.')}</p>)}
         <article ref={paper} className="paper" hidden={on}
           onClick={(e) => {
             const a = (e.target as Element).closest('a[data-jump]')
@@ -185,6 +215,18 @@ export function Preview({ result, real, notes, busy, auto, api, grow, children, 
           }} />
       </div>
       <div ref={bench} className="bench" aria-hidden />
+      {fresh && (
+        <footer className="status">
+          {real?.running ? <p className="running" role="status"><i aria-hidden />{real.running}</p> : (!on || real!.built) && pages > 0 && <span>{t('Page $1 of $2').replace('$1', String(Math.max(1, Math.min(seen, pages)))).replace('$2', String(pages))}</span>}
+          <span className="grow" />
+          {notes > 0 && <button type="button" className={wrong ? 'bad' : ''} onClick={onNotes}>{notes} {t(wrong ? (notes === 1 ? 'mistake' : 'mistakes') : notes === 1 ? 'note' : 'notes')}</button>}
+          <Menu place="above right" label={`${t('Zoom')} ${pct}`} items={zooms}>{pct}</Menu>
+          <button type="button" className="mini" aria-label={t('Download PDF')} title={t('Download PDF')} onClick={onPdf}><Icon name="download" /></button>
+          <Menu className="mini" place="above right" label={t('View')} items={[
+            ...(layouts.length ? [...layouts, { kind: 'line' } as Item] : []), ...shown, { kind: 'line' }, { label: t('Invert colors'), selected: invert, onPick: () => setInvert(!invert) }, { label: t('Notes'), onPick: onNotes }, { label: t('Download .zip file'), onPick: onZip },
+          ]}><Icon name="dots" /></Menu>
+        </footer>
+      )}
     </section>
   )
 }

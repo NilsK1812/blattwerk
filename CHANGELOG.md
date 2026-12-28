@@ -7,6 +7,7 @@
 - A file of the app that it does not understand is put aside instead of being written over
 - A double click anywhere in the row of a project opens it
 - PDFs with a bibliography are made faster: LaTeX gets its notes from the last time, and biber is unpacked when the app starts for the first time
+- A second interface for the editor, "New" in the settings, with a search for files, commands and text (⌘K or Ctrl+K); the classic one stays as it is
 - For Linux (.deb, x64) and Windows 10 and 11 (installer without administrator, x64), with the same functions as on the Mac
 - A wall around LaTeX, biber, tex-fmt and LanguageTool on Linux (Landlock and seccomp) and Windows (AppContainer); without it the app asks before anything runs
 - Folders, keys, menus and words as usual on each system; file names that every system can hold

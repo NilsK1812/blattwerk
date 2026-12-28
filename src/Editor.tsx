@@ -1,17 +1,17 @@
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { CaretLeftIcon, CaretRightIcon, CheckCircleIcon, CodeIcon, FileIcon, FileTextIcon, FolderIcon, ImageIcon, XIcon } from '@phosphor-icons/react'
+import { CaretLeftIcon, CaretRightIcon, CheckCircleIcon, CodeIcon, FileIcon, FileTextIcon, FolderIcon, ImageIcon, ListBulletsIcon, XIcon } from '@phosphor-icons/react'
 import 'katex/dist/katex.min.css'
 import './paper.css'
-import { getData, mainFile, update, patchProjects, setPrefs, settled, useData, usePending, usePrefs, type FileEntry, type Project } from './store'
+import { getData, mainFile, update, patchProjects, setPrefs, settled, useData, useNew, usePending, usePrefs, type FileEntry, type Project } from './store'
 import { useT } from './i18n'
-import { AskDialog, Dialog, Icon, Leaf, Menu, useMedia, type Item } from './ui'
-import { StorageWarning, ThemeSwitch } from './Shell'
+import { AskDialog, Dialog, Icon, Leaf, Menu, Note as Told, useMedia, type Item } from './ui'
+import { LookSetting, StorageWarning, ThemeSwitch } from './Shell'
 import CodeArea, { type CodeApi, type Jump, type Placed, type Trace } from './CodeArea'
-import { Preview, type PreviewApi } from './Preview'
+import { Preview, type Here, type PreviewApi } from './Preview'
 import { render, type Note } from './latex/render'
 import { explain, progress, type Built, type Step, type TexNote } from './tex'
 import { downloadZip, readFile } from './latex/convert'
-import { mac, useCommand } from './mac'
+import { barless, command, mac, useCommand } from './mac'
 import { DefaultPlace, MoveProject, useReveal } from './Places'
 import { goodName, sameName } from './names'
 import { rootOf } from './latex/project'
@@ -22,6 +22,9 @@ import { GrammarPanel, GrammarSettings, useGrammar } from './Grammar'
 import type { Check } from './checker'
 import { languageOf, type Hit } from './latex/prose'
 import { join, Lookup, type Target } from './Lookup'
+import { Finder, linesWith, type Command } from './Finder'
+import { before, type Place } from './latex/place'
+import { version } from '../package.json'
 import { figures, onlyPictures, packageAt, placePictures, takePicture, type Picture } from './pictures'
 
 /** Only the app keeps earlier versions, so a browser never loads this part. */
@@ -29,10 +32,11 @@ const History = lazy(() => import('./History'))
 
 type View = 'both' | 'code' | 'preview' | 'files'
 type Side = 'files' | 'search' | 'grammar' | null
-type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | null
+type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'find' | 'about' } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | null
 const KEEP = 'blattwerk-editor'
-interface Kept extends Style { side: number; split: number; outline: number; auto: boolean; real: boolean; tidy: boolean }
-const kept = (): Kept => { const s: Style = { indent: 2, wrap: 0 }, d = { side: 170, split: 0.5, outline: 0.5, auto: true, real: true, tidy: false, ...s }; try { const x: Kept = { ...d, ...JSON.parse(localStorage.getItem(KEEP) ?? '{}') }; return goodStyle({ indent: x.indent, wrap: x.wrap }) ? x : { ...x, ...s } } catch { return d } }
+/** `room` and `share`: like `side` and `split`, for the new interface. */
+interface Kept extends Style { side: number; split: number; room: number; share: number; outline: number; auto: boolean; real: boolean; tidy: boolean }
+const kept = (): Kept => { const s: Style = { indent: 2, wrap: 0 }, d = { side: 170, split: 0.5, room: 232, share: 0.474, outline: 0.5, auto: true, real: true, tidy: false, ...s }; try { const x: Kept = { ...d, ...JSON.parse(localStorage.getItem(KEEP) ?? '{}') }; return goodStyle({ indent: x.indent, wrap: x.wrap }) ? x : { ...x, ...s } } catch { return d } }
 
 /** The steps to undo, per project and file, for as long as the page is open. */
 const traces = new Map<string, Map<string, Trace>>()
@@ -64,6 +68,8 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   const { theme, lang } = usePrefs()
   const pending = usePending()
   const small = useMedia('(max-width: 991.98px)')
+  /** The new interface. Both are this one component, so that nothing that is open or under way starts again when it changes. */
+  const fresh = useNew(), sideKey = fresh ? 'room' as const : 'side' as const, splitKey = fresh ? 'share' as const : 'split' as const
   const [current, setCurrent] = useState(() => mainFile(project.files)?.name ?? project.files[0]?.name ?? '')
   const [tabs, setTabs] = useState<string[]>([current])
   const [view, setView] = useState<View>('both')
@@ -74,6 +80,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   const [jump, setJump] = useState<Jump | null>(null)
   const [showNotes, setShowNotes] = useState(false)
   const [ask, setAsk] = useState<Ask>(null)
+  const [spot, setSpot] = useState<Place>({ from: 0, to: 0 })
   const upload = useRef<HTMLInputElement>(null)
   const panes = useRef<HTMLDivElement>(null)
   const sideRef = useRef<HTMLElement>(null)
@@ -192,6 +199,11 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   }, [])
   const left = useRef(false)
   const all: Note[] = useMemo(() => (real ? found.map((n) => ({ file: n.file, line: n.line, msg: explain(n, lang === 'de'), error: n.error, raw: n.raw })) : result.notes), [real, found, result, lang])
+  const here = useMemo<Here | null>(() => {
+    if (!fresh || !spot.from || !file) return null
+    const then = (real ? madeOf.current : built)?.files.find((f) => f.name === current)?.content
+    return { file: current, ...(then === undefined ? spot : before(then, file.content, spot)) }
+  }, [fresh, spot, file, real, made, built])
   const notes = useMemo(() => all.filter((n) => n.file === current), [all, current])
   const open = tabs.filter((x) => project.files.some((f) => f.name === x))
 
@@ -293,7 +305,9 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   useCommand('undo', () => code.current?.undo())
   useCommand('redo', () => code.current?.redo())
   useCommand('find', () => code.current?.search())
-  useCommand('searchAll', () => setSide('search'))
+  /** Small windows of the new interface have no panel for it. */
+  const searchAll = () => (small && fresh ? setAsk({ kind: 'find' }) : setSide('search'))
+  useCommand('searchAll', searchAll)
   useCommand('compile', () => void compile())
   useCommand('format', () => void tidy())
   useCommand('cancel', stop)
@@ -307,11 +321,16 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   useCommand('words', () => setAsk({ kind: 'words' }))
   useCommand('grammar', openGrammar)
   useCommand('lookup', () => setAsk({ kind: 'lookup' }))
-  const hits = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q || side !== 'search') return []
-    return project.files.filter((f) => !f.data).flatMap((f) => f.content.split('\n').flatMap((text, i) => (text.toLowerCase().includes(q) ? [{ file: f.name, line: i + 1, text: text.trim() }] : []))).slice(0, 200)
-  }, [query, side, project.files])
+  const hits = useMemo(() => (side === 'search' ? linesWith(project.files, query, 200) : []), [query, side, project.files])
+  const find = () => setAsk({ kind: 'find' })
+  useCommand('palette', find)
+  useEffect(() => {
+    // The app has this key in its menu.
+    if (!fresh || mac) return
+    const f = (e: KeyboardEvent) => { if ((/Mac|iP/.test(navigator.platform) ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); find() } }
+    addEventListener('keydown', f)
+    return () => removeEventListener('keydown', f)
+  }, [fresh])
 
   const type = (text: string) => () => code.current?.insert(text)
   const wrap = (a: string, b = '}') => () => code.current?.wrap(a, b)
@@ -332,7 +351,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
       { label: t('New file'), onPick: () => setAsk({ kind: 'new' }) }, { label: t('Upload files'), onPick: () => upload.current?.click() }, { kind: 'line' },
       ...projectItems, ...(mac ? [{ label: t('Version history'), onPick: () => setAsk({ kind: 'history' }) }] : []), { kind: 'line' }, { label: t('Back to your projects'), href: '#/' },
     ]],
-    ['Edit', [{ label: t('Undo'), onPick: () => code.current?.undo() }, { label: t('Redo'), onPick: () => code.current?.redo() }, { kind: 'line' }, { label: t('Find and replace'), onPick: () => code.current?.search() }, { label: t('Search all files'), onPick: () => setSide('search') }, { kind: 'line' }, { label: t('Count words'), onPick: () => setAsk({ kind: 'words' }) }, ...(mac ? [{ label: t('Grammar check'), onPick: openGrammar }] : [])]],
+    ['Edit', [{ label: t('Undo'), onPick: () => code.current?.undo() }, { label: t('Redo'), onPick: () => code.current?.redo() }, { kind: 'line' }, { label: t('Find and replace'), onPick: () => code.current?.search() }, { label: t('Search all files'), onPick: searchAll }, { kind: 'line' }, { label: t('Count words'), onPick: () => setAsk({ kind: 'words' }) }, ...(mac ? [{ label: t('Grammar check'), onPick: openGrammar }] : [])]],
     ['Insert', inserts],
     ['View', [...layouts, { kind: 'line' }, { label: t('File tree'), selected: side === 'files', onPick: () => setSide(side === 'files' ? null : 'files') }]],
     ['Format', [
@@ -342,30 +361,50 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
     ]],
     ['Help', [{ label: t('Keyboard shortcuts'), onPick: () => setAsk({ kind: 'keys' }) }, { label: t('How it works'), href: '#/help' }]],
   ]
+  if (fresh) {
+    const more = (name: string, ...items: Item[]) => menus.find(([n]) => n === name)![1].push({ kind: 'line' }, ...items)
+    if (mac) more('View', { label: t('PDF from LaTeX'), selected: real, onPick: () => setDims({ ...dims, real: true }) }, { label: t('Quick preview'), selected: !real, onPick: () => setDims({ ...dims, real: false }) })
+    more('View', { label: t('Notes'), onPick: () => setShowNotes(!showNotes) })
+    // What stands only in the menu bar elsewhere
+    if (barless) {
+      more('File', { label: t('New project'), onPick: () => command('new') }, { label: t('Open folder…'), onPick: () => command('openFolder') }, { label: t('Export backup (.zip)'), onPick: () => command('export') }, { label: t('Import backup (.zip)'), onPick: () => command('restore') }, { kind: 'line' }, { label: t('Exit'), onPick: () => void mac!.menu('quit') })
+      more('View', { label: t('Everything larger'), onPick: () => void mac!.menu('zoomIn') }, { label: t('Everything smaller'), onPick: () => void mac!.menu('zoomOut') }, { label: t('Usual size'), onPick: () => void mac!.menu('zoomReset') }, { kind: 'line' }, { label: t('Full screen on or off'), onPick: () => void mac!.menu('fullscreen') }, { label: t('Minimize'), onPick: () => void mac!.menu('minimize') })
+      more('Help', { label: t('Licenses'), onPick: () => void mac!.menu('licenses') }, { label: t('About Blattwerk'), onPick: () => setAsk({ kind: 'about' }) })
+    }
+  }
+  const settings: Item = { label: t('Settings'), onPick: () => setAsk({ kind: 'settings' }) }
+  const allMenus: Item[] = [...projectItems, { kind: 'line' }, ...menus.map(([label, items]): Item => ({ label: t(label), sub: items })), { kind: 'line' }, settings]
+  /** Everything that stands in a menu can be found by its name too. */
+  const commands = (): Command[] => [
+    { group: t('View'), label: t('Create PDF'), run: () => void compile() }, ...(step ? [{ group: t('View'), label: t('Cancel'), run: stop }] : []), { group: t('File'), label: t('Settings'), run: () => setAsk({ kind: 'settings' }) },
+    ...menus.flatMap(([group, items]) => items.flatMap((x) => (x.kind === 'line' || x.kind === 'head' || x.disabled ? [] : [{ group: t(group), label: x.label, run: () => { if (x.href) location.hash = x.href; else x.onPick?.() } }]))),
+  ]
   const views: [View, string, ReactNode][] = [['files', t('Files'), <FolderIcon size={18} />], ['code', t('Code'), <CodeIcon size={18} />], ['preview', t('Preview'), <FileTextIcon size={18} />]]
-  const move = (key: 'side' | 'split' | 'outline') => (d: number) => setDims((x) => {
+  const move = (key: 'side' | 'room' | 'split' | 'share' | 'outline') => (d: number) => setDims((x) => {
     const full = panes.current!, wide = full.querySelector('.source')!.getBoundingClientRect().width + full.querySelector('.preview')!.getBoundingClientRect().width
-    if (key === 'side') return { ...x, side: Math.min(420, Math.max(130, x.side + d)) }
-    if (key === 'split') return { ...x, split: Math.min(0.8, Math.max(0.2, x.split + d / Math.max(1, wide))) }
+    if (key === 'side' || key === 'room') return { ...x, [key]: Math.min(420, Math.max(130, x[key] + d)) }
+    if (key === 'split' || key === 'share') return { ...x, [key]: Math.min(0.8, Math.max(0.2, x[key] + d / Math.max(1, wide))) }
     return { ...x, outline: Math.min(0.85, Math.max(0.15, x.outline + d / Math.max(1, sideRef.current?.clientHeight ?? 1))) }
   })
   const fold = (key: 'files' | 'outline', label: string) => (
     <h2><button type="button" aria-expanded={!folded[key]} onClick={() => setFolded({ ...folded, [key]: !folded[key] })}><Icon name="chevron" size={18} className={folded[key] ? 'shut' : ''} /><span>{label}</span></button></h2>
   )
 
+  /** The heading the cursor is under. */
+  const reading = result.outline.reduce((best, h, i) => (h.file === current && h.line <= spot.to ? i : best), -1)
   const tree = (
     <>
-      <section className="side-part" style={folded.files ? undefined : { flex: `${dims.outline} 1 0` }} data-folded={folded.files}>
-        <div className="side-head">{fold('files', t('File tree'))}
+      <section className="side-part" style={folded.files ? undefined : fresh ? { maxHeight: `${dims.outline * 100}%` } : { flex: `${dims.outline} 1 0` }} data-folded={folded.files}>
+        <div className="side-head">{fold('files', t(fresh ? 'Files' : 'File tree'))}
           <button type="button" className="icon-button" aria-label={t('New file')} title={t('New file')} onClick={() => setAsk({ kind: 'new' })}><Icon name="add" size={20} /></button>
           <button type="button" className="icon-button" aria-label={t('Upload files')} title={t('Upload files')} onClick={() => upload.current?.click()}><Icon name="upload" size={18} /></button>
-          {!small && <button type="button" className="icon-button" aria-label={t('Close')} title={t('Close')} onClick={() => setSide(null)}><Icon name="close" size={20} /></button>}
+          {!small && !fresh && <button type="button" className="icon-button" aria-label={t('Close')} title={t('Close')} onClick={() => setSide(null)}><Icon name="close" size={20} /></button>}
         </div>
         {!folded.files && (
           <ul className="tree-files">
             {sorted.map((f) => (
               <li key={f.name} data-on={f.name === current || undefined}>
-                <button type="button" className="tree-file" aria-current={f.name === current ? 'true' : undefined} title={f.name} onClick={() => { show(f.name); setJump(null); if (small) setView('code') }}>{icon(f)}<span>{f.name}</span></button>
+                <button type="button" className="tree-file" aria-current={f.name === current ? 'true' : undefined} title={f.name} onClick={() => { show(f.name); setJump(null); if (small) setView('code') }}>{!fresh && icon(f)}<span>{f.name}</span></button>
                 <Menu className="icon-button" place={small ? 'right' : 'left'} label={`${t('Actions')}: ${f.name}`} items={fileItems(f)}><Icon name="more" /></Menu>
               </li>
             ))}
@@ -374,10 +413,10 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
       </section>
       {!small && !folded.files && !folded.outline ? <Splitter down label={t('Move the divider')} value={dims.outline * 100} onMove={move('outline')} /> : <div className="splitter down still" />}
       <section className="side-part" style={folded.outline ? undefined : { flex: `${1 - dims.outline} 1 0` }} data-folded={folded.outline}>
-        <div className="side-head">{fold('outline', t('File outline'))}</div>
+        <div className="side-head">{fold('outline', t(fresh ? 'Outline' : 'File outline'))}</div>
         {!folded.outline && (result.outline.length ? (
           <ul className="outline">
-            {result.outline.map((h, i) => <li key={i}><button type="button" title={h.text} style={{ paddingLeft: 34 + (h.level - 1) * 14 }} onClick={() => goto(h.file, h.line)}>{h.text}</button></li>)}
+            {result.outline.map((h, i) => <li key={i}><button type="button" title={h.text} aria-current={fresh && i === reading ? 'true' : undefined} style={{ paddingLeft: (fresh ? 12 : 34) + (h.level - 1) * 14 }} onClick={() => goto(h.file, h.line)}>{h.text}</button></li>)}
           </ul>
         ) : <p className="side-note">{t('Your sections appear here.')}</p>)}
       </section>
@@ -385,7 +424,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   )
   const searchPanel = (
     <section className="side-part search-all">
-      <div className="side-head"><h2>{t('Search')}</h2><button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setSide('files')}><Icon name="close" size={20} /></button></div>
+      <div className="side-head"><h2>{t('Search')}</h2>{!fresh && <button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setSide('files')}><Icon name="close" size={20} /></button>}</div>
       <input type="text" autoFocus value={query} placeholder={`${t('Search all files')}…`} aria-label={t('Search all files')} onChange={(e) => setQuery(e.target.value)} />
       {query.trim() && <p className="side-note" role="status">{hits.length ? `${hits.length}${hits.length === 200 ? '+' : ''} ${t(hits.length === 1 ? 'match' : 'matches')}` : t('Nothing found.')}</p>}
       <ul className="hits">{hits.map((h, i) => <li key={i}><button type="button" onClick={() => goto(h.file, h.line)}><b>{h.file}, {t('Line')} {h.line}</b><span>{h.text}</span></button></li>)}</ul>
@@ -393,15 +432,26 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   )
   const grammarPanel = (
     <section className="side-part search-all">
-      <div className="side-head"><h2>{t('Grammar check')}</h2><button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setSide('files')}><Icon name="close" size={20} /></button></div>
+      <div className="side-head"><h2>{t('Grammar check')}</h2>{!fresh && <button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setSide('files')}><Icon name="close" size={20} /></button>}</div>
       <GrammarPanel g={grammar} tex={tex} onOpen={openFound} />
     </section>
   )
   const showSide = small || side !== null
 
+  const key = (k: string) => (/Mac|iP/.test(navigator.platform) ? `⌘${k}` : `${mac ? 'Ctrl' : t('Ctrl')}+${k}`)
+
   return (
     <div className={`editor show-${mode}`}>
-      <header className="bar">
+      {fresh ? (
+        <header className="top">
+          <div className="top-start">
+            <a className="top-logo" href="#/" aria-label={t('Back to your projects')} title={t('Back to your projects')}><Leaf /></a>
+            <h1><Menu className="top-name" items={allMenus}><span>{project.title}</span><Icon name="chevron" /></Menu></h1>
+          </div>
+          <button type="button" className="top-find" title={t('Find a file, command or text')} onClick={find}><Icon name="search" /><span>{t('Find a file, command or text')}</span><kbd>{key('K')}</kbd></button>
+          {step ? <button type="button" className="button plain" onClick={stop}>{t('Cancel')}</button> : <button type="button" className="button" onClick={() => void compile()}>{t('Create PDF')}</button>}
+        </header>
+      ) : <header className="bar">
         <a className="bar-logo" href="#/" aria-label={t('Back to your projects')} title={t('Back to your projects')}><Leaf /></a>
         {!small && <nav className="bar-menus" aria-label={t('Menu')}>{menus.map(([label, items]) => <Menu key={label} className="bar-item" items={items}>{t(label)}</Menu>)}</nav>}
         <h1><Menu className="bar-title" place={small ? 'right' : 'middle'} items={small ? [...projectItems, ...(mac ? [{ label: t('Version history'), onPick: () => setAsk({ kind: 'history' }) }, { label: t('Grammar check'), onPick: openGrammar }] : []), { kind: 'line' }, { label: t('Settings'), onPick: () => setAsk({ kind: 'settings' }) }] : projectItems}><span>{project.title}</span><Icon name="chevron" size={18} /></Menu></h1>
@@ -409,7 +459,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
           <span className="saved" role="status">{pending ? `${t('Saving')}…` : <span className="hidden">{t('Saved')}</span>}</span>
           {!small && <Menu className="bar-item" place="right" items={layouts}><Icon name="layout" size={18} /><span>{t('Layout')}</span></Menu>}
         </div>
-      </header>
+      </header>}
       {small && (
         <div className="views" role="group" aria-label={t('View')}>
           {views.map(([id, label, ic]) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => setView(id)}>{ic}<span>{label}</span></button>)}
@@ -425,17 +475,18 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
             {mac && <button type="button" aria-pressed={side === 'grammar'} aria-label={t('Grammar check')} title={t('Grammar check')} onClick={() => setSide(side === 'grammar' ? null : 'grammar')}><Icon name="spelling" size={20} /></button>}
             {mac && <button type="button" aria-label={t('Version history')} title={t('Version history')} onClick={() => setAsk({ kind: 'history' })}><Icon name="history" size={20} /></button>}
             <span className="grow" />
-            <button type="button" aria-label={t('Keyboard shortcuts')} title={t('Keyboard shortcuts')} onClick={() => setAsk({ kind: 'keys' })}><Icon name="help" size={20} /></button>
+            {fresh ? <Menu place="side" label={t('Help')} items={menus.at(-1)![1]}><Icon name="help" size={20} /></Menu>
+              : <button type="button" aria-label={t('Keyboard shortcuts')} title={t('Keyboard shortcuts')} onClick={() => setAsk({ kind: 'keys' })}><Icon name="help" size={20} /></button>}
             <button type="button" aria-label={t('Settings')} title={t('Settings')} onClick={() => setAsk({ kind: 'settings' })}><Icon name="settings" size={20} /></button>
           </nav>
         )}
-        {showSide && <aside className="side" ref={sideRef} style={small ? undefined : { width: side === 'grammar' ? Math.max(240, dims.side) : dims.side }}>{!small && side === 'search' ? searchPanel : !small && side === 'grammar' ? grammarPanel : tree}</aside>}
+        {showSide && <aside className="side" ref={sideRef} style={small ? undefined : { width: side === 'grammar' ? Math.max(240, dims[sideKey]) : dims[sideKey] }}>{!small && side === 'search' ? searchPanel : !small && side === 'grammar' ? grammarPanel : tree}</aside>}
         {!small && (
-          <Splitter label={t('Move the divider')} value={dims.side} onMove={move('side')}>
+          <Splitter label={t('Move the divider')} value={dims[sideKey]} onMove={move(sideKey)}>
             <button type="button" className="notch" aria-label={t('File tree')} title={t('File tree')} onClick={() => setSide(side ? null : 'files')}>{side ? <CaretLeftIcon size={8} weight="bold" /> : <CaretRightIcon size={8} weight="bold" />}</button>
           </Splitter>
         )}
-        <section className="source" aria-label={t('Code')} style={{ flexGrow: mode === 'both' ? dims.split : 1 }}>
+        <section className="source" aria-label={t('Code')} style={{ flexGrow: mode === 'both' ? dims[splitKey] : 1 }}>
           <div className="tabs">
             {open.map((name) => (
               <div key={name} className="tab" data-on={name === current || undefined}>
@@ -444,7 +495,17 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
               </div>
             ))}
           </div>
-          {file && !file.data && (
+          {file && !file.data && (fresh ? (
+            <div className="tools-bar" role="toolbar" aria-label={t('Format')}>
+              <button type="button" className="tool" aria-label={t('Bold')} title={t('Bold')} onClick={wrap('\\textbf{')}><Icon name="bold" /></button>
+              <button type="button" className="tool" aria-label={t('Italic')} title={t('Italic')} onClick={wrap('\\textit{')}><Icon name="italic" /></button>
+              <Menu className="tool" place="right" label={t('List')} items={lists}><ListBulletsIcon size={16} /></Menu>
+              <Menu className="tool" place="right" label={t('More')} items={[
+                { label: t('Undo'), onPick: () => code.current?.undo() }, { label: t('Redo'), onPick: () => code.current?.redo() }, { label: t('Find and replace'), onPick: () => code.current?.search() },
+                ...(mac ? [{ label: t('Format code'), disabled: !can, onPick: () => void tidy() }] : []), { kind: 'line' }, ...inserts,
+              ]}><Icon name="dots" /></Menu>
+            </div>
+          ) : (
             <div className="tools-bar" role="toolbar" aria-label={t('Format')}>
               <button type="button" className="tool" aria-label={t('Undo')} title={t('Undo')} onClick={() => code.current?.undo()}><Icon name="undo" size={18} /></button>
               <button type="button" className="tool" aria-label={t('Redo')} title={t('Redo')} onClick={() => code.current?.redo()}><Icon name="redo" size={18} /></button>
@@ -459,15 +520,24 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
               <span className="tools-line" />
               <button type="button" className="tool" aria-label={t('Find and replace')} title={t('Find and replace')} onClick={() => code.current?.search()}><Icon name="search" size={18} /></button>
             </div>
-          )}
+          ))}
           {said?.file === current && <p className="said" role={said.bad ? 'alert' : 'status'}><span>{said.text}</span><button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setSaid(null)}><Icon name="close" size={18} /></button></p>}
           {file && !file.data
-            ? <CodeArea key={file.name} value={file.content} name={file.name} trace={trace(file.name)} notes={notes} jump={jump} label={file.name} api={code} grammar={check} onPictures={pictures} around={() => ({ files: files.current, library, name: file.name, root: rootOf(files.current, file.name)?.name, t })} onCompile={() => void compile()}
+            ? <CodeArea key={file.name} value={file.content} name={file.name} trace={trace(file.name)} notes={notes} jump={jump} label={file.name} api={code} grammar={check} look={fresh ? 'new' : 'classic'} onPlace={setSpot} onPictures={pictures} around={() => ({ files: files.current, library, name: file.name, root: rootOf(files.current, file.name)?.name, t })} onCompile={() => void compile()}
                 onChange={(content) => { setSaid(null); setFiles((all) => all.map((f) => (f.name === file.name ? { ...f, content } : f))) }} />
             : <div className="binary">{file?.data?.startsWith('data:image/') ? <img src={file.data} alt={file.name} /> : <p>{t(file ? 'This file can’t be edited as text.' : 'Pick a file on the left to write.')}</p>}</div>}
+          {fresh && (
+            <footer className="status">
+              <button type="button" title={t('Count words')} onClick={() => setAsk({ kind: 'words' })}>{tally.total.toLocaleString(lang)}{goal > 0 ? ` / ${goal.toLocaleString(lang)}` : ''} {t(tally.total === 1 && !goal ? 'word' : 'words')}</button>
+              {mac && grammar.lang && <button type="button" title={t('Grammar check')} onClick={openGrammar}>{t(grammar.lang.startsWith('de') ? 'German' : 'English')}</button>}
+              <span className="grow" />
+              <span role="status">{pending ? `${t('Saving')}…` : t('Saved')}</span>
+              {mode === 'code' && !small && <button type="button" onClick={() => setView('both')}>{t('Show PDF')}</button>}
+            </footer>
+          )}
         </section>
-        {!small && mode !== 'preview' && (
-          <Splitter label={t('Move the divider')} value={dims.split * 100} onMove={mode === 'both' ? move('split') : () => {}}>
+        {!small && (fresh ? mode === 'both' : mode !== 'preview') && (
+          <Splitter label={t('Move the divider')} value={dims[splitKey] * 100} onMove={mode === 'both' ? move(splitKey) : () => {}}>
             {mode === 'both' && file && !file.data && (
               <div className="sync">
                 <button type="button" aria-label={t('Show this place in the preview')} title={t('Show this place in the preview')} onClick={() => preview.current?.show(current, code.current?.line() ?? 1)}><Icon name="right" size={18} /></button>
@@ -479,7 +549,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
         )}
         <Preview api={preview} result={result} notes={all.length} busy={!real && dims.auto && stale}
           real={mac && { on: real, built: made, running: step ? progress(step, lang === 'de') : '', onSwitch: (on) => setDims({ ...dims, real: on }), onCancel: stop }}
-          auto={dims.auto} grow={mode === 'both' ? 1 - dims.split : 1}
+          auto={dims.auto} grow={mode === 'both' ? 1 - dims[splitKey] : 1} fresh={fresh} here={here} layouts={small ? [] : layouts} wrong={all.some((n) => n.error)}
           onAuto={(auto) => setDims({ ...dims, auto })} onCompile={() => void compile()} onNotes={() => setShowNotes(!showNotes)} onPdf={() => void print()} onZip={zip} onGoto={goto}>
           {showNotes && (
             <div className="notes">
@@ -516,6 +586,8 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
           <p>{t('This picture can not be read or is larger than 50 MB. PNG, JPEG, PDF, GIF, WebP and SVG work.')}</p>
         </Dialog>
       )}
+      {ask?.kind === 'find' && <Finder files={sorted} commands={commands()} onFile={(name) => { show(name); setJump(null); if (mode === 'preview' || small) setView(small ? 'code' : 'both') }} onLine={goto} onAll={small ? undefined : (q) => { setQuery(q); setSide('search') }} onClose={() => setAsk(null)} />}
+      {ask?.kind === 'about' && <Told title="Blattwerk" text={`${t('Version')} ${version}. ${t('Your LaTeX writing space')}.`} onClose={() => setAsk(null)} />}
       {ask?.kind === 'history' && mac && <Suspense><History project={project} onRestore={bringBack} onClose={() => setAsk(null)} /></Suspense>}
       {reveal.node}
       {ask?.kind === 'move' && <MoveProject project={project} onClose={() => setAsk(null)} />}
@@ -525,6 +597,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
       {ask?.kind === 'settings' && (
         <Dialog title={t('Settings')} onClose={() => setAsk(null)} actions={<button className="button">OK</button>}>
           <div className="setting"><span>{t('Theme')}</span><ThemeSwitch name="editor-theme" key={theme} /></div>
+          <LookSetting />
           <div className="setting"><span>{t('Auto compile')}</span><input type="checkbox" checked={dims.auto} aria-label={t('Auto compile')} onChange={(e) => setDims({ ...dims, auto: e.target.checked })} /></div>
           <div className="setting"><span>{t('Language')}</span><span><button type="button" className="text-button" onClick={() => setPrefs({ lang: 'de' })}>Deutsch</button> · <button type="button" className="text-button" onClick={() => setPrefs({ lang: 'en' })}>English</button></span></div>
           {mac && <>
@@ -539,7 +612,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
       {ask?.kind === 'keys' && (
         <Dialog title={t('Keyboard shortcuts')} onClose={() => setAsk(null)} actions={<button className="button" autoFocus>OK</button>}>
           <dl className="keys">
-            {[['Recompile', 'S'], ['Bold', 'B'], ['Italic', 'I'], ['Undo', 'Z'], ['Find and replace', 'F'], ...(mac ? [['Format code', '⇧ I']] : [])].map(([l, key]) => <div key={key}><dt>{t(l)}</dt><dd><kbd>{/Mac|iP/.test(navigator.platform) ? '⌘' : mac ? 'Ctrl' : t('Ctrl')}</kbd> <kbd>{key}</kbd></dd></div>)}
+            {[['Recompile', 'S'], ['Bold', 'B'], ['Italic', 'I'], ['Undo', 'Z'], ['Find and replace', 'F'], ...(mac ? [['Format code', '⇧ I']] : []), ...(fresh ? [['Find a file, command or text', 'K']] : [])].map(([l, key]) => <div key={key}><dt>{t(l)}</dt><dd><kbd>{/Mac|iP/.test(navigator.platform) ? '⌘' : mac ? 'Ctrl' : t('Ctrl')}</kbd> <kbd>{key}</kbd></dd></div>)}
           </dl>
           <p className="hint">{t('Double-click a paragraph in the preview to jump to its place in the code.')}</p>
         </Dialog>

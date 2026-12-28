@@ -33,6 +33,8 @@ export interface Bridge {
   scan(): Promise<Outcome>
   save(patch: Patch): Promise<Outcome>
   prefs(prefs: Prefs): Promise<void>
+  /** What only the app itself can do. It knows no other names. */
+  menu(name: 'zoomIn' | 'zoomOut' | 'zoomReset' | 'fullscreen' | 'minimize' | 'licenses' | 'quit'): Promise<void>
   /** Typesets a project with real LaTeX. Only the project and the name of its main file can be given. */
   compile(id: string, main: string): Promise<Compiled>
   cancel(): Promise<void>
@@ -85,7 +87,12 @@ export interface Bridge {
 }
 export const mac: Bridge | undefined = (globalThis as { blattwerk?: Bridge }).blattwerk
 
+/** Outside of the Mac the new interface has all menus in the page. */
+export const barless = !!mac && !/^mac/i.test(navigator.platform)
+
 // ---- Commands from the menu bar
+/** Does the same as the menu bar. */
+export const command = (name: string) => dispatchEvent(new CustomEvent('menu-command', { detail: name }))
 const handlers = new Map<string, () => void>()
 /** These live on the overview; from inside a project the app goes there first. */
 const HOME = ['new', 'openFolder', 'export', 'restore']

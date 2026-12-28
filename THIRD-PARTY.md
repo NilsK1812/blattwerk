@@ -27,7 +27,7 @@ Blattwerk's own code is under the MIT License (`LICENSE`). Everything listed her
 | OpenSSL 3.0.1, libxml2, libxslt, ICU 67, zlib, liblzma, Expat, SQLite, in biber for the Mac; Linux and Windows have some of them in other versions, see below | Apache 2.0, MIT, MIT, ICU, zlib, public domain, MIT, public domain | <https://github.com/openssl/openssl>, <https://gitlab.gnome.org/GNOME>, <https://github.com/unicode-org/icu>, <https://zlib.net>, <https://tukaani.org/xz/>, <https://github.com/libexpat/libexpat>, <https://sqlite.org> |
 | 276 LaTeX packages and fonts from TeX Live 2022, unchanged | Mostly LPPL; also GPL, LGPL, OFL, GUST Font License and others. `LaTeX packages.txt` names every package with its files and licence | <https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2022/>, <https://ctan.org> |
 | Interface: React, CodeMirror, KaTeX, PDF.js, JSZip (used under MIT), mammoth, marked and others | MIT, BSD, Apache 2.0, ISC, PSF, zlib | Listed with version in `Blattwerk interface.txt`, <https://www.npmjs.com> |
-| Fonts in the interface: Noto Sans, Noto Sans Mono, DM Mono, Computer Modern Unicode | SIL Open Font License 1.1 | Same place |
+| Fonts in the interface: Noto Sans, Noto Sans Mono, DM Mono, Computer Modern Unicode, Instrument Sans, Commit Mono | SIL Open Font License 1.1 | Same place |
 | Symbols: Phosphor Icons and Material Symbols | MIT and Apache 2.0 | <https://github.com/phosphor-icons/react>, <https://github.com/google/material-design-icons> |
 
 ## Only in the packages for Linux and Windows

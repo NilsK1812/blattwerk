@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/noto-sans/latin-400.css'
 import '@fontsource/noto-sans/latin-600.css'
@@ -15,8 +15,12 @@ import '@fontsource/cmu-sans-serif/500.css'
 import '@fontsource/cmu-sans-serif/700.css'
 import '@fontsource/cmu-typewriter-text/500.css'
 import '@fontsource/cmu-typewriter-text/700.css'
+import '@fontsource-variable/instrument-sans/wght.css'
+import '@fontsource/commit-mono/400.css'
+import '@fontsource/commit-mono/500.css'
 import './styles.css'
-import { load, useData, usePrefs } from './store'
+import './new.css'
+import { load, useData, useNew, usePrefs } from './store'
 import { useT } from './i18n'
 import { useMedia } from './ui'
 import { Shell, VIEWS } from './Shell'
@@ -46,6 +50,8 @@ function App() {
   const lost = !project && !page && !list && !['', '#', '#/'].includes(hash)
   useEffect(() => { if (lost) history.replaceState(null, '', '#/') }, [lost, hash])
   useEffect(() => { document.documentElement.dataset.theme = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme }, [theme, systemDark])
+  const fresh = useNew()
+  useLayoutEffect(() => { document.documentElement.dataset.look = fresh ? 'new' : 'classic' }, [fresh])
   useEffect(() => { document.documentElement.lang = lang }, [lang])
   useEffect(() => { document.title = project ? project.title : lang === 'de' ? 'Deine Projekte - Blattwerk, LaTeX-Editor' : 'Your projects - Blattwerk, LaTeX Editor' }, [project, lang])
 

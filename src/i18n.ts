@@ -2,6 +2,11 @@ import { usePrefs } from './store'
 import { mac } from './mac'
 
 const de: Record<string, string> = {
+  Interface: 'Oberfläche', Classic: 'Klassisch', 'Create PDF': 'PDF erstellen', 'Show PDF': 'PDF zeigen', Outline: 'Gliederung', List: 'Liste', Commands: 'Befehle', Text: 'Text',
+  'Find a file, command or text': 'Datei, Befehl oder Text suchen', 'Show all matches': 'Alle Treffer zeigen', 'Page $1 of $2': 'Seite $1 von $2', mistake: 'Fehler', mistakes: 'Fehler', note: 'Hinweis', notes: 'Hinweise',
+  German: 'Deutsch', English: 'Englisch', Exit: 'Beenden', Minimize: 'Minimieren', Licenses: 'Lizenzen', Version: 'Version', 'About Blattwerk': 'Über Blattwerk', 'Your LaTeX writing space': 'Dein Platz für LaTeX-Texte',
+  'Everything larger': 'Alles vergrößern', 'Everything smaller': 'Alles verkleinern', 'Usual size': 'Originalgröße', 'Full screen on or off': 'Vollbild ein/aus',
+  'There is no PDF yet. Click “Create PDF”; if there was a mistake, it is listed below.': 'Es gibt noch kein PDF. Klicke auf „PDF erstellen“. Gab es einen Fehler, steht er unten.',
   'Figure': 'Abbildung',
   'Formula': 'Formel',
   'Caption': 'Bildunterschrift',

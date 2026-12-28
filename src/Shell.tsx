@@ -52,6 +52,7 @@ function Settings({ onClose }: { onClose: () => void }) {
       <label className="field">{t('Display name')}<input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
       <label className="field">{t('Email')}<input type="email" value={mail} onChange={(e) => setMail(e.target.value)} /></label>
       <p className="hint">{t('Both are only shown in the menu and stay in this browser.')}</p>
+      <LookSetting />
       {mac && <DefaultPlace />}
     </Dialog>
   )
@@ -130,6 +131,13 @@ export function ThemeSwitch({ name = 'theme' }: { name?: string }) {
       ))}
     </div>
   )
+}
+
+/** Which interface to use. It changes at once and touches nothing that is open. */
+export function LookSetting() {
+  const { look } = usePrefs()
+  const t = useT()
+  return <label className="setting"><span>{t('Interface')}</span><select value={look} onChange={(e) => setPrefs({ look: e.target.value === 'new' ? 'new' : 'classic' })}><option value="classic">{t('Classic')}</option><option value="new">{t('New')}</option></select></label>
 }
 
 export const COLORS = ['#13c965', '#366cbf', '#c0392b', '#d98e04', '#8e5bd0', '#0f9aa8']

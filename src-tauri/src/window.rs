@@ -80,6 +80,10 @@ fn enabled(name: &str, at: &str, formattable: bool) -> bool {
     let inside = at.strip_prefix("#/project/").is_some_and(|x| !x.is_empty());
     ALWAYS.contains(&name) || match name { "lookup" => inside || at.starts_with("#/library"), "format" => inside && formattable, _ => inside }
 }
+/// What the page may ask of the menu bar: only these names, because its own menus have no other way to do it.
+pub fn from_page(name: &str) -> bool { ["zoomIn", "zoomOut", "zoomReset", "fullscreen", "minimize", "licenses", "quit"].contains(&name) }
+/// Whether the new interface is on. Outside of the Mac it has its menus in the page.
+fn new_look(app: &App) -> bool { app.prefs.lock().unwrap()["look"] == "new" }
 fn refresh(app: &App) { let at = app.frame.at.lock().unwrap().clone(); for (i, _) in app.frame.items.lock().unwrap().iter() { let _ = i.set_enabled(enabled(i.id().as_ref(), &at.0, at.1)); } }
 pub fn here(app: &App, hash: String) { app.frame.at.lock().unwrap().0 = hash; refresh(app) }
 pub fn formattable(app: &App, on: bool) { app.frame.at.lock().unwrap().1 = on; refresh(app) }
@@ -114,6 +118,7 @@ pub fn build_menu(h: &AppHandle) -> tauri::Result<()> {
         &go("Find and Replace…", "Suchen und ersetzen…", "find", "CmdOrCtrl+F")?, &go("Search All Files…", "Alle Dateien durchsuchen…", "searchAll", "Shift+CmdOrCtrl+F")?, &line,
         &go("Add Source by DOI or ISBN…", "Quelle per DOI oder ISBN hinzufügen…", "lookup", "")?, &go("Count Words…", "Wörter zählen…", "words", "")?, &go("Grammar Check", "Grammatikprüfung", "grammar", "")?,
     ])?;
+    if new_look(&app) { edit.append_items(&[&line, &go("Search…", "Suchen…", "palette", "CmdOrCtrl+K")?])? }
     let format = menu("Format", &[&go("Format Code", "Code formatieren", "format", "Shift+CmdOrCtrl+I")?])?;
     let view = menu(word("View", "Darstellung", "Ansicht"), &[
         &go("Create PDF", "PDF erstellen", "compile", "CmdOrCtrl+S")?, &go("Stop", "Abbrechen", "cancel", "")?, &line,
@@ -135,7 +140,8 @@ pub fn build_menu(h: &AppHandle) -> tauri::Result<()> {
             &Usual::quit(h, Some(say("Quit Blattwerk", "Blattwerk beenden")))?,
         ])?)?;
     } else { help.append_items(&[&line, &about])? }
-    h.set_menu(bar)?;
+    // Without a bar there are no keys of the system either. The page then hands on every one, and none can count twice.
+    if MAC || !new_look(&app) { h.set_menu(bar)?; } else { h.remove_menu()?; }
     #[cfg(target_os = "macos")]
     { window.set_as_windows_menu_for_nsapp()?; help.set_as_help_menu_for_nsapp()? }
     *app.frame.items.lock().unwrap() = items;
@@ -378,4 +384,9 @@ fn names_and_menu() {
     let names: Vec<&str> = own.split(" go(\"").flat_map(|x| x.split("&go(\"")).skip(1).filter_map(|x| match x.split('"').collect::<Vec<_>>()[..] { [_, ", ", _, ", ", name, ..] => Some(name), _ => None }).collect();
     assert!(names.len() > 25, "{names:?}");
     for n in names { assert!(page.contains(&format!("useCommand('{n}'")) || ["finder", "licenses", "help", "zoomIn", "zoomOut", "zoomReset", "quit", "minimize", "fullscreen"].contains(&n), "{n}") }
+}
+#[test]
+fn the_page_has_only_known_names() {
+    for name in ["zoomIn", "zoomOut", "zoomReset", "fullscreen", "minimize", "licenses", "quit"] { assert!(from_page(name)) }
+    for name in ["", "finder", "pdf", "Quit", "quit ", "/etc/passwd", "../licenses", "licenses/..", "https://example.com", "report"] { assert!(!from_page(name), "{name}") }
 }

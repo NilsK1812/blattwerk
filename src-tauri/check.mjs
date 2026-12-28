@@ -38,7 +38,7 @@ const kit = (more) => {
 const page = async (report, { more, first, wrong, evil, last, cites, moved, messy }, { wait, until, view, type, saved, click, menu, idle }) => {
   const rows = () => [...document.querySelectorAll('main .c-title a')].map((a) => a.textContent)
   const name = (x) => until('a name can be given', () => { const i = document.querySelector('dialog[open] input'); if (!i) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, x); i.dispatchEvent(new Event('input', { bubbles: true })); return true })
-  const send = () => click('the dialog can be confirmed', () => [...document.querySelectorAll('dialog[open] footer button')].at(-1)), shut = () => until('the dialog is closed', () => !document.querySelector('dialog[open]'))
+  const send = () => click('the dialog can be confirmed', () => [...document.querySelectorAll('dialog[open] footer button')].at(-1)), shut = () => until('the dialog is closed', () => !document.querySelector('dialog'))
   const broken = []; addEventListener('securitypolicyviolation', (e) => broken.push(`${e.violatedDirective} ${e.blockedURI}`)); addEventListener('error', (e) => broken.push(e.message))
   try {
     (await until('the project is listed', () => document.querySelector('main .c-title a'))).click()
@@ -49,7 +49,7 @@ const page = async (report, { more, first, wrong, evil, last, cites, moved, mess
     type(wrong); await until('the mistake is saved', () => saved(wrong)); out.wrong = (await blattwerk.compile(id, 'main.tex')).notes[0]
     await blattwerk.savePdf(id, true); report({ at: 'old' })
     type(evil); await until('the evil text is saved', () => saved(evil)); out.evil = await blattwerk.compile(id, 'main.tex').then((x) => ({ state: x.state, notes: JSON.stringify(x.notes), log: x.built ? x.built.pdf.length : 0 }))
-    out.refused = await Promise.all([['version_file', { id, version: '../../x', name: 'main.tex' }], ['ask', { catalogue: 'https://example.com', value: 'x' }], ['write', { id, was: null, now: { name: '../../../escaped.txt', content: 'x' } }], ['compile', { id, main: '../../../secret.txt' }], ['made', { id: '../..', sync: false }], ['plugin:event|emit', { event: 'x' }], ['plugin:webview|create_webview_window', { options: { label: 'x', url: 'https://example.com' } }]].map(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a).then(() => `${n} worked`, () => 'no')))
+    out.refused = await Promise.all([['version_file', { id, version: '../../x', name: 'main.tex' }], ['ask', { catalogue: 'https://example.com', value: 'x' }], ['menu', { name: '../../x' }], ['menu', { name: 'compile' }], ['write', { id, was: null, now: { name: '../../../escaped.txt', content: 'x' } }], ['compile', { id, main: '../../../secret.txt' }], ['made', { id: '../..', sync: false }], ['plugin:event|emit', { event: 'x' }], ['plugin:webview|create_webview_window', { options: { label: 'x', url: 'https://example.com' } }]].map(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a).then(() => `${n} worked`, () => 'no')))
     out.broken = broken
     // Someone else writes a file, and it appears by itself
     let gesture; addEventListener('blattwerk-change', () => { gesture ??= navigator.userActivation.isActive }); report({ at: 'outside' }); await until('the file from outside is there', () => document.body.innerText.includes('sources.bib')); out.watched = true; await until('a change is told', () => gesture !== undefined); out.gesture = gesture
@@ -57,6 +57,15 @@ const page = async (report, { more, first, wrong, evil, last, cites, moved, mess
     type(cites); await until('the source is cited', () => saved(cites)); await idle(); out.cites = await blattwerk.compile(id, 'main.tex').then((x) => ({ state: x.state, notes: x.notes }))
     // Both end up in the folder for downloads
     menu('zip'); menu('pdf'); report({ at: 'files' }); await until('the files were looked for', () => document.body.innerText.includes('gesucht.txt'))
+    // The other interface and back, with text that is not saved yet and while LaTeX works
+    const dress = async (look) => { menu('settings'); await click(`the interface ${look} can be chosen`, () => { const s = [...document.querySelectorAll('dialog[open] select')].find((x) => x.querySelector('[value=new]')); if (!s) return null; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, look); s.dispatchEvent(new Event('change', { bubbles: true })); return document.querySelector('dialog[open] footer button') }); await shut(); await until(`the interface is ${look}`, () => document.documentElement.dataset.look === look) }
+    const same = view(), head = cites.indexOf('\n') + 1, long = '\\newcount\\n \\loop\\ifnum\\n<6000000 \\advance\\n by 1 \\repeat\n', fresh = cites.slice(0, head) + long + cites.slice(head), spot = head + long.length, state = () => [view() === same, same.state.doc.toString() === fresh, same.state.selection.main.head === spot, Boolean(document.querySelector('.running'))]
+    same.dispatch({ changes: { from: head, insert: long }, selection: { anchor: spot }, userEvent: 'input' }); menu('compile'); await until('LaTeX works', () => document.querySelector('.running'))
+    out.dressed = []; for (const look of ['new', 'classic', 'new']) { await dress(look); out.dressed.push(state()) }
+    await idle(); await until('the PDF in the new interface', () => document.querySelector('.pdf-sheet canvas')); await until('the text is saved', () => saved(fresh))
+    if (navigator.platform.startsWith('Mac')) menu('palette'); else document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true }))
+    await until('the search is open', () => document.querySelector('.finder')); await wait(300); out.finders = document.querySelectorAll('.finder').length; document.querySelector('dialog[open]').close(); await shut()
+    menu('undo'); await until('undo still works', () => same.state.doc.toString() === cites); await dress('classic'); await idle()
     // Formatting, and the state before it
     type(messy); await until('the messy text is saved', () => saved(messy)); menu('format'); await until('the code is tidy', () => view().state.doc.toString().includes('  \\item eins\n  \\item zwei\n'))
     const before = await until('a version from before', async () => (await blattwerk.versions(id)).versions.find((v) => v.why === 'format')); out.before = (await blattwerk.versionFiles(id, before.id, ['main.tex']))[0].content === messy
@@ -230,6 +239,7 @@ try {
   assert.deepEqual([got.wrong.kind, got.wrong.line, got.wrong.arg], ['undefined', 3, '\\gibtesnicht'])
   assert.ok(!/OFFEN|STRENG/.test(got.evil.notes)); assert.ok(!existsSync(escaped), 'A document wrote outside of its folder.')
   assert.deepEqual(new Set(got.refused), new Set(['no'])); assert.deepEqual(got.broken, [])
+  assert.deepEqual(got.dressed, Array(3).fill([true, true, true, true]), 'Changing the interface lost something.'); assert.equal(got.finders, 1)
   assert.ok(got.before, 'The state before formatting is not there.'); assert.deepEqual(got.offline, [{ problem: 'offline' }, 'none', 'offline'])
   assert.ok(got.watched); assert.deepEqual(got.cites, { state: 'done', notes: [] }); assert.ok(seen.moved, 'It was not moved.'); assert.deepEqual(readdirSync(join(home, 'Documents/Blattwerk')), ['Größe_ neu'])
   assert.equal(seen.old, 0, 'An older PDF was saved without a yes.'); assert.deepEqual(seen.files, { 'Balkon.pdf': '%PDF', 'Balkon.zip': 'PK\x03\x04' }); assert.ok(got.gesture, 'The menu could not open a file window.')

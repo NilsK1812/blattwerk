@@ -3,8 +3,9 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react'
 import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import worker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
-import type { PreviewApi } from './Preview'
+import type { Here, PreviewApi } from './Preview'
 import type { Built, Sync } from './tex'
+import { areasOn, type Area } from './latex/place'
 
 GlobalWorkerOptions.workerSrc = worker
 /** Points in the PDF to the pixels of the page at 100 %. */
@@ -17,7 +18,7 @@ const rowsOf = (s: Sync, page: number) => { const p = s.pages[page] ?? [], out: 
 
 interface Loaded { doc: PDFDocumentProxy; pages: PDFPageProxy[]; sync: Sync }
 
-function Page({ page, doc, scale, label, root, onLink }: { page: PDFPageProxy; doc: PDFDocumentProxy; scale: number; label: string; root: RefObject<HTMLDivElement | null>; onLink: (doc: PDFDocumentProxy, dest: unknown) => void }) {
+function Page({ page, doc, scale, label, root, here, onLink }: { here: Area[]; page: PDFPageProxy; doc: PDFDocumentProxy; scale: number; label: string; root: RefObject<HTMLDivElement | null>; onLink: (doc: PDFDocumentProxy, dest: unknown) => void }) {
   const slot = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null)
   const [near, setNear] = useState(false)
   const base = page.getViewport({ scale: PX })
@@ -55,12 +56,13 @@ function Page({ page, doc, scale, label, root, onLink }: { page: PDFPageProxy; d
   return (
     <div ref={slot} className="slot" role="group" aria-label={label} style={{ ['--w' as string]: `${base.width}px`, ['--h' as string]: `${base.height}px` }}>
       <div ref={sheet} className="sheet pdf-sheet" style={{ width: base.width, height: base.height }} />
+      {here.map((b, i) => <div key={i} className="pdf-here" style={{ left: (b.left - 8) * PX * scale, width: (b.right - b.left + 16) * PX * scale, top: (b.top - 11) * PX * scale, height: (b.bottom - b.top + 16) * PX * scale }} />)}
     </div>
   )
 }
 
-export default function PdfView({ built, scale, desk, api, onSize, onGoto }: {
-  built: Built; scale: number; desk: RefObject<HTMLDivElement | null>; api: Ref<PreviewApi>; onSize: (w: number, h: number) => void; onGoto: (file: string, line: number) => void
+export default function PdfView({ built, scale, desk, api, here, onSize, onGoto }: {
+  built: Built; here: Here | null; scale: number; desk: RefObject<HTMLDivElement | null>; api: Ref<PreviewApi>; onSize: (w: number, h: number, pages: number) => void; onGoto: (file: string, line: number) => void
 }) {
   const paper = useRef<HTMLElement>(null)
   const [now, setNow] = useState<Loaded | null>(null)
@@ -73,7 +75,7 @@ export default function PdfView({ built, scale, desk, api, onSize, onGoto }: {
       const doc = await task.promise, pages = await Promise.all(Array.from({ length: doc.numPages }, (_, i) => doc.getPage(i + 1)))
       if (!live) return
       const first = pages[0].getViewport({ scale: PX }), before = shown.current
-      onSize(first.width, first.height)
+      onSize(first.width, first.height, pages.length)
       setNow({ doc, pages, sync: built.sync })
       shown.current = task
       setTimeout(() => void before?.destroy(), 4000)
@@ -133,7 +135,7 @@ export default function PdfView({ built, scale, desk, api, onSize, onGoto }: {
         const off = (r: Row) => Math.abs(r.y - 3 - y) * 4 + Math.max(0, r.left - x, x - r.right), row = rowsOf(now.sync, page).sort((a, b) => off(a) - off(b))[0]
         if (row) onGoto(now.sync.files[row.file], row.line)
       }}>
-      {now?.pages.map((p, i) => <Page key={i} page={p} doc={now.doc} scale={scale} root={desk} label={`${i + 1} / ${now.pages.length}`} onLink={(d, x) => void follow(d, x)} />)}
+      {now?.pages.map((p, i) => <Page key={i} page={p} doc={now.doc} scale={scale} root={desk} here={here ? areasOn(now.sync.pages[i] ?? [], now.sync.files.indexOf(here.file), here) : []} label={`${i + 1} / ${now.pages.length}`} onLink={(d, x) => void follow(d, x)} />)}
     </article>
   )
 }

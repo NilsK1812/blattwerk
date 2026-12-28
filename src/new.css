@@ -1,0 +1,141 @@
+/* The new interface. Code and pages lie on a desk like two sheets, without frames. Everything both interfaces share keeps its place in styles.css and only gets other values here. */
+:root[data-look="new"] {
+  --table: #1b1e1f; --sheet: #262a2b; --text: #e8ebea; --soft: #a3adaa; --hair: #ffffff17; --sel: #303536; --well: #282c2d;
+  --accent: #5fcf8b; --on-accent: #10231a; --here: #2c3a33; --mark: #c9f0d7; --lift: none;
+  --bg: var(--sheet); --panel: var(--table); --text-soft: var(--soft); --muted: var(--soft); --border: #ffffff2b; --field: #ffffff4d; --line: var(--hair); --hover: #363c3d; --on: var(--sel); --on-text: var(--text);
+  --green: var(--accent); --green-hover: #7bdba0; --link: var(--accent); --link-green: var(--accent); --danger: #ef8d86; --round-s: 6px;
+}
+:root[data-look="new"][data-theme="light"] {
+  --table: #e4e7e6; --sheet: #fff; --text: #1d2422; --soft: #525c59; --hair: #1d242217; --sel: #d3d9d6; --well: #d9dedc;
+  --accent: #0b7a3b; --on-accent: #fff; --here: #e9f4ed; --mark: #d9eee1; --lift: 0 1px 2px #1d24221f;
+  --border: #1d24222b; --field: #1d242280; --hover: #edf0ef; --green-hover: #086530; --danger: #b3372f;
+}
+[data-look="new"] body { background: var(--table); font-family: "Instrument Sans Variable", sans-serif; font-variant-numeric: tabular-nums }
+[data-look="new"] kbd { padding: 0; border: 0; font-size: 13px }
+
+/* Buttons, menus and dialogs */
+[data-look="new"] .button { height: 32px; padding: 0 16px; border-radius: 8px; color: var(--on-accent); font-weight: 500 }
+[data-look="new"] .button.plain { color: var(--text) }
+[data-look="new"] .button.danger { background: #b3372f; color: #fff }
+[data-look="new"] .icon-button { width: 28px; height: 28px; border-radius: 6px; color: var(--soft) }
+[data-look="new"] .menu-list { padding: 6px; border-color: var(--hair); border-radius: 10px; box-shadow: 0 8px 28px rgb(0 0 0 / .2); max-height: calc(100dvh - 80px); overflow-y: auto }
+[data-look="new"] .menu-item { min-height: 32px; padding: 6px 8px }
+[data-look="new"] .menu-head { min-height: 28px; padding: 8px 8px 4px; font-size: 13px; color: var(--soft) }
+[data-look="new"] .dialog { border-color: var(--hair); border-radius: 12px; box-shadow: 0 16px 48px rgb(0 0 0 / .25) }
+[data-look="new"] .dialog::backdrop, .finder::backdrop { background: rgb(0 0 0 / .3) }
+[data-look="new"] .dialog h2 { font-size: 18px }
+[data-look="new"] .setting, [data-look="new"] .field { font-weight: 500 }
+[data-look="new"] input[type="checkbox"] { border-radius: 4px } [data-look="new"] input[type="checkbox"]:checked { background-color: #0b7a3b; border-color: #0b7a3b }
+[data-look="new"] .menu-list button:hover, [data-look="new"] .hits button:hover { background: var(--hover) }
+
+/* The top: project, search, PDF */
+[data-look="new"] .editor { background: var(--table) }
+.top { flex: none; height: 56px; padding: 0 20px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px) minmax(0, 1fr); align-items: center; gap: 12px }
+.top-start { display: flex; align-items: center; min-width: 0; gap: 12px }
+.top-logo { flex: none; color: var(--accent); --bg: var(--table) } .top-logo svg { width: 24px; height: 24px }
+.top h1 { min-width: 0; font: inherit } .top .menu { display: flex }
+.top-name { display: flex; align-items: center; gap: 8px; min-width: 0; height: 32px; margin-left: -8px; padding: 0 8px; border-radius: 8px; font-size: 15px; font-weight: 600 }
+.top-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .top-name svg { color: var(--soft) }
+.top-name:hover, .top-name[aria-expanded="true"] { background: var(--sel) }
+.top-find { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; background: var(--well); color: var(--soft); white-space: nowrap; overflow: hidden } .top-find:hover { background: var(--sel) }
+.top-find span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.top > .button { justify-self: end }
+
+/* Three columns on the desk */
+[data-look="new"] .panes { padding: 0 20px 0 12px }
+[data-look="new"] .rail { width: 40px; margin-right: 16px; padding: 0 0 12px; background: none; border: 0 }
+[data-look="new"] .rail > button, [data-look="new"] .rail > .menu > button { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 8px; color: var(--soft) }
+[data-look="new"] .rail > button > svg, [data-look="new"] .rail > .menu > button > svg { width: 20px; height: 20px }
+[data-look="new"] .rail > button:hover, [data-look="new"] .rail > .menu > button:is(:hover, [aria-expanded="true"]) { background: var(--well) }
+[data-look="new"] .rail .menu-item { width: 100%; height: auto; display: flex; place-items: normal; align-items: center; border-radius: 6px }
+[data-look="new"] .rail [aria-pressed="true"] { background: var(--sel); color: var(--text); box-shadow: none }
+[data-look="new"] .side { padding: 8px 0 12px; background: none }
+[data-look="new"] .side-part { flex: 0 1 auto }
+[data-look="new"] .side-part:last-child:not([data-folded="true"]) { flex: 1 1 0 }
+[data-look="new"] .side-head { height: 28px; margin-bottom: 4px; padding: 0 0 0 12px }
+[data-look="new"] .side-head h2 { font-size: 13px; font-weight: 500; color: var(--soft) } [data-look="new"] .side-head h2 button { font-weight: 500; flex-direction: row-reverse; justify-content: flex-end; gap: 6px }
+[data-look="new"] .side-head h2 svg { opacity: 0 } [data-look="new"] .side-head h2 :is(button:hover, button:focus-visible, [aria-expanded="false"]) svg { opacity: 1 }
+[data-look="new"] .side-head .icon-button:hover { background: var(--sel) }
+[data-look="new"] .search-all .side-head h2 { padding: 0 }
+[data-look="new"] :is(.tree-files, .outline, .hits) { padding: 0; scrollbar-width: thin }
+[data-look="new"] .tree-files li { height: 32px; margin: 0; padding-right: 4px; border-radius: 8px } [data-look="new"] .tree-file { padding: 0 0 0 12px; border-radius: 8px }
+[data-look="new"] .tree-files li:hover { background: var(--well) } [data-look="new"] .tree-files li[data-on] { background: var(--sel); font-weight: 600 } [data-look="new"] .tree-files li:not(:hover, :focus-within) .menu { opacity: 0 }
+[data-look="new"] .outline { box-shadow: none } [data-look="new"] .outline li { border-left: 2px solid var(--sel) } [data-look="new"] .outline button { height: 32px; line-height: 32px; border-radius: 0 6px 6px 0; color: var(--soft) }
+[data-look="new"] .outline button:hover { background: none; color: var(--text) } [data-look="new"] .outline li:has([aria-current]) { border-color: var(--accent) } [data-look="new"] .outline [aria-current] { color: var(--text); font-weight: 600 }
+[data-look="new"] .search-all input { margin: 0 0 12px; height: 32px; padding: 0 12px; background: var(--well); border: 0; border-radius: 8px }
+[data-look="new"] .hits button { padding: 8px 12px; border-radius: 8px } [data-look="new"] .hits button:hover { background: var(--well) } [data-look="new"] .hits b { font-weight: 500; font-size: 13px } [data-look="new"] .hits span { font-size: 13px }
+[data-look="new"] .side .grammar { padding: 0 0 8px 12px }  [data-look="new"] .side .grammar .hits { margin-left: -12px } [data-look="new"] .side .grammar select { background: var(--well); border: 0; border-radius: 8px; height: 32px }
+
+/* The gaps between the sheets can be dragged; a line shows where, but only while someone is there. */
+[data-look="new"] .splitter { width: 16px; background: none } [data-look="new"] .splitter.down { width: auto; height: 20px } [data-look="new"] .notch, [data-look="new"] .grip i { display: none }
+[data-look="new"] .grip:hover { background: none }
+[data-look="new"] .grip::before { content: ""; position: absolute; inset: 0 7px; border-radius: 1px } [data-look="new"] .splitter.down .grip::before { inset: 9px 12px }
+[data-look="new"] .grip:is(:hover, :focus-visible, :active)::before { background: var(--accent) }
+[data-look="new"] .sync { top: calc(50% - 40px); left: 0; width: 16px; background: none; border: 0; border-radius: 0; overflow: visible; color: var(--soft) } [data-look="new"] .sync button { border-radius: 4px } [data-look="new"] .sync button:hover { background: var(--sel); color: var(--text) } [data-look="new"] .sync svg { width: 14px }
+
+/* The sheet with the code */
+[data-look="new"] .source {
+  display: grid; grid-template: 39px auto minmax(0, 1fr) 40px / minmax(0, 1fr) auto; background: none; isolation: isolate;
+  --code-size: 14px; --code-line: 24px; --code-font: "Commit Mono"; --code-pad: 0px; --code-bg: var(--sheet); --code-text: var(--text); --code-scheme: dark; --code-select: #3d5b4a;
+  --code-plain: var(--text); --code-command: #7cc4e8; --code-math: #e6a3c4; --code-comment: #93a09c; --code-string: #a9cf9b; --code-name: #e3c27a; --code-quiet: #93a09c; --code-number: #8a9491;
+}
+[data-look="new"][data-theme="light"] .source { --code-scheme: light; --code-select: #c4dfcf; --code-command: #0a6b8a; --code-math: #8a3b6b; --code-comment: #65706d; --code-string: #3d6b2f; --code-name: #7a5a12; --code-quiet: #65706d; --code-number: #6b7673 }
+[data-look="new"] .source::before { content: ""; grid-area: 1 / 1 / 4 / 3; z-index: -1; background: var(--sheet); border-radius: 6px; box-shadow: var(--lift) }
+[data-look="new"] .tabs { grid-area: 1 / 1; display: flex; height: 39px; gap: 4px; padding: 0 0 0 12px } [data-look="new"] .source > .tabs + .tools-bar { grid-area: 1 / 2 }
+[data-look="new"] .tab { height: 39px; padding: 0; border: 0; border-radius: 0; position: relative; color: var(--soft) } [data-look="new"] .tab[data-on] { background: none; color: var(--text); font-weight: 600; box-shadow: inset 0 -2px var(--accent) }
+[data-look="new"] .tab-name { padding: 0 12px } [data-look="new"] .tab-name svg { display: none }
+[data-look="new"] .tab-close { position: absolute; right: -3px; background: var(--sheet); color: var(--soft); opacity: 0 } [data-look="new"] .tab:is(:hover, :focus-within) .tab-close { opacity: 1 }
+[data-look="new"] .tools-bar { height: 39px; padding: 0 12px 0 8px; gap: 4px; background: none; color: var(--soft) }
+[data-look="new"] .tool { min-width: 32px; height: 32px; border-radius: 6px } [data-look="new"] .tool:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--text) }
+[data-look="new"] .said { grid-area: 2 / 1 / 3 / 3; padding: 6px 8px 6px 16px; background: none; border-top: 1px solid var(--hair); order: 0 }
+[data-look="new"] :is(.code, .binary) { grid-area: 3 / 1 / 4 / 3; border-top: 1px solid var(--hair); border-radius: 0 0 6px 6px; background: var(--sheet) }
+[data-look="new"] .cm-content { padding: 12px 0 }
+[data-look="new"] .cm-line { padding-right: 12px }
+[data-look="new"] .cm-editor .cm-gutters { background: var(--sheet); color: var(--code-number) } [data-look="new"] .cm-editor .cm-lineNumbers .cm-gutterElement { min-width: 36px; padding: 0 }
+[data-look="new"] .cm-editor .cm-foldGutter .cm-gutterElement { width: 16px; color: var(--code-number) } [data-look="new"] .cm-foldGutter span { opacity: 0 } [data-look="new"] .cm-gutters:hover .cm-foldGutter span, [data-look="new"] .cm-foldGutter span[title="Unfold line"] { opacity: 1 }
+[data-look="new"] .cm-editor :is(.cm-activeLine, .cm-activeLineGutter) { background: none }
+[data-look="new"] .cm-editor .cm-here { background: var(--here) } [data-look="new"] .cm-editor .cm-gutterElement.cm-here { color: var(--accent) }
+[data-look="new"] .source .cm-escaped, [data-look="new"] .source .cm-escaped span { color: var(--code-command) } [data-look="new"] .source .cm-envname, [data-look="new"] .source .cm-envname span { color: var(--code-name) }
+[data-look="new"] .source .cm-quiet, [data-look="new"] .source .cm-quiet span { color: var(--code-quiet) } [data-look="new"] .source .cm-heading { font-weight: 500 }
+[data-look="new"] .cm-editor :is(.cm-tooltip, .cm-panels) { background: var(--sheet); color: var(--text); border-color: var(--border) } [data-look="new"] .cm-editor .cm-tooltip { border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / .2) }
+[data-look="new"] .cm-editor .cm-panels { border-color: var(--hair); font-family: "Instrument Sans Variable", sans-serif } [data-look="new"] .cm-editor .cm-panel.cm-search { padding: 8px 32px 8px 12px } [data-look="new"] .cm-editor .cm-panel.cm-search label { font-size: 13px }
+[data-look="new"] .cm-editor .cm-textfield { background: var(--table); color: var(--text); border: 1px solid var(--field); border-radius: 6px; font-size: 13px; padding: 4px 8px } [data-look="new"] .cm-editor .cm-button { background: var(--sel); color: var(--text); border: 0; border-radius: 6px; font-size: 13px; padding: 4px 10px }
+[data-look="new"] .cm-editor .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--sel); color: var(--text) } [data-look="new"] .cm-editor .cm-tooltip-autocomplete ul li .cm-completionDetail { color: var(--soft) }
+[data-look="new"] .cm-editor .cm-foldPlaceholder { background: var(--sel); color: var(--soft); padding: 0 6px }
+[data-look="new"] .cm-editor .cm-tooltip.cm-card { font-family: "Instrument Sans Variable", sans-serif } [data-look="new"] .cm-editor .cm-card button { background: none; color: var(--text); border-color: var(--border) } [data-look="new"] .cm-editor .cm-card-fixes button { background: var(--accent); border-color: var(--accent); color: var(--on-accent) }
+[data-look="new"] .cm-editor .cm-card-word { color: var(--danger) } [data-look="new"] .cm-editor .cm-card-grammar { color: var(--code-command) } [data-look="new"] .cm-editor .cm-card-style { color: var(--accent) } [data-look="new"] .cm-editor .cm-card-more { border-color: var(--hair) }
+
+/* The pages. The scroll bar lies beside them, in the margin of the window. */
+[data-look="new"] .preview { background: none }
+[data-look="new"] .preview .desk { margin-right: -20px; border-radius: 6px 0 0 6px; scrollbar-gutter: auto }
+[data-look="new"] .paper { min-width: 0; min-height: 100%; padding: 0; display: flex; flex-direction: column } [data-look="new"] .paper[hidden] { display: none }
+[data-look="new"] .slot { flex: none; position: relative; margin: 0 max(0px, calc((var(--room) - var(--w) * var(--zoom)) / 2)) 12px; border-radius: 6px; box-shadow: var(--lift) }
+[data-look="new"] .slot:first-child { margin-top: auto } [data-look="new"] .slot:last-child { margin-bottom: auto }
+.pdf-here { position: absolute; background: var(--mark); mix-blend-mode: multiply; pointer-events: none } .inverted .pdf-here { background: #1c4a30; mix-blend-mode: screen }
+[data-look="new"] .sheet .here { background: var(--mark); box-shadow: 0 0 0 4px var(--mark) }
+[data-look="new"] .pdf-mark { background: var(--mark) }
+[data-look="new"] .no-pdf { max-width: 44ch; margin: 30vh auto 0; padding: 0 24px; color: var(--soft) }
+[data-look="new"] .notes { margin: 0 0 12px; border: 0; border-radius: 6px; box-shadow: var(--lift) } [data-look="new"] .notes-head { min-height: 40px; padding: 0 6px 0 16px } [data-look="new"] .notes ul { padding: 0 8px 8px } [data-look="new"] .notes li button { padding: 8px }
+
+/* The line below, without a bar of its own */
+.status { grid-column: 1 / -1; flex: none; height: 40px; padding: 0 4px; display: flex; align-items: center; gap: 4px; color: var(--soft); font-size: 13px; white-space: nowrap; min-width: 0 }
+.source > .status { grid-row: 4 } .status > span:not(.grow), .status > p { padding: 0 8px }
+.status > button, .status > .menu > button { height: 28px; padding: 0 8px; border-radius: 6px } .status :is(button):not(.menu-item):is(:hover, [aria-expanded="true"]) { background: var(--sel); color: var(--text) }
+.status .mini { width: 28px; padding: 0; display: grid; place-items: center } .status .bad { color: var(--danger); font-weight: 500 }
+.status .running { min-width: 0; margin: 0; padding: 0 8px; overflow: hidden; background: none; border: 0 }
+
+/* Finding everything */
+.finder { width: min(560px, calc(100vw - 24px)); max-height: min(560px, calc(100dvh - 24px)); margin: 8px auto auto; padding: 0; background: var(--sheet); color: var(--text); border: 1px solid var(--hair); border-radius: 12px; box-shadow: 0 16px 48px rgb(0 0 0 / .25); overflow: hidden }
+.finder[open] { display: flex; flex-direction: column }
+.finder-field { flex: none; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--hair); color: var(--soft) } .finder-field input { flex: 1; min-width: 0; height: 100%; padding: 0; background: none; border: 0; outline: 0; color: var(--text) } .finder-field input::placeholder { color: var(--soft); opacity: 1 }
+.finder-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px } .finder-list h2 { margin: 12px 8px 4px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--soft) } .finder-list > div:first-child h2 { margin-top: 4px } .finder-list p { padding: 16px 8px; color: var(--soft) }
+.finder-row { display: flex; align-items: center; gap: 16px; height: 32px; padding: 0 8px; border-radius: 6px; cursor: pointer } .finder-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .finder-row small { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--soft) }
+.finder-row[aria-selected="true"] { background: var(--sel) }
+
+@media (max-width: 991.98px) {
+  .top { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; padding: 0 12px } .top-find { width: 40px; height: 40px; justify-content: center } .top-find > :is(span, kbd) { display: none } .top-name { height: 40px } .top > .button { height: 40px }
+  [data-look="new"] .panes { padding: 0 12px } [data-look="new"] .views { padding: 0 12px 8px; background: none } [data-look="new"] .views button { height: 36px } [data-look="new"] .views button:not([aria-pressed="true"]) { color: var(--soft) }
+  [data-look="new"] .side { font-size: 14px } [data-look="new"] .tree-files li, [data-look="new"] .outline button { height: 44px; line-height: 44px } [data-look="new"] .tab-close { opacity: 1 } [data-look="new"] .tab-name { padding-right: 24px } [data-look="new"] .tab-close { right: 2px }
+  [data-look="new"] .preview .desk { margin-right: -12px } [data-look="new"] .status > button, .status > .menu > button { height: 36px } .status .mini { width: 36px }
+}
+@media print { [data-look="new"] .slot { border-radius: 0 } [data-look="new"] .sheet .here { background: none; box-shadow: none } .status, .top { display: none } }

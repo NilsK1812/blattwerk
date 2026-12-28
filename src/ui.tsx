@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { CaretLeftIcon, CaretRightIcon, CheckIcon } from '@phosphor-icons/react'
+import {
+  ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUUpLeftIcon, ArrowUUpRightIcon, CaretDownIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, CircleHalfIcon, ClockCounterClockwiseIcon, CopyIcon, DotsThreeIcon, DotsThreeVerticalIcon,
+  DownloadSimpleIcon, FilePdfIcon, FilesIcon, FileTextIcon, GearIcon, LayoutIcon, MagnifyingGlassIcon, PlusIcon, QuestionIcon, TextAaIcon, TextBIcon, TextIndentIcon, TextItalicIcon, UploadSimpleIcon, XIcon,
+} from '@phosphor-icons/react'
 import copy from '@material-symbols/svg-400/rounded/content_copy-fill.svg?raw'
 import download from '@material-symbols/svg-400/rounded/download.svg?raw'
 import pdf from '@material-symbols/svg-400/rounded/picture_as_pdf-fill.svg?raw'
@@ -27,10 +30,18 @@ import history from '@material-symbols/svg-400/rounded/history.svg?raw'
 import spelling from '@material-symbols/svg-400/rounded/spellcheck.svg?raw'
 import invert from '@material-symbols/svg-400/rounded/invert_colors.svg?raw'
 import { useT } from './i18n'
-import { usePrefs } from './store'
+import { useNew, usePrefs } from './store'
 
 const shapes = { copy, download, pdf, more, search, down, close, add, upload, file, fileFull, chevron, dots, undo, redo, tidy, bold, italic, right, left, layout, help, settings, invert, history, spelling, log: fileFull }
+/** The same signs for the new interface. */
+const drawn = {
+  copy: CopyIcon, download: DownloadSimpleIcon, pdf: FilePdfIcon, more: DotsThreeVerticalIcon, search: MagnifyingGlassIcon, down: ArrowDownIcon, close: XIcon, add: PlusIcon, upload: UploadSimpleIcon, file: FileTextIcon, fileFull: FilesIcon,
+  chevron: CaretDownIcon, dots: DotsThreeIcon, undo: ArrowUUpLeftIcon, redo: ArrowUUpRightIcon, tidy: TextIndentIcon, bold: TextBIcon, italic: TextItalicIcon, right: ArrowRightIcon, left: ArrowLeftIcon, layout: LayoutIcon, help: QuestionIcon,
+  settings: GearIcon, invert: CircleHalfIcon, history: ClockCounterClockwiseIcon, spelling: TextAaIcon, log: FileTextIcon,
+}
 export function Icon({ name, size = 20, className = '' }: { name: keyof typeof shapes; size?: number; className?: string }) {
+  const Drawn = drawn[name]
+  if (useNew()) return <Drawn size={name === 'chevron' ? 12 : 16} className={className} aria-hidden />
   return <span className={`icon icon-${name} ${className}`} aria-hidden style={{ width: size, height: size }} dangerouslySetInnerHTML={{ __html: shapes[name] }} />
 }
 
@@ -51,7 +62,7 @@ interface MenuProps {
   label?: string
   className?: string
   /** Which corner of the button the list hangs from */
-  place?: 'left' | 'right' | 'above' | 'side' | 'middle'
+  place?: 'left' | 'right' | 'above' | 'above right' | 'side' | 'middle'
   children: ReactNode | ((open: boolean) => ReactNode)
 }
 

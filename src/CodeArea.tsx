@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { basicSetup } from 'codemirror'
-import { Annotation, Compartment, EditorSelection, EditorState, Prec, Transaction, type Extension, type StateEffect } from '@codemirror/state'
-import { Decoration, EditorView, keymap, MatchDecorator, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
+import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSet, StateField, Transaction, type Extension, type StateEffect } from '@codemirror/state'
+import { Decoration, EditorView, gutterLineClass, GutterMarker, keymap, MatchDecorator, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { historyField, isolateHistory, redo, undo } from '@codemirror/commands'
 import { openSearchPanel } from '@codemirror/search'
 import { foldService, HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language'
@@ -14,22 +14,23 @@ import { textChanges, type TextChange } from './sync'
 import { completion, type Around } from './complete'
 import { checker, openHit, recheck, type Check } from './checker'
 import type { Hit } from './latex/prose'
+import { placeAt, type Place } from './latex/place'
 import { picturesIn, spotFor } from './pictures'
 
-// The writing area stays light in both colour modes, like the paper next to it.
+// The writing area stays light in both colour modes, like the paper next to it. The new interface has its own colours, in new.css.
 export const look = EditorView.theme({
-  '&': { height: '100%', fontSize: '12px', backgroundColor: '#fff', color: '#000', colorScheme: 'light' },
+  '&': { height: '100%', fontSize: 'var(--code-size, 12px)', backgroundColor: 'var(--code-bg, #fff)', color: 'var(--code-text, #000)', colorScheme: 'var(--code-scheme, light)' },
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { fontFamily: '"Noto Sans Mono", monospace', lineHeight: '19.2px' },
+  '.cm-scroller': { fontFamily: 'var(--code-font, "Noto Sans Mono"), monospace', lineHeight: 'var(--code-line, 19.2px)' },
   '.cm-content': { padding: '0' },
-  '.cm-line': { padding: '0 6px' },
+  '.cm-line': { padding: '0 var(--code-pad, 6px)' },
   '.cm-gutters': { backgroundColor: '#f0f0f0', color: '#333', border: '0' },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '35px', padding: '0 0 0 5px' },
   '.cm-foldGutter .cm-gutterElement': { width: '12px', color: '#777', textAlign: 'center', padding: '0' },
   '.cm-activeLine': { backgroundColor: 'rgb(0 0 0 / .07)' },
   '.cm-activeLineGutter': { backgroundColor: '#dcdcdc' },
-  '.cm-cursor': { borderLeftColor: '#000' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: '#b5d5ff !important' },
+  '.cm-cursor': { borderLeftColor: 'var(--code-text, #000)' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--code-select, #b5d5ff) !important' },
   '.cm-tooltip, .cm-panels': { backgroundColor: '#fff', color: '#1b222c', border: '1px solid #afb5c0' },
   '.cm-panels': { border: '0', borderBottom: '1px solid #afb5c0' },
   '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: '#098842', color: '#fff' },
@@ -44,9 +45,12 @@ export const look = EditorView.theme({
   '.cm-envname, .cm-envname span': { color: '#328495' },
 })
 export const colors = HighlightStyle.define([
-  { tag: [k.tagName, k.keyword], color: '#0000ff' },
-  { tag: k.comment, color: '#4c876b' },
-  { tag: k.string, color: '#036a07' },
+  { tag: k.tagName, color: 'var(--code-command, #0000ff)' },
+  { tag: k.keyword, color: 'var(--code-math, #0000ff)' },
+  { tag: k.atom, color: 'var(--code-plain, #0000ff)' },
+  { tag: k.comment, color: 'var(--code-comment, #4c876b)' },
+  { tag: k.string, color: 'var(--code-string, #036a07)' },
+  { tag: k.special(k.variableName), color: 'var(--code-math, inherit)' },
 ])
 const escapes = new MatchDecorator({
   regexp: /\\\\|\\[&%$#_{}]|\\(?:begin|end)\{([^}\n]+)\}/g,
@@ -58,6 +62,39 @@ export const escaped = ViewPlugin.fromClass(class {
   update(u: ViewUpdate) { this.marks = escapes.updateDeco(u, this.marks) }
 }, { decorations: (p) => p.marks })
 
+/** Headings and the columns of a table. Only the new interface shows them in their own way. */
+const heads = new MatchDecorator({
+  regexp: /(\\(?:part|chapter|(?:sub){0,2}section|(?:sub)?paragraph)\*?\{)([^{}]*)\}|(?<!\\)&/g,
+  decorate: (add, from, to, m) => {
+    if (!m[1]) { add(from, to, Decoration.mark({ class: 'cm-quiet' })); return }
+    add(from, from + m[1].length, Decoration.mark({ class: 'cm-quiet' }))
+    if (m[2]) add(from + m[1].length, to - 1, Decoration.mark({ class: 'cm-heading' }))
+    add(to - 1, to, Decoration.mark({ class: 'cm-quiet' }))
+  },
+})
+const headings = ViewPlugin.fromClass(class {
+  marks: DecorationSet
+  constructor(v: EditorView) { this.marks = heads.createDeco(v) }
+  update(u: ViewUpdate) { this.marks = heads.updateDeco(u, this.marks) }
+}, { decorations: (p) => p.marks })
+
+/** The paragraph someone writes in. The new interface shows it, here and in the PDF. */
+interface Here { place: Place; start: number; text: DecorationSet; numbers: RangeSet<GutterMarker> }
+const HERE = Decoration.line({ class: 'cm-here' }), HERE_TOO = new (class extends GutterMarker { elementClass = 'cm-here' })()
+const placed = (s: EditorState, old?: Here): Here => {
+  const { doc } = s, at = doc.lineAt(s.selection.main.head).number
+  let start = old?.start ?? 0
+  // \begin{document} moves only with a change of the text.
+  if (!old) for (let n = 1, l = doc.iterLines(); n <= doc.lines && !l.next().done; n++) if (l.value.startsWith('\\begin{document}')) { start = n; break }
+  const place = placeAt((n) => doc.line(n).text, doc.lines, at, start), from = Array.from({ length: place.to - place.from + 1 }, (_, i) => doc.line(place.from + i).from)
+  return { place, start, text: Decoration.set(from.map((x) => HERE.range(x))), numbers: RangeSet.of(from.map((x) => HERE_TOO.range(x))) }
+}
+const here = StateField.define<Here>({
+  create: (s) => placed(s),
+  update: (old, tr) => (tr.docChanged ? placed(tr.state) : tr.selection ? placed(tr.state, old) : old),
+  provide: (f) => [EditorView.decorations.from(f, (x) => x.text), gutterLineClass.from(f, (x) => x.numbers)],
+})
+
 /** The rest of a long line starts below its first letter, not at the edge. */
 const hang = ViewPlugin.fromClass(class {
   marks: DecorationSet
@@ -67,7 +104,7 @@ const hang = ViewPlugin.fromClass(class {
     const out = []
     for (const { from, to } of v.visibleRanges) for (let at = from; at <= to;) {
       const line = v.state.doc.lineAt(at), n = Math.min(24, /^\s*/.exec(line.text)![0].replace(/\t/g, '    ').length)
-      if (n && line.length > n) out.push(Decoration.line({ attributes: { style: `text-indent:-${n}ch;padding-left:calc(${n}ch + 6px)` } }).range(line.from))
+      if (n && line.length > n) out.push(Decoration.line({ attributes: { style: `text-indent:-${n}ch;padding-left:calc(${n}ch + var(--code-pad, 6px))` } }).range(line.from))
       at = line.to + 1
     }
     return Decoration.set(out, true)
@@ -133,18 +170,22 @@ const follow = (state: EditorState, value: string, trace: Trace) => {
   return changes.length ? state.update({ changes, annotations: [outside.of(true), own ? isolateHistory.of('full') : Transaction.addToHistory.of(false)] }) : null
 }
 
-export default function CodeArea({ value, name, trace, notes, jump, label, api, around, grammar, onChange, onCompile, onPictures }: {
+export default function CodeArea({ value, name, trace, notes, jump, label, api, around, grammar, look: dress, onChange, onCompile, onPictures, onPlace }: {
   value: string; name: string; trace: Trace; notes: Note[]; jump: Jump | null; label: string; api: Ref<CodeApi>; around: () => Around
   /** Without it, macOS checks the spelling. */
   grammar: Check | null
+  /** What it looks like at the moment; the letters are measured again when that changes. */
+  look: string
+  /** Tells which lines the cursor is in. */
+  onPlace: (p: Place) => void
   onChange: (v: string) => void; onCompile: () => void
   /** Stores pictures in the project and says what to write for them. */
   onPictures: (files: File[]) => Promise<Placed | null>
 }) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
-  const act = useRef({ onChange, onCompile, onPictures, around })
-  act.current = { onChange, onCompile, onPictures, around }
+  const act = useRef({ onChange, onCompile, onPictures, onPlace, around })
+  act.current = { onChange, onCompile, onPictures, onPlace, around }
   const check = useRef(grammar)
   if (grammar) check.current = grammar
   /** Where pictures wait to be written. Typing in the meantime moves these places along. */
@@ -152,7 +193,7 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
 
   useEffect(() => {
     const lang = StreamLanguage.define(stex)
-    const extra: Extension[] = /\.(tex|sty|cls|bib|tikz)$/i.test(name) ? [lang, lang.data.of({ autocomplete: completion(() => act.current.around()) }), folds, escaped] : []
+    const extra: Extension[] = /\.(tex|sty|cls|bib|tikz)$/i.test(name) ? [lang, lang.data.of({ autocomplete: completion(() => act.current.around()) }), folds, escaped, headings] : []
     const take = (v: EditorView, files: File[], at: number) => {
       const spot = { at }
       spots.current.add(spot)
@@ -179,15 +220,16 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
     const config = {
         extensions: [
           Prec.highest(keymap.of([{ key: 'Mod-b', run: surround('\\textbf{', '}') }, { key: 'Mod-i', run: surround('\\textit{', '}') }, { key: 'Mod-s', run: compile }, { key: 'Mod-Enter', run: compile }])),
-          basicSetup, EditorView.lineWrapping, extra, hang, look, syntaxHighlighting(colors),
+          basicSetup, EditorView.lineWrapping, /\.tex$/i.test(name) ? here : [], extra, hang, look, syntaxHighlighting(colors),
           EditorView.contentAttributes.of({ 'aria-label': label }), speller.of(grammar ? checker(() => check.current!) : system),
-          EditorView.updateListener.of((u) => { if (u.docChanged) for (const s of spots.current) s.at = u.changes.mapPos(s.at); if (u.docChanged && u.transactions.some((x) => x.docChanged && !x.annotation(outside))) act.current.onChange(u.state.doc.toString()) }),
+          EditorView.updateListener.of((u) => { if (u.docChanged) for (const s of spots.current) s.at = u.changes.mapPos(s.at); if (u.docChanged && u.transactions.some((x) => x.docChanged && !x.annotation(outside))) act.current.onChange(u.state.doc.toString()); const p = u.state.field(here, false)?.place, q = u.startState.field(here, false)?.place; if (p && (p.from !== q?.from || p.to !== q.to)) act.current.onPlace(p) }),
         ],
     }
     const old = trace.state && EditorState.fromJSON(trace.state, config, { history: historyField }), next = old && follow(old, value, trace)
     const v = new EditorView({ parent: host.current!, state: next?.state ?? old ?? EditorState.create({ doc: value, ...config }), scrollTo: next ? undefined : trace.scroll })
     trace.replaced = false
     view.current = v
+    act.current.onPlace(v.state.field(here, false)?.place ?? { from: 0, to: 0 })
     // After a click on the pages or in the file list nothing takes a pasted picture. It then goes to where the cursor was last.
     const paste = (e: ClipboardEvent) => {
       const files = picturesIn(e.clipboardData, true)
@@ -242,6 +284,8 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
       return { from: l.from, to: l.to, severity: n.error ? 'error' as const : 'warning' as const, message: n.msg }
     })))
   }, [notes])
+
+  useEffect(() => { void document.fonts.ready.then(() => view.current?.requestMeasure()) }, [dress])
 
   const checked = useRef(!!grammar)
   useEffect(() => {
