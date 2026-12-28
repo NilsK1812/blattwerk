@@ -68,7 +68,18 @@ const page = async (report, { more, first, wrong, evil, last, cites, moved, mess
     await idle(); await until('the PDF in the new interface', () => document.querySelector('.pdf-sheet canvas')); await until('the text is saved', () => saved(fresh))
     if (navigator.platform.startsWith('Mac')) menu('palette'); else document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true }))
     await until('the search is open', () => document.querySelector('.finder')); await wait(300); out.finders = document.querySelectorAll('.finder').length; document.querySelector('dialog[open]').close(); await shut()
-    menu('undo'); await until('undo still works', () => same.state.doc.toString() === cites); await dress('classic'); await idle()
+    menu('undo'); await until('undo still works', () => same.state.doc.toString() === cites)
+    // Elsewhere the menu of the page has what the menu bar of the Mac has
+    if (!navigator.platform.startsWith('Mac')) {
+      const pick = async (...what) => { document.querySelector('.top-name').click(); for (const x of [['Edit', 'Bearbeiten'], what]) await click(x.join(), () => [...document.querySelectorAll('.menu-list [role=menuitem]')].find((b) => x.includes((b.querySelector('.menu-text') ?? b).textContent))) }
+      const end = cites.length, word = cites.slice(0, 14), now = (text) => () => same.state.doc.toString() === text
+      same.dispatch({ selection: { anchor: 0, head: 14 } }); await pick('Copy', 'Kopieren'); await wait(500); same.dispatch({ selection: { anchor: end } }); await pick('Paste', 'Einfügen'); await until('the copy is pasted', now(cites + word))
+      same.dispatch({ selection: { anchor: 0, head: end } }); await pick('Cut', 'Ausschneiden'); await until('the text is cut', now(word)); same.dispatch({ selection: { anchor: 0, head: 14 } }); await pick('Paste', 'Einfügen'); await until('the cut text is back', now(cites))
+      // The menu bar of the classic interface in light colours, for the pictures
+      const paint = async (n) => { menu('settings'); await click('a theme can be chosen', () => document.querySelectorAll('[name=editor-theme]')[n]); document.querySelector('dialog[open]').close(); await shut() }
+      await dress('classic'); await paint(0); await wait(2500); await paint(2)
+    }
+    await dress('classic'); await idle()
     // Formatting, and the state before it
     type(messy); await until('the messy text is saved', () => saved(messy)); menu('format'); await until('the code is tidy', () => view().state.doc.toString().includes('  \\item eins\n  \\item zwei\n'))
     const before = await until('a version from before', async () => (await blattwerk.versions(id)).versions.find((v) => v.why === 'format')); out.before = (await blattwerk.versionFiles(id, before.id, ['main.tex']))[0].content === messy

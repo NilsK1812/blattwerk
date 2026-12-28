@@ -262,7 +262,7 @@ const de: Record<string, string> = {
   Title: 'Titel', Owner: 'Besitzer', 'Last modified': 'Zuletzt geändert', Actions: 'Aktionen', You: 'Du', 'by You': 'von dir', 'owned by You': 'gehört dir',
   'Sort by:': 'Sortieren nach:', 'Blank project': 'Leeres Projekt', Import: 'Importieren', 'Existing project (.zip)': 'Vorhandenes Projekt (.zip)',
   'Word document': 'Word-Dokument', 'Markdown document': 'Markdown-Dokument', 'GitHub repo': 'GitHub-Repo', 'Example project': 'Beispielprojekt', 'More templates': 'Weitere Vorlagen',
-  Copy: 'Kopieren', 'Download .zip file': 'Als .zip herunterladen', 'Download PDF': 'PDF herunterladen', Rename: 'Umbenennen', Restore: 'Wiederherstellen',
+  Cut: 'Ausschneiden', Copy: 'Kopieren', Paste: 'Einfügen', 'Download .zip file': 'Als .zip herunterladen', 'Download PDF': 'PDF herunterladen', Rename: 'Umbenennen', Restore: 'Wiederherstellen',
   'Move to trash': 'In den Papierkorb', 'Delete forever': 'Endgültig löschen', 'New tag': 'Neuer Tag', 'Edit tag': 'Tag bearbeiten', 'Delete tag': 'Tag löschen',
   'Project name': 'Projektname', 'Tag name': 'Tag-Name', Color: 'Farbe', Create: 'Erstellen', Cancel: 'Abbrechen', Save: 'Speichern', Delete: 'Löschen',
   selected: 'ausgewählt', 'Select all projects': 'Alle Projekte auswählen', Select: 'Auswählen:',

@@ -81,7 +81,7 @@ fn enabled(name: &str, at: &str, formattable: bool) -> bool {
     ALWAYS.contains(&name) || match name { "lookup" => inside || at.starts_with("#/library"), "format" => inside && formattable, _ => inside }
 }
 /// What the page may ask of the menu bar: only these names, because its own menus have no other way to do it.
-pub fn from_page(name: &str) -> bool { ["zoomIn", "zoomOut", "zoomReset", "fullscreen", "minimize", "licenses", "quit"].contains(&name) }
+pub fn from_page(name: &str) -> bool { ["zoomIn", "zoomOut", "zoomReset", "fullscreen", "minimize", "licenses", "quit", "cut", "copy", "paste"].contains(&name) }
 /// Whether the new interface is on. Outside of the Mac it has its menus in the page.
 fn new_look(app: &App) -> bool { app.prefs.lock().unwrap()["look"] == "new" }
 fn refresh(app: &App) { let at = app.frame.at.lock().unwrap().clone(); for (i, _) in app.frame.items.lock().unwrap().iter() { let _ = i.set_enabled(enabled(i.id().as_ref(), &at.0, at.1)); } }
@@ -155,6 +155,8 @@ pub fn picked(h: &AppHandle, name: &str) {
         "zoomIn" => zoom(&h, 1), "zoomOut" => zoom(&h, -1), "zoomReset" => zoom(&h, 0),
         "licenses" => { if let Ok(d) = h.path().resource_dir() { own::open(&d.join("licenses")); } }
         "quit" => { finish(&h, true); }
+        #[cfg(not(target_os = "macos"))]
+        "cut" | "copy" | "paste" => { if let Some(w) = h.get_webview_window("main") { own::edit(&w, &name) } }
         "minimize" => { if let Some(w) = h.get_webview_window("main") { let _ = w.minimize(); } }
         "fullscreen" => { if let Some(w) = h.get_webview_window("main") { let _ = w.set_fullscreen(!w.is_fullscreen().unwrap_or(false)); } }
         // The disk can be busy for long, and the menu must not wait for it.
@@ -183,9 +185,9 @@ pub fn zoom(h: &AppHandle, step: i32) {
 }
 
 // ---- One window
+fn chosen(h: &AppHandle) -> Option<Theme> { match h.state::<App>().prefs.lock().unwrap()["theme"].as_str() { Some("light") => Some(Theme::Light), Some("system") => None, _ => Some(Theme::Dark) } }
 pub fn dress(h: &AppHandle) {
-    let theme = match h.state::<App>().prefs.lock().unwrap()["theme"].as_str() { Some("light") => Some(Theme::Light), Some("system") => None, _ => Some(Theme::Dark) };
-    h.set_theme(theme);
+    h.set_theme(chosen(h));
 }
 /// Where the window was, as long as one can still get hold of it there.
 fn last_place(h: &AppHandle) -> Option<[f64; 4]> {
@@ -249,9 +251,17 @@ fn new_window(h: &AppHandle) -> tauri::Result<()> {
     if let Some([x, y, width, height]) = last_place(h) { b = b.position(x, y).inner_size(width, height) }
     let w = b.build()?;
     own::watch(&w);
+    // On Windows the menu bar begins with the colours of the system.
+    dress(h);
     h.state::<App>().frame.zoom.store(0, SeqCst);
     let h = h.clone();
-    w.on_window_event(move |e| if let WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); finish(&h, false); });
+    w.on_window_event(move |e| match e {
+        WindowEvent::CloseRequested { api, .. } => { api.prevent_close(); finish(&h, false); }
+        // Comes after every `dress`, and with a change of the system even when the person has chosen something else here.
+        #[cfg(target_os = "linux")]
+        WindowEvent::ThemeChanged(now) => match chosen(&h) { Some(c) if c != *now => dress(&h), c => own::dress(c.is_some() || *now == Theme::Dark) },
+        _ => {}
+    });
     Ok(())
 }
 
@@ -386,7 +396,7 @@ fn names_and_menu() {
     let shown = include_str!("../../src/mac.ts").split("const KEYS = {").nth(1).unwrap().split('}').next().unwrap();
     let mut real: Vec<(&str, String)> = own.split("go(").skip(1).filter_map(|x| { let x: Vec<_> = x.split(")?").next()?.split('"').collect(); match x[..] { [.., name, ", ", key, _] if key.contains("CmdOrCtrl") => Some((name, key.replace("CmdOrCtrl+", ""))), _ => None } }).collect();
     real.sort();
-    let mut said: Vec<(&str, String)> = shown.split(", ").filter_map(|x| x.trim().split_once(": ")).map(|(n, k)| (n, k.trim_matches('\'').into())).filter(|(n, _)| !["bold", "italic"].contains(n)).collect();
+    let mut said: Vec<(&str, String)> = shown.split(", ").filter_map(|x| x.trim().split_once(": ")).map(|(n, k)| (n, k.trim_matches('\'').into())).filter(|(n, _)| !["bold", "italic", "cut", "copy", "paste"].contains(n)).collect();
     said.sort();
     assert!(real.len() > 12); assert_eq!(said, real);
     assert!(names.len() > 25, "{names:?}");
@@ -394,6 +404,6 @@ fn names_and_menu() {
 }
 #[test]
 fn the_page_has_only_known_names() {
-    for name in ["zoomIn", "zoomOut", "zoomReset", "fullscreen", "minimize", "licenses", "quit"] { assert!(from_page(name)) }
+    for name in ["zoomIn", "zoomOut", "zoomReset", "fullscreen", "minimize", "licenses", "quit", "cut", "copy", "paste"] { assert!(from_page(name)) }
     for name in ["", "finder", "pdf", "Quit", "quit ", "/etc/passwd", "../licenses", "licenses/..", "https://example.com", "report"] { assert!(!from_page(name), "{name}") }
 }

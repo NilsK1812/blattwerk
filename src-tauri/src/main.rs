@@ -101,8 +101,9 @@ fn prefs(handle: AppHandle, app: Here, prefs: Value) -> Answer<()> {
     // The menu needs one, and the page always has one.
     if new["lang"].is_null() { new["lang"] = app.prefs.lock().unwrap()["lang"].clone() }
     *app.prefs.lock().unwrap() = new.clone();
-    window::dress(&handle);
     let _ = window::build_menu(&handle);
+    // Last, because a new menu bar on Windows keeps the colours of this moment, also when it should follow the system.
+    window::dress(&handle);
     disk::put_whole(&app.own.join("settings.json"), new.to_string().as_bytes()).map_err(|_| "other")
 }
 

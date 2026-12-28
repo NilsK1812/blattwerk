@@ -59,6 +59,13 @@ pub fn begin(h: &AppHandle) {
 pub fn let_others_forward() {}
 pub fn answer(_: bool) {}
 pub fn run(w: &WebviewWindow, script: String) { let _ = w.eval(script); }
+/// Does what the page may not do by itself, where the cursor is.
+pub fn edit(w: &WebviewWindow, name: &str) {
+    let name = match name { "cut" => "Cut", "copy" => "Copy", _ => "Paste" };
+    let _ = w.with_webview(move |v| v.inner().execute_editing_command(name));
+}
+/// Many themes have only light or only dark colours, whatever the app asks for. The one inside of GTK has both. Runs in the main thread.
+pub fn dress(both: bool) { if let Some(s) = gtk::Settings::default() { if both { s.set_gtk_theme_name(Some("Adwaita")) } else { s.reset_property("gtk-theme-name") } } }
 /// Without its process the page is only an empty window. What was stored comes back.
 pub fn watch(w: &WebviewWindow) {
     let _ = w.with_webview(|v| {

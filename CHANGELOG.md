@@ -1,5 +1,10 @@
 # Changes
 
+## 1.1.0 (not released yet)
+
+- Windows and Linux: the menu bar of the classic interface follows the theme chosen in Blattwerk
+- Windows and Linux: the menu of the new interface has Cut, Copy and Paste
+
 ## 1.0.0
 
 The first version, for Mac (Apple Silicon), Linux (.deb) and Windows 10 and 11.

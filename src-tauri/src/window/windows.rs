@@ -14,9 +14,13 @@ pub fn begin(_: &AppHandle) {}
 pub fn answer(_: bool) {}
 /// The usual way to run a script does not count as a click, and then the page may not open a file window.
 pub fn run(w: &WebviewWindow, script: String) {
-    let args = json!({ "expression": script, "userGesture": true }).to_string();
+    ask(w, "Runtime.evaluate", json!({ "expression": script, "userGesture": true }));
+}
+/// Does what the page may not do by itself, where the cursor is.
+pub fn edit(w: &WebviewWindow, name: &str) { ask(w, "Input.dispatchKeyEvent", json!({ "type": "rawKeyDown", "commands": [name] })) }
+fn ask(w: &WebviewWindow, what: &'static str, args: Value) {
     page(w, move |p| {
-        let (name, args) = (CoTaskMemPWSTR::from("Runtime.evaluate"), CoTaskMemPWSTR::from(args.as_str()));
+        let (name, args) = (CoTaskMemPWSTR::from(what), CoTaskMemPWSTR::from(args.to_string().as_str()));
         // SAFETY: both texts live until the call is over.
         let _ = unsafe { p.CallDevToolsProtocolMethod(*name.as_ref().as_pcwstr(), *args.as_ref().as_pcwstr(), None) };
     });

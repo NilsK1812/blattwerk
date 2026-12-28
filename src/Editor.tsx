@@ -345,12 +345,14 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const key = (name: Parameters<typeof keyName>[1]) => (fresh && barless ? keyName(t, name) : undefined)
   const layouts: Item[] = ([['both', 'Code and preview'], ['code', 'Code only'], ['preview', 'Preview only']] as [View, string][]).map(([id, label]) => ({ label: t(label), selected: mode === id, onPick: () => setView(id) }))
   const projectItems: Item[] = [{ label: t('Rename'), onPick: () => setAsk({ kind: 'title' }) }, { label: t('Download PDF'), keys: key('pdf'), onPick: () => void print() }, { label: t('Download .zip file'), onPick: zip }, ...(mac ? [{ label: t('Show in Finder'), keys: key('finder'), onPick: () => reveal.show(project.id) }, { label: t('Move project…'), onPick: () => setAsk({ kind: 'move' }) }] : [])]
+  /** Elsewhere the menu bar of the system has them. */
+  const clip: Item[] = fresh && barless ? [...([['Cut', 'cut'], ['Copy', 'copy'], ['Paste', 'paste']] as const).map(([label, name]) => ({ label: t(label), keys: key(name), onPick: () => { if (code.current) { code.current.focus(); void mac!.menu(name) } } })), { kind: 'line' }] : []
   const menus: [string, Item[]][] = [
     ['File', [
       { label: t('New file'), keys: key('newFile'), onPick: () => setAsk({ kind: 'new' }) }, { label: t('Upload files'), keys: key('upload'), onPick: () => upload.current?.click() }, { kind: 'line' },
       ...projectItems, ...(mac ? [{ label: t('Version history'), onPick: () => setAsk({ kind: 'history' }) }, { label: t('Git: states and GitHub'), onPick: openGit }] : []), { kind: 'line' }, { label: t('Back to your projects'), href: '#/' },
     ]],
-    ['Edit', [{ label: t('Undo'), keys: key('undo'), onPick: () => code.current?.undo() }, { label: t('Redo'), keys: key('redo'), onPick: () => code.current?.redo() }, { kind: 'line' }, { label: t('Find and replace'), keys: key('find'), onPick: () => code.current?.search() }, { label: t('Search all files'), keys: key('searchAll'), onPick: searchAll }, { kind: 'line' }, { label: t('Count words'), onPick: () => setAsk({ kind: 'words' }) }, ...(mac ? [{ label: t('Grammar check'), onPick: openGrammar }] : [])]],
+    ['Edit', [{ label: t('Undo'), keys: key('undo'), onPick: () => code.current?.undo() }, { label: t('Redo'), keys: key('redo'), onPick: () => code.current?.redo() }, { kind: 'line' }, ...clip, { label: t('Find and replace'), keys: key('find'), onPick: () => code.current?.search() }, { label: t('Search all files'), keys: key('searchAll'), onPick: searchAll }, { kind: 'line' }, { label: t('Count words'), onPick: () => setAsk({ kind: 'words' }) }, ...(mac ? [{ label: t('Grammar check'), onPick: openGrammar }] : [])]],
     ['Insert', inserts],
     ['View', [...layouts, { kind: 'line' }, { label: t('File tree'), selected: side === 'files', onPick: () => setSide(side === 'files' ? null : 'files') }]],
     ['Format', [

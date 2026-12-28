@@ -128,7 +128,7 @@ const folds = foldService.of((state, start, end) => {
 
 export interface Jump { line: number; n: number }
 export interface CodeApi {
-  undo: () => void; redo: () => void; search: () => void; line: () => number
+  focus: () => void; undo: () => void; redo: () => void; search: () => void; line: () => number
   /** Puts text around the selection */
   wrap: (before: string, after: string) => void
   /** Types a snippet; ${name} marks the places to fill in */
@@ -255,6 +255,7 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
   }, [value])
 
   useImperativeHandle(api, () => ({
+    focus: () => view.current!.focus(),
     undo: () => { undo(view.current!); view.current!.focus() },
     redo: () => { redo(view.current!); view.current!.focus() },
     search: () => { openSearchPanel(view.current!) },

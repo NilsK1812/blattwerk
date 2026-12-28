@@ -68,7 +68,7 @@ export interface Bridge {
   save(patch: Patch): Promise<Outcome>
   prefs(prefs: Prefs): Promise<void>
   /** What only the app itself can do. It knows no other names. */
-  menu(name: 'zoomIn' | 'zoomOut' | 'zoomReset' | 'fullscreen' | 'minimize' | 'licenses' | 'quit'): Promise<void>
+  menu(name: 'zoomIn' | 'zoomOut' | 'zoomReset' | 'fullscreen' | 'minimize' | 'licenses' | 'quit' | 'cut' | 'copy' | 'paste'): Promise<void>
   /** Typesets a project with real LaTeX. Only the project and the name of its main file can be given. */
   compile(id: string, main: string): Promise<Compiled>
   cancel(): Promise<void>
@@ -126,8 +126,8 @@ export const mac: Bridge | undefined = (globalThis as { blattwerk?: Bridge }).bl
 /** Outside of the Mac the new interface has all menus in the page. */
 export const barless = !!mac && !/^mac/i.test(navigator.platform)
 
-/** The keys of the menus, by the names of their commands. A check in window.rs compares them with the real ones; bold and italic belong to the text itself. */
-const KEYS = { settings: ',', new: 'N', newFile: 'Shift+N', upload: 'O', openFolder: 'Shift+O', pdf: 'P', finder: 'Shift+R', undo: 'Z', redo: 'Shift+Z', find: 'F', searchAll: 'Shift+F', palette: 'K', format: 'Shift+I', compile: 'S', zoomReset: '0', zoomIn: '=', zoomOut: '-', bold: 'B', italic: 'I' }
+/** The keys of the menus, by the names of their commands. A check in window.rs compares them with the real ones; bold and italic belong to the text itself, cut, copy and paste to the system. */
+const KEYS = { settings: ',', new: 'N', newFile: 'Shift+N', upload: 'O', openFolder: 'Shift+O', pdf: 'P', finder: 'Shift+R', undo: 'Z', redo: 'Shift+Z', find: 'F', searchAll: 'Shift+F', palette: 'K', format: 'Shift+I', compile: 'S', zoomReset: '0', zoomIn: '=', zoomOut: '-', bold: 'B', italic: 'I', cut: 'X', copy: 'C', paste: 'V' }
 /** The same as it is written on the keyboard. */
 export const keyName = (t: (s: string) => string, name: keyof typeof KEYS) => {
   const k = KEYS[name].replace('=', '+')
