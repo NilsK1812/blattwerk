@@ -41,7 +41,7 @@ const page = async (report, { more, first, wrong, evil, last, cites, moved, mess
     // A source that only stands in the app's library
     type(cites); await until('the source is cited', () => saved(cites)); await idle(); out.cites = await blattwerk.compile(id, 'main.tex').then((x) => ({ state: x.state, notes: x.notes }))
     // Both end up in the folder for downloads
-    menu('zip'); menu('pdf'); report({ at: 'files' })
+    menu('zip'); menu('pdf'); report({ at: 'files' }); await until('the files were looked for', () => document.body.innerText.includes('gesucht.txt'))
     // Formatting, and the state before it
     type(messy); await until('the messy text is saved', () => saved(messy)); menu('format'); await until('the code is tidy', () => view().state.doc.toString().includes('  \\item eins\n  \\item zwei\n'))
     const before = await until('a version from before', async () => (await blattwerk.versions(id)).versions.find((v) => v.why === 'format')); out.before = (await blattwerk.versionFiles(id, before.id, ['main.tex']))[0].content === messy
@@ -93,7 +93,7 @@ try {
   let app, said = ''
   const seen = {}, downloads = join(home, 'Downloads'), after = tex('Nach dem Öffnen'), on = {
     old: () => { seen.old = readdirSync(downloads).length },
-    files: async () => { await until(() => existsSync(join(downloads, 'Balkon.pdf')) && existsSync(join(downloads, 'Balkon.zip'))); seen.files = Object.fromEntries(readdirSync(downloads).map((f) => [f, readFileSync(join(downloads, f)).toString('latin1', 0, 4)])) },
+    files: async () => { await until(() => existsSync(join(downloads, 'Balkon.pdf')) && existsSync(join(downloads, 'Balkon.zip'))); seen.files = Object.fromEntries(readdirSync(downloads).map((f) => [f, readFileSync(join(downloads, f)).toString('latin1', 0, 4)])); writeFileSync(join(project, 'gesucht.txt'), 'x') },
     dismissed: () => { seen.dismissed = true },
     lock: () => { if (seen.closed) rmSync(join(home, 'pick.json')); shut(join(home, 'Ziel/Balkon'), true) },
     unlock: async () => {
