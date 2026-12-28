@@ -62,7 +62,8 @@ function more(id: string): FileEntry | null {
 
 async function built(id: string, main: string, src: string, fresh: boolean): Promise<Built> {
   const [pdf, zipped] = await Promise.all([call<ArrayBuffer>('made', { id, sync: false }), call<ArrayBuffer>('made', { id, sync: true }).catch(() => null)])
-  const sync = zipped && await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).text().then((x) => positions(x, src), () => null)
+  const names = data.projects.find((p) => p.id === id)?.files.map((f) => f.name) ?? []
+  const sync = zipped && await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).text().then((x) => positions(x, src, names), () => null)
   return { pdf: new Uint8Array(pdf), sync: sync ?? { files: [], pages: [] }, main, fresh }
 }
 async function compile(id: string, main: string): Promise<Compiled> {

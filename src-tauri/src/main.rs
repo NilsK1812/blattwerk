@@ -297,6 +297,7 @@ fn main() {
                 home,
             });
             let h = app.handle().clone();
+            std::thread::spawn({ let h = h.clone(); move || h.state::<App>().tex.ahead() });
             window::own::begin(&h);
             window::dress(&h);
             window::build_menu(&h)?;

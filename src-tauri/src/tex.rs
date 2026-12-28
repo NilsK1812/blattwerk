@@ -35,6 +35,8 @@ const SHELL: &str = r#"exec 3<&0 </dev/null; ulimit -t 1200; ulimit -f 4194304; 
 const MORE: &[&str] = if WIN { &[] } else { &["/etc/fonts", "/usr/share/fonts", "/usr/local/share/fonts", "/usr/share/fontconfig", "/var/cache/fontconfig", ".fonts", ".local/share/fonts"] };
 const ONLINE: &[&str] = if WIN { &[] } else { &["/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/ssl", "/etc/pki", "/etc/ca-certificates", "/usr/share/ca-certificates"] };
 const BIBER: &str = "biber-2.17";
+/// What LaTeX notes for its next run: with the notes of the last one it needs fewer. Nothing else, or a file that a document writes itself would never change again.
+const NOTES: &[&str] = &[".aux", ".toc", ".lof", ".lot", ".lol", ".out", ".bbl", ".run.xml", ".nav", ".snm"];
 const QUIET: Duration = Duration::from_secs(180);
 const LONGEST: Duration = Duration::from_secs(1200);
 
@@ -214,6 +216,13 @@ impl Tex {
         place(&part, &to)
     }
 
+    /// Unpacks biber before anyone needs it, because that takes longer than a whole PDF. A PDF that is wanted meanwhile comes first.
+    pub fn ahead(&self) {
+        let mine = self.turn.load(SeqCst);
+        let _busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
+        if self.room().is_ok() { let _ = self.unpack(mine); }
+    }
+
     fn start(&self, mine: u64, line: &[OsString], cwd: &Path, env: &[(&str, &Path)], mut heard: impl FnMut(&str)) -> io::Result<End> {
         let mut held = self.leash.lock().unwrap();
         if self.turn.load(SeqCst) != mine { return Ok(End::Stopped) }
@@ -260,10 +269,18 @@ impl Tex {
         let mut seeded = self.busy.lock().unwrap_or_else(|e| e.into_inner());
         let mut fresh = HashSet::new();
         step("prepare", None);
-        let made = self.wall.held().and_then(|held| { self.room()?; if *seeded {} else { self.seed()? } *seeded = true; self.make(mine, id, job, held, &step, &mut fresh) });
+        let made = self.wall.held().and_then(|held| { self.room()?; if *seeded {} else { self.seed()? } *seeded = true;
+            let made = self.make(mine, id, job, held, &step, &mut fresh)?;
+            // Old notes can be the mistake themselves, for example when a package is gone that they need. So only a run without them counts.
+            if made.state != "failed" || made.kind.is_some() || !self.dir(id).join("notes").exists() { return Ok(made) }
+            for x in ["out", "notes"] { clear(&self.dir(id).join(x))? }
+            self.make(mine, id, job, held, &step, &mut fresh)
+        });
         let stopped = self.turn.load(SeqCst) != mine;
         let _ = self.settle((!stopped).then_some(&fresh));
         let _ = clear(&self.dir(id).join("tmp"));
+        // The notes of a run that was stopped are not whole; those from before it still are.
+        if stopped || !made.as_ref().is_ok_and(|m| m.state == "done") { let _ = clear(&self.dir(id).join("out")); }
         made.unwrap_or_else(|e| if stopped { Made { state: "cancelled", ..Made::default() } } else {
             Made { state: "failed", kind: Some(if e.to_string() == wall::NONE { "nowall" } else if e.kind() == ErrorKind::StorageFull { "full" } else { "start" }), said: e.to_string(), ..Made::default() }
         })
@@ -271,7 +288,8 @@ impl Tex {
     fn make(&self, mine: u64, id: &str, job: &Job, held: bool, step: &impl Fn(&str, Option<&str>), fresh: &mut HashSet<String>) -> io::Result<Made> {
         let (main, files) = (job.main.as_str(), &job.files);
         let (dir, mark) = (self.dir(id), job.mark());
-        let [src, out, tmp] = ["src", "out", "tmp"].map(|x| dir.join(x));
+        let [src, out, tmp, notes] = ["src", "out", "tmp", "notes"].map(|x| dir.join(x));
+        if out.exists() { clear(&notes)?; let _ = fs::rename(&out, &notes); }
         for d in [&src, &out, &tmp] { clear(d)?; fs::create_dir_all(d)? }
         for f in files.keys() { let to = src.join(f); fs::create_dir_all(to.parent().unwrap())?; copy_inside(&job.dir, f, &to)?; }
         if let Some(m) = &job.more {
@@ -288,6 +306,14 @@ impl Tex {
         // The app's own support for Unicode text lies next to the main file, unless the project has a file of that name.
         let beside = src.join(main).parent().unwrap().to_path_buf();
         for n in walk(&self.support)? { if !beside.join(&n).exists() { fs::copy(self.support.join(&n), beside.join(&n))?; } }
+        if notes.exists() {
+            let notes = real(&notes)?;
+            for n in walk(&notes)?.iter().filter(|n| NOTES.iter().any(|x| n.ends_with(x))) {
+                let to = beside.join(n);
+                // Without one of them it only takes longer.
+                if !to.exists() && fs::create_dir_all(to.parent().unwrap()).is_ok() { let _ = copy_inside(&notes, n, &to); }
+            }
+        }
         if files.keys().filter(|f| [".tex", ".sty", ".cls"].iter().any(|x| f.to_lowercase().ends_with(x))).any(|f| text(src.join(f)).contains("biblatex")) { self.unpack(mine)? }
 
         let (bin, work, src, out, tmp) = (real(&self.wall.bin)?, real(&self.work)?, real(&src)?, real(&out)?, real(&tmp)?);
@@ -298,7 +324,7 @@ impl Tex {
         let beside = if MAC || !held { bin.clone() } else { bin.join("path") };
         let from = sys::below(&src, main);
         let mut args: Vec<OsString> = vec!["-X".into(), "compile".into(), from.into(), "--outdir".into(), out.clone().into()];
-        args.extend(["--untrusted", "--keep-logs", "--synctex"].map(Into::into));
+        args.extend(["--untrusted", "--keep-logs", "--keep-intermediates", "--synctex"].map(Into::into));
         let line = if MAC {
             let mut line = vec!["/usr/bin/sandbox-exec".into()];
             for (k, v) in [("OUT", &out), ("TMP", &tmp), ("UNPACKED", &unpacked), ("PACKAGES", &packages), ("LOCK", &lock), ("BIN", &bin), ("SRC", &src),
@@ -455,10 +481,33 @@ mod tests {
         fs::write(project.join("main.tex"), "\\documentclass{article}\n\\usepackage[backend=biber]{biblatex}\\addbibresource{q.bib}\\usepackage{cooking-units}\n\\begin{document}\nGröße \\cite{a} \\cunum{1}{g}\n\\printbibliography\n\\end{document}\n").unwrap();
         fs::write(project.join("q.bib"), "@book{a, author = {Muster, Mia}, title = {Balkon}, year = {2024}}\n").unwrap();
         let t = Tex { packages: vendor().join("../packages"), support: Path::new(env!("CARGO_MANIFEST_DIR")).join("support"), ..tex(Wall::test(vendor(), false, false), &top, false) };
+        t.ahead();
+        assert!(t.work.join(BIBER).exists());
         let (loaded, sources) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
         let made = t.compile("one", &job(&project), |s, _| { loaded.set(loaded.get() || s == "download"); sources.set(sources.get() || s == "sources") });
         assert_eq!(made.state, "done", "{}", made.said);
         assert!(loaded.get() && sources.get() && t.made("one", false).unwrap().starts_with(b"%PDF-"), "{}", made.said);
+        // With the notes of the run before it takes fewer runs, and the PDF is the one of a fresh start. Notes that no longer fit do no harm.
+        let runs = |id: &str| { let n = std::cell::Cell::new(0); let made = t.compile(id, &job(&project), |s, _| n.set(n.get() + (s == "tex") as u32)); assert_eq!(made.state, "done", "{}", made.said); n.get() };
+        let page = "\\documentclass{article}\n\\usepackage[backend=biber]{biblatex}\\addbibresource{q.bib}\\usepackage{hyperref}\n\\begin{document}\n\\tableofcontents\\section{Eins}\\label{x}\\ref{x} \\cite{a}\n\\printbibliography\n\\end{document}\n";
+        fs::write(project.join("main.tex"), page).unwrap();
+        runs("two");
+        fs::write(project.join("main.tex"), page.replace("Eins", "Zwei")).unwrap();
+        let (again, new) = (runs("two"), runs("three"));
+        assert!(again < new, "{again} runs instead of {new}");
+        // A run that is stopped does not cost the next one its notes.
+        fs::write(project.join("main.tex"), page.replace("Eins", "Drei")).unwrap();
+        assert_eq!(t.compile("two", &job(&project), |s, _| if s == "tex" { t.turn.fetch_add(1, SeqCst); }).state, "cancelled");
+        assert_eq!(runs("two"), again);
+        runs("three");
+        let notes = |id: &str| [".aux", ".toc", ".out", ".bbl"].map(|x| text(t.dir(id).join(format!("out/main{x}"))));
+        assert!(notes("two") == notes("three") && notes("two")[1].contains("Drei"));
+        fs::write(project.join("main.tex"), "\\documentclass{article}\n\\begin{document}\n\\tableofcontents\\section{Vier}\n\\end{document}\n").unwrap();
+        runs("two");
+        // After a mistake nothing of it is left for the next run.
+        fs::write(project.join("main.tex"), "\\documentclass{article}\n\\begin{document}\n\\nichtda\n\\end{document}\n").unwrap();
+        assert_eq!(t.compile("two", &job(&project), |_, _| {}).state, "failed");
+        assert!(!t.dir("two").join("out").exists());
         for f in walk(&t.work.join("packages")).unwrap().iter().filter(|f| !open(f)) { protect(&t.work.join("packages").join(f), false).unwrap() }
         clear(&top).unwrap();
     }

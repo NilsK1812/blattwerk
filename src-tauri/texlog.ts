@@ -119,8 +119,9 @@ function body(rows: [number, number, number, number, number][]) {
   return [...text, ...real]
 }
 
-/** Which line of which file stands where on the pages. Only the project's own files are of interest. */
-export function positions(raw: string, folder: string): Sync {
+/** Which line of which file stands where on the pages. Only the project's own files are of interest, not LaTeX's notes beside them. */
+export function positions(raw: string, folder: string, names: string[]): Sync {
+  const own = new Set(names.map(fold))
   const files: string[] = [], known = new Map<string, number>(), pages: number[][] = []
   const UNIT = 65536 * 72.27 / 72
   let rows: Map<string, [number, number, number, number, number]> | null = null
@@ -129,7 +130,7 @@ export function positions(raw: string, folder: string): Sync {
     if (l.startsWith('Input:')) {
       const m = /^Input:(\d+):(.*)$/.exec(l)!
       const path = plain(m[2]).replace(/\/\.\//g, '/')
-      if (WIN ? fold(path).startsWith(fold(top)) : path.startsWith(top)) { known.set(m[1], files.length); files.push(path.slice(top.length)) }
+      if ((WIN ? fold(path).startsWith(fold(top)) : path.startsWith(top)) && own.has(fold(path.slice(top.length)))) { known.set(m[1], files.length); files.push(path.slice(top.length)) }
     } else if (l[0] === '{') rows = new Map()
     else if (l[0] === '}') { if (rows) pages.push(body([...rows.values()]).flat()); rows = null } else if (rows && 'xkg$h('.includes(l[0])) {
       const m = /^.(\d+),(\d+)(?:,\d+)?:(-?\d+),(-?\d+)/.exec(l), f = m && known.get(m[1])
