@@ -70,7 +70,10 @@ const page = async (report, { more, first, wrong, evil, last, cites, moved, mess
     await until('the new project is open', () => view() && location.hash !== `#/project/${id}`); await idle()
     location.hash = '#/'; await until('both are listed', () => rows().length === 2); await blattwerk.pick('project').then((x) => blattwerk.openFolder(x.into)); report({ at: 'opened' })
     await until('the opened folder is listed', async () => { dispatchEvent(new Event('focus')); return (await window.__TAURI_INTERNALS__.invoke('scan')).projects.some((p) => p.title === 'Fremd') })
-    location.hash = `#/project/${id}`; await until('the first project is open again', () => view()?.state.doc.toString() === moved)
+    // A double click opens it anywhere in its row, but not on what has a job of its own
+    const twice = (what) => [...document.querySelectorAll('.list tbody tr')].find((r) => r.querySelector(`a[href="#/project/${id}"]`)).querySelector(what).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    twice('input'); twice('.c-actions button'); await wait(300); if (location.hash !== '#/') throw new Error('A double click on a button has opened the project.')
+    twice('td:nth-child(3)'); await until('the first project is open again', () => view()?.state.doc.toString() === moved)
     report({ at: 'end', ...out })
     // Closing while the folder can not be written, and once more when it can
     report({ at: 'lock' }); await wait(500); type(last); report({ at: 'close' }); await wait(2500); report({ at: 'unlock' }); await wait(500); report({ at: 'close' })

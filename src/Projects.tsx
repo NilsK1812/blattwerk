@@ -210,7 +210,8 @@ export function Projects({ view }: { view: string }) {
             </thead>
             <tbody>
               {rows.map((p) => (
-                <tr key={p.id} className={picked.includes(p.id) ? 'on' : ''}>
+                <tr key={p.id} className={picked.includes(p.id) ? 'on' : ''}
+                  onDoubleClick={(e) => { if (!(e.target as Element).closest('a, button, input')) e.currentTarget.querySelector<HTMLElement>('.c-title > :first-child')!.click() }}>
                   <td className="c-check"><input type="checkbox" aria-label={`${t('Select')} ${p.title}`} checked={picked.includes(p.id)}
                     onChange={(e) => setPicked((x) => (e.target.checked ? [...x, p.id] : x.filter((id) => id !== p.id)))} /></td>
                   <td className="c-title">{name1(p)}{chips(p)}{place(p)}</td>
