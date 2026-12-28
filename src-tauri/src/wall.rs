@@ -2,7 +2,7 @@
 //! It is a small helper of the app itself, see electron/wall/linux.c and windows.c. Two rules hold everywhere:
 //! only what is named here can be used, everything else is closed;
 //! where the wall does not hold, nothing runs before the person has been asked.
-use crate::sys::{bare, EXE, MAC, WIN};
+use crate::sys::{bare, wait, EXE, MAC, WIN};
 use std::ffi::OsString;
 use std::io::{self, Error, Read};
 use std::path::{Path, PathBuf};
@@ -41,7 +41,7 @@ impl Wall {
     }
     /// The helper tries every promise it makes.
     fn check(&self) -> Result<(), String> {
-        let mut child = bare(&self.tool()).arg("--check").current_dir(&self.bin).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        let mut child = wait(|| bare(&self.tool()).arg("--check").current_dir(&self.bin).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()).map_err(|e| e.to_string())?;
         let end = Instant::now() + Duration::from_secs(30);
         let code = loop {
             match child.try_wait() { Ok(Some(s)) => break s, Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(5)), _ => { let _ = child.kill(); let _ = child.wait(); return Err("time".into()) } }

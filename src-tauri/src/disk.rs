@@ -5,7 +5,7 @@
 //! What the files say is not kept here, only a mark of it: the page gets every text once and holds the only copy.
 use crate::place::{alike, base, fit, fold, forbidden, good, hidden, inside, reachable, unfinished, up};
 use crate::history::{From, Keeper, Now};
-use crate::sys::{self, busy, look, place, protect, real, sync_dir, writable, Meta, MAC, WIN};
+use crate::sys::{self, busy, look, place, protect, real, sync_dir, wait, writable, Meta, MAC, WIN};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
@@ -922,11 +922,6 @@ impl Disk {
 
 /// The mark of a file that was just moved to its place. If another program was quicker and put its own there, there is no mark, and the next look reads that file.
 fn after(path: &Path, moved: &Meta) -> Option<Stamp> { stat(path).ok().flatten().filter(|m| (m.ino(), m.len(), m.mtime(), m.mtime_nsec()) == (moved.ino(), moved.len(), moved.mtime(), moved.mtime_nsec())).map(|m| stamp(&m)) }
-/// Tries again while another program has the file open, which only matters on Windows.
-fn wait<T>(job: impl Fn() -> io::Result<T>) -> io::Result<T> {
-    for _ in 0..20 { match job() { Err(e) if busy(&e) => std::thread::sleep(Duration::from_millis(100)), x => return x } }
-    job()
-}
 /// Windows copies each file with everything that belongs to it, but has no tool for a whole folder that says reliably what went wrong.
 fn copy_each(from: &Path, to: &Path, list: &[Item], stopped: &dyn Fn() -> Done, tell: &dyn Fn(u64)) -> Done {
     fs::create_dir(to)?;

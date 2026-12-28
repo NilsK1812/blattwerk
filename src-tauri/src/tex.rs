@@ -221,7 +221,8 @@ impl Tex {
         let mut run = { let mut c = bare(Path::new("/bin/sh")); std::os::unix::process::CommandExt::process_group(c.args(["-c", SHELL, "sh"]).args(line).stdin(Stdio::piped()), 0); c };
         #[cfg(windows)]
         let mut run = { let mut c = started(line); c.stdin(Stdio::null()); c };
-        let mut child = run.current_dir(cwd).env("LANG", "en_US.UTF-8").envs(env.iter().copied()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        run.current_dir(cwd).env("LANG", "en_US.UTF-8").envs(env.iter().copied()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = sys::wait(|| run.spawn())?;
         *held = Some(leash(&mut child, Path::new(&line[0]) == self.wall.tool())?);
         drop(held);
         let (tell, all) = mpsc::channel();
