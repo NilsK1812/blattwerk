@@ -17,6 +17,7 @@ Blattwerk is an independent project. It is not affiliated with, endorsed by or c
 - **Mistakes in plain words**, in English or German, with a click to the line.
 - **Your own folders**: projects lie in the folder `Blattwerk` in your documents, or wherever you choose. Other programs can open the same files.
 - **Earlier versions** of each project, to compare and bring back.
+- **Git**, only if you turn it on for a project: save states with a note, get files back, upload to GitHub and get what is new. Nothing is uploaded unless you click, and nothing is overwritten when both sides have changed. It uses the Git on your computer (2.31 or newer).
 - **Suggestions** for commands, labels and sources, search in all files, word count, code formatting.
 - **Sources by DOI or ISBN**, and a library that all projects can use.
 - **A grammar and spelling check** for German and English with LanguageTool, on your computer. It is set up only if you want it.

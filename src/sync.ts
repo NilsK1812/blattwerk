@@ -27,17 +27,18 @@ export function textChanges(a: string, b: string): TextChange[] {
   return out
 }
 
-/** Both edits of the same text. Where they touch the same words, both versions stay, so nothing typed gets lost. */
-export function mergeText(base: string, ours: string, theirs: string): string {
-  if (ours === theirs || theirs === base) return ours
-  if (ours === base) return theirs
-  const a = textChanges(base, theirs), b = textChanges(base, ours)
+/** A piece of two edits of the same text. `mine` and `theirs` differ from each other and from `was` only where both have changed it. */
+export interface Part { was: string; mine: string; theirs: string }
+/** Both edits side by side. `near`: changes with nothing but spaces between them count as the same place. */
+export function mergeParts(base: string, ours: string, theirs: string, near = false): Part[] {
+  const a = textChanges(base, theirs), b = textChanges(base, ours), out: Part[] = []
   const version = (list: TextChange[], from: number, to: number) => {
     let out = '', at = from
     for (const c of list) { out += base.slice(at, c.from) + c.insert; at = c.to }
     return out + base.slice(at, to)
   }
-  let out = '', at = 0, i = 0, j = 0
+  const same = (x: string) => { if (x) out.push({ was: x, mine: x, theirs: x }) }
+  let at = 0, i = 0, j = 0
   while (i < a.length || j < b.length) {
     let from = Math.min(a[i]?.from ?? Infinity, b[j]?.from ?? Infinity), to = from
     const x: TextChange[] = [], y: TextChange[] = []
@@ -45,15 +46,25 @@ export function mergeText(base: string, ours: string, theirs: string): string {
       grew = false
       for (const [list, group, k] of [[a, x, i], [b, y, j]] as [TextChange[], TextChange[], number][]) {
         const c = list[k + group.length]
-        if (c && (c.from < to || c.from === from)) { group.push(c); to = Math.max(to, c.to); grew = true }
+        if (c && (c.from < to || c.from === from || (near && !base.slice(to, c.from).trim()))) { group.push(c); to = Math.max(to, c.to); grew = true }
       }
     }
     i += x.length; j += y.length
-    const was = base.slice(from, to), one = version(x, from, to), two = version(y, from, to)
-    out += base.slice(at, from) + (one === two || two === was ? one : one === was ? two : one + two)
+    same(base.slice(at, from))
+    out.push({ was: base.slice(from, to), theirs: version(x, from, to), mine: version(y, from, to) })
     at = to
   }
-  return out + base.slice(at)
+  same(base.slice(at))
+  return out
+}
+/** Have both changed this place, each in another way? */
+export const clash = (p: Part) => p.mine !== p.theirs && p.mine !== p.was && p.theirs !== p.was
+export const agreed = (p: Part) => (p.mine === p.was ? p.theirs : p.mine)
+/** Both edits of the same text. Where they touch the same words, both versions stay, so nothing typed gets lost. */
+export function mergeText(base: string, ours: string, theirs: string): string {
+  if (ours === theirs || theirs === base) return ours
+  if (ours === base) return theirs
+  return mergeParts(base, ours, theirs).map((p) => (clash(p) ? p.theirs + p.mine : agreed(p))).join('')
 }
 
 type Meta = Partial<Omit<Project, 'id' | 'files' | 'tags'>>

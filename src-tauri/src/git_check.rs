@@ -36,6 +36,8 @@ impl Bench {
     fn save(&self, note: &str) -> Done { self.git.save(&self.id, &self.disk, note) }
     fn on(&self) { self.git.begin(&self.dir).unwrap() }
     fn show(&self) -> Shown { self.git.show(&self.dir, true) }
+    /// What was meant to go again. That something was sent once is kept on purpose.
+    fn rest(&self) -> usize { fs::read_dir(&self.git.own).unwrap().flatten().filter(|x| !x.file_name().to_string_lossy().ends_with(".sent")).count() }
     fn head(&self) -> String { self.plain(&self.dir, &["rev-parse", "HEAD"]) }
     fn names(&self) -> Vec<(String, &'static str)> { let s = self.show(); assert_eq!(s.no, None); s.changes.into_iter().map(|c| (c.name, c.state)).collect() }
     fn fetch(&self) -> Done<News> { self.git.fetch(&self.id, &self.disk, &self.dir) }
@@ -413,13 +415,18 @@ fn begun_apart() {
     let n = b.fetch().unwrap();
     b.take(&n, &[]).unwrap();
     assert_eq!((read(b.dir.join("README.md")), read(b.dir.join(".github/workflows/x.yml")), read(b.dir.join("main.tex")), b.plain(&b.dir, &["status", "--porcelain"]).as_str()), ("# Arbeit\n".into(), "x\n".into(), "x\n".into(), ""));
-    b.upload().unwrap();
+    // What will be sent is shown although something was already fetched from there, and only until it was sent once.
+    let first = || b.git.upload_plan(&b.dir).map(|p| p.first);
+    assert_eq!(first(), Ok(true)); b.upload().unwrap();
+    b.write("main.tex", "y\n"); b.save("Noch etwas").unwrap(); assert_eq!(first(), Ok(false));
+    b.git.connect(&b.dir, b.top.join("fern.git/.").to_str().unwrap()).unwrap(); assert_eq!(first(), Ok(true));
+    b.git.connect(&b.dir, far.to_str().unwrap()).unwrap(); b.upload().unwrap();
     // And into a project that has no state yet.
     let c = bench();
     c.on(); c.git.connect(&c.dir, far.to_str().unwrap()).unwrap();
     let n = c.fetch().unwrap();
     c.take(&n, &[]).unwrap();
-    assert_eq!((c.head(), read(c.dir.join("main.tex"))), (b.head(), "x\n".into()));
+    assert_eq!((c.head(), read(c.dir.join("main.tex"))), (b.head(), "y\n".into()));
 }
 /// A PDF made here that the other side has saved, and lines that end as on Windows.
 #[test]
@@ -484,7 +491,7 @@ fn cut_off_while_saving() {
         b.git.recover(&b.disk);
         let now = b.all();
         assert!(now == old || (b.names().is_empty() && now[now.len() - 2].is_empty()), "{n}: {now:?}");
-        assert_eq!(fs::read_dir(&b.git.own).unwrap().count(), 0, "{n}");
+        assert_eq!(b.rest(), 0, "{n}");
         if now == old { b.save("y").unwrap() }
     }
 }
@@ -510,7 +517,7 @@ fn cut_off_while_bringing_in() {
             assert_eq!([read(b.dir.join("a.tex")), read(b.dir.join("neu.tex")), read(b.dir.join("beide.tex"))], ["ben\n", "ben\n", "mia und ben\n"], "{n}");
             assert!(!b.dir.join("weg.tex").exists() && b.names().is_empty() && b.plain(&b.dir, &["status", "--porcelain"]).is_empty(), "{n}: {now:?}");
         }
-        assert_eq!(fs::read_dir(&b.git.own).unwrap().count(), 0, "{n}");
+        assert_eq!(b.rest(), 0, "{n}");
         // Going on works in both cases.
         b.write("a.tex", "weiter\n");
         if now == old { b.save("Weiter").unwrap(); let n = b.fetch().unwrap(); b.take(&n, &[("a.tex", "mine", ""), ("beide.tex", "theirs", "")]).unwrap() } else { b.save("Weiter").unwrap() }
@@ -541,7 +548,7 @@ fn all_or_nothing() {
     let old = b.head();
     assert_eq!(kind(b.take(&n, &[])).0, "denied");
     sys::protect(&b.dir.join("z.tex"), false).unwrap();
-    assert_eq!((read(b.dir.join("a.tex")), b.head(), b.names(), fs::read_dir(&b.git.own).unwrap().count()), ("x\n".into(), old.clone(), vec![], 0));
+    assert_eq!((read(b.dir.join("a.tex")), b.head(), b.names(), b.rest()), ("x\n".into(), old.clone(), vec![], 0));
     // Cut off, and before the app comes back another program has gone on.
     let n = b.fetch().unwrap();
     b.git.steps.store(4, SeqCst);
@@ -603,4 +610,12 @@ fn moves_with_its_git() {
 fn words_of_git() {
     for (x, want) in [("remote: error: File a.bin is 120.00 MB; this exceeds GitHub's file size limit of 100.00 MB", "big"), ("error: GH007: Your push would publish a private email address.", "private"), (" ! [rejected] main -> main (fetch first)", "newer"), ("remote: error: GH006: Protected branch update failed", "refused"),
         ("git@github.com: Permission denied (publickey).", "login"), ("remote: Permission to a/b.git denied to c.\nfatal: unable to access 'https://x:geheim@github.com/': The requested URL returned error: 403", "login"), ("remote: Repository not found.", "notfound"), ("Host key verification failed.", "host"), ("fatal: could not read Username for 'https://github.com': terminal prompts disabled", "login"), ("fatal: Unable to create '/x/.git/index.lock': File exists.", "busy")] { assert_eq!(reason(x), No { kind: want, what: String::new() }, "{x}") }
+}
+/// The page has words for everything that can go wrong here.
+#[test]
+fn nothing_goes_wrong_without_words() {
+    let (own, page) = (include_str!("git.rs"), include_str!("../../src/Git.tsx").split("const WHY").nth(1).unwrap().split("const LEFT").next().unwrap());
+    let kinds: std::collections::BTreeSet<&str> = ["no(\"", "about(\"", "kind: \""].iter().flat_map(|x| own.split(x).skip(1)).chain(own.split("fn reason").nth(1).unwrap().split(") { \"").skip(1)).map(|x| x.split('"').next().unwrap()).filter(|x| !["crash", "other"].contains(x)).chain(["away", "denied", "full"]).collect();
+    assert!(kinds.len() > 30, "{kinds:?}");
+    for k in kinds { assert!(page.contains(&format!("\n  {k}: [")), "{k}") }
 }

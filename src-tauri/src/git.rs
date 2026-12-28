@@ -704,6 +704,8 @@ impl Git {
         let to = label(&url).ok_or(No { kind: "address", what: String::new() })?;
         Ok((name, self.partner(r, b)?, to))
     }
+    /// Says that this project was sent to its place before. It lies with the app: a folder from a stranger can not claim it.
+    fn sent(&self, r: &Repo, branch: Option<&str>) -> Done<PathBuf> { let url = self.remote(r, branch)?.map(|x| x.1).unwrap_or_default(); Ok(self.own.join(format!("{}.sent", key(&format!("{}\0{url}", r.dir.display()))))) }
     /// What an upload would send, before anything is sent.
     pub fn upload_plan(&self, dir: &Path) -> Done<Upload> {
         let r = self.alone(dir)?;
@@ -711,6 +713,7 @@ impl Git {
         let s = self.seen(&r)?;
         self.calm(&r, &s)?;
         let (name, _, to) = self.way(&r, &s)?;
+        let first = !self.sent(&r, s.branch.as_deref())?.exists();
         let Some(head) = s.head else { return no("nothing") };
         let theirs = self.theirs(&r, &name, s.branch.as_deref().unwrap())?;
         let not = theirs.as_ref().map(|t| format!("^{t}"));
@@ -731,7 +734,7 @@ impl Git {
         files.sort();
         names.retain(|n| files.binary_search(n).is_err());
         let who: BTreeSet<String> = String::from_utf8_lossy(&since(&["log", "--format=%an <%ae>%n%cn <%ce>"])?).lines().map(Into::into).collect();
-        Ok(Upload { to, head, first: theirs.is_none(), count, files, old: names.into_iter().collect(), who: who.into_iter().collect(), signs: self.signs(&r)? })
+        Ok(Upload { to, head, first, count, files, old: names.into_iter().collect(), who: who.into_iter().collect(), signs: self.signs(&r)? })
     }
     /// Sends exactly the state the person has seen. Never over something newer.
     pub fn upload(&self, dir: &Path, head: &str) -> Done {
@@ -743,6 +746,7 @@ impl Git {
         let (name, partner, _) = self.way(&r, &s)?;
         self.call(&r, &["push", "--porcelain", "--no-verify", "--no-follow-tags", "--no-signed", "--no-force-with-lease", "--recurse-submodules=no", &name, &format!("{head}:refs/heads/{partner}")], Call { net: true, ..Call::default() })?;
         self.git(&r, &["update-ref", &format!("refs/remotes/{name}/{partner}"), head])?;
+        fs::write(self.sent(&r, s.branch.as_deref())?, "")?;
         // So that other programs know as well where this belongs.
         let b = s.branch.unwrap();
         for (k, v) in [("remote", name), ("merge", format!("refs/heads/{partner}"))] { let k = format!("branch.{b}.{k}"); if self.one(&r, &["config", "--local", "--get", &k])?.is_none() { self.git(&r, &["config", "--local", &k, &v])?; } }

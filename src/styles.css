@@ -475,3 +475,27 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; border: 1px solid var(--
   .list .c-actions > div { top: 0 }
   .list .c-actions .menu { margin-left: -2px }
 }
+
+/* ---- Git: the panel, its windows and the hint in the overview. Both interfaces share it. */
+.rail-git { position: relative } .rail-git b { position: absolute; right: 1px; top: 0; font-size: 11px; line-height: 14px; color: var(--link-green) }
+.git { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere }
+.git > * { flex: none } .side-part:has(.git .menu-list) .git { overflow: visible } .dialog .git { padding: 0; overflow: visible }
+.git h3, .git-head h3 { font-size: 13px; line-height: 20px; font-weight: 600 } .git > h3 { margin-top: 16px }
+.git-head { display: flex; align-items: center; justify-content: space-between }
+.git-files { margin: 0 -8px 4px } .git-files button { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: var(--round-s) }
+.git-files span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .git-files small { flex: none; font-size: 13px; font-variant-numeric: tabular-nums } .git-files b { font-weight: 400 }
+.git-files button:hover, .git-files [aria-current] { background: var(--hover) } .git .plus, .git-count { color: var(--link-green) } .git .minus { color: var(--danger) }
+.git-none { color: var(--text-soft) } .git-say { font-size: 13px } .git-say ul { padding-left: 16px; list-style: disc }
+.git-note { width: 100%; padding: 8px 12px; background: var(--bg); border: 1px solid var(--field); border-radius: var(--round-s); resize: vertical } .git-note::placeholder { color: var(--text-soft); opacity: 1 }
+.git-wide { width: 100%; white-space: normal }
+.git-states { margin: 0 -8px } .git-states li { position: relative } .git-states button { display: block; width: 100%; min-height: 48px; padding: 0 8px 8px 24px; border-radius: var(--round-s) }
+.git-states li::before { content: ""; position: absolute; left: 9px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--muted) } .git-states li:first-child::before { background: var(--brand) }
+.git-states li:not(:last-child)::after { content: ""; position: absolute; left: 12px; top: 18px; bottom: -3px; width: 1px; background: var(--muted); opacity: .5 }
+.git-states span, .git-states small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .git-states small { font-size: 13px; line-height: 18px; color: var(--text-soft) } .git-states button:hover span { text-decoration: underline }
+.git-gap { margin-bottom: 12px }
+.git-first { margin: 0 0 12px; overflow-wrap: anywhere } .git-first dt { font-weight: 600 } .git-first dd { margin: 0 0 12px } .git-first span { display: block } .git-list { max-height: 140px; overflow-y: auto; scrollbar-width: thin }
+.git-look { height: min(560px, calc(100dvh - 240px)) } .git-look .history-files { max-height: none; flex: 1; min-height: 0 }
+.git-options { flex: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; border: 0 } .git-options label { display: flex; align-items: center; gap: 6px } .git-options input, .git-places input { flex: none; margin: 0 }
+.git-places { flex: none; max-height: 45%; overflow-y: auto; scrollbar-width: thin; padding: 2px 2px 2px 24px } .git-places li { padding-bottom: 8px } .git-places label { display: flex; align-items: center; gap: 6px; padding: 2px 0 } .git-places b { margin-right: 8px } .git-places code { font: 13px/20px "DM Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere } .git-places mark { background: var(--select); color: var(--text); border-radius: 2px }
+.git-count { font-size: 13px; font-weight: 600; white-space: nowrap }
+@media (max-width: 767.98px) { .git-look { height: auto; display: flex; flex-direction: column } .git-look .history-files { max-height: 112px } .git-look .history-text { min-height: 200px } }

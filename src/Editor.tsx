@@ -12,6 +12,7 @@ import { render, type Note } from './latex/render'
 import { explain, progress, type Built, type Step, type TexNote } from './tex'
 import { downloadZip, readFile } from './latex/convert'
 import { barless, keyName, mac, useCommand } from './mac'
+import { GitPanel, useGit } from './Git'
 import { DefaultPlace, MoveProject, useReveal } from './Places'
 import { goodName, sameName } from './names'
 import { rootOf } from './latex/project'
@@ -31,8 +32,8 @@ import { figures, onlyPictures, packageAt, placePictures, takePicture, type Pict
 const History = lazy(() => import('./History'))
 
 type View = 'both' | 'code' | 'preview' | 'files'
-type Side = 'files' | 'search' | 'grammar' | null
-type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'find' | 'about' } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | null
+type Side = 'files' | 'search' | 'grammar' | 'git' | null
+type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'git' | 'find' | 'about' } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | null
 const KEEP = 'blattwerk-editor'
 /** `room` and `share`: like `side` and `split`, for the new interface. */
 interface Kept extends Style { side: number; split: number; room: number; share: number; outline: number; auto: boolean; real: boolean; tidy: boolean }
@@ -284,6 +285,8 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const grammar = useGrammar(project.id, speaks), tex = !!file && file.data === undefined && /\.tex$/i.test(file.name), wanted = grammar.active && tex && grammar.report?.state !== 'failed' ? grammar.lang : null
   const check = useMemo<Check | null>(() => wanted && { lang: wanted, files: () => files.current, t, accept: grammar.accept, onReport: grammar.setReport, onIgnore: grammar.ignore, onWord: grammar.addWord, onOff: grammar.turnOff }, [wanted, grammar.set, project.id, lang])
   const openGrammar = () => { if (small) setAsk({ kind: 'grammar' }); else setSide('grammar') }
+  const git = useGit(project), changed = git.state?.on ? git.state.changes.length : 0
+  const openGit = () => { if (small) setAsk({ kind: 'git' }); else setSide('git') }
   const openFound = (h: Hit) => { setAsk(null); if (mode === 'preview' || small) setView(small ? 'code' : 'both'); code.current?.reveal(h) }
   const drop = (name: string) => {
     const rest = project.files.filter((x) => x.name !== name)
@@ -320,6 +323,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const reveal = useReveal()
   useCommand('words', () => setAsk({ kind: 'words' }))
   useCommand('grammar', openGrammar)
+  useCommand('git', openGit)
   useCommand('lookup', () => setAsk({ kind: 'lookup' }))
   const hits = useMemo(() => (side === 'search' ? linesWith(project.files, query, 200) : []), [query, side, project.files])
   const find = () => setAsk({ kind: 'find' })
@@ -344,7 +348,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const menus: [string, Item[]][] = [
     ['File', [
       { label: t('New file'), keys: key('newFile'), onPick: () => setAsk({ kind: 'new' }) }, { label: t('Upload files'), keys: key('upload'), onPick: () => upload.current?.click() }, { kind: 'line' },
-      ...projectItems, ...(mac ? [{ label: t('Version history'), onPick: () => setAsk({ kind: 'history' }) }] : []), { kind: 'line' }, { label: t('Back to your projects'), href: '#/' },
+      ...projectItems, ...(mac ? [{ label: t('Version history'), onPick: () => setAsk({ kind: 'history' }) }, { label: t('Git: states and GitHub'), onPick: openGit }] : []), { kind: 'line' }, { label: t('Back to your projects'), href: '#/' },
     ]],
     ['Edit', [{ label: t('Undo'), keys: key('undo'), onPick: () => code.current?.undo() }, { label: t('Redo'), keys: key('redo'), onPick: () => code.current?.redo() }, { kind: 'line' }, { label: t('Find and replace'), keys: key('find'), onPick: () => code.current?.search() }, { label: t('Search all files'), keys: key('searchAll'), onPick: searchAll }, { kind: 'line' }, { label: t('Count words'), onPick: () => setAsk({ kind: 'words' }) }, ...(mac ? [{ label: t('Grammar check'), onPick: openGrammar }] : [])]],
     ['Insert', inserts],
@@ -422,6 +426,13 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
       <GrammarPanel g={grammar} tex={tex} onOpen={openFound} />
     </section>
   )
+  const gitBody = <GitPanel project={project} {...git} onRestore={bringBack} />
+  const gitPanel = (
+    <section className="side-part search-all">
+      <div className="side-head"><h2>Git</h2>{!fresh && <button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setSide('files')}><Icon name="close" size={20} /></button>}</div>
+      {gitBody}
+    </section>
+  )
   const showSide = small || side !== null
 
   return (
@@ -438,7 +449,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
       ) : <header className="bar">
         <a className="bar-logo" href="#/" aria-label={t('Back to your projects')} title={t('Back to your projects')}><Leaf /></a>
         {!small && <nav className="bar-menus" aria-label={t('Menu')}>{menus.map(([label, items]) => <Menu key={label} className="bar-item" items={items}>{t(label)}</Menu>)}</nav>}
-        <h1><Menu className="bar-title" place={small ? 'right' : 'middle'} items={small ? [...projectItems, ...(mac ? [{ label: t('Version history'), onPick: () => setAsk({ kind: 'history' }) }, { label: t('Grammar check'), onPick: openGrammar }] : []), { kind: 'line' }, { label: t('Settings'), onPick: () => setAsk({ kind: 'settings' }) }] : projectItems}><span>{project.title}</span><Icon name="chevron" size={18} /></Menu></h1>
+        <h1><Menu className="bar-title" place={small ? 'right' : 'middle'} items={small ? [...projectItems, ...(mac ? [{ label: t('Version history'), onPick: () => setAsk({ kind: 'history' }) }, { label: t('Git: states and GitHub'), onPick: openGit }, { label: t('Grammar check'), onPick: openGrammar }] : []), { kind: 'line' }, { label: t('Settings'), onPick: () => setAsk({ kind: 'settings' }) }] : projectItems}><span>{project.title}</span><Icon name="chevron" size={18} /></Menu></h1>
         <div className="bar-end">
           <span className="saved" role="status">{pending ? `${t('Saving')}…` : <span className="hidden">{t('Saved')}</span>}</span>
           {!small && <Menu className="bar-item" place="right" items={layouts}><Icon name="layout" size={18} /><span>{t('Layout')}</span></Menu>}
@@ -456,6 +467,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
           <nav className="rail" aria-label={t('Panels')}>
             <button type="button" aria-pressed={side === 'files'} aria-label={t('File tree')} title={t('File tree')} onClick={() => setSide(side === 'files' ? null : 'files')}><Icon name="fileFull" size={20} /></button>
             <button type="button" aria-pressed={side === 'search'} aria-label={t('Search all files')} title={t('Search all files')} onClick={() => setSide(side === 'search' ? null : 'search')}><Icon name="search" size={20} /></button>
+            {mac && <button type="button" className="rail-git" aria-pressed={side === 'git'} aria-label={changed ? `Git, ${changed} ${t(changed === 1 ? 'change' : 'changes')}` : 'Git'} title={t('Git: states and GitHub')} onClick={() => setSide(side === 'git' ? null : 'git')}><Icon name="git" size={20} />{changed > 0 && <b aria-hidden>{changed > 99 ? '99+' : changed}</b>}</button>}
             {mac && <button type="button" aria-pressed={side === 'grammar'} aria-label={t('Grammar check')} title={t('Grammar check')} onClick={() => setSide(side === 'grammar' ? null : 'grammar')}><Icon name="spelling" size={20} /></button>}
             {mac && <button type="button" aria-label={t('Version history')} title={t('Version history')} onClick={() => setAsk({ kind: 'history' })}><Icon name="history" size={20} /></button>}
             <span className="grow" />
@@ -464,7 +476,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
             <button type="button" aria-label={t('Settings')} title={t('Settings')} onClick={() => setAsk({ kind: 'settings' })}><Icon name="settings" size={20} /></button>
           </nav>
         )}
-        {showSide && <aside className="side" ref={sideRef} style={small ? undefined : { width: side === 'grammar' ? Math.max(240, dims[sideKey]) : dims[sideKey] }}>{!small && side === 'search' ? searchPanel : !small && side === 'grammar' ? grammarPanel : tree}</aside>}
+        {showSide && <aside className="side" ref={sideRef} style={small ? undefined : { width: side === 'grammar' || side === 'git' ? Math.max(240, dims[sideKey]) : dims[sideKey] }}>{!small && side === 'search' ? searchPanel : !small && side === 'grammar' ? grammarPanel : !small && side === 'git' ? gitPanel : tree}</aside>}
         {!small && (
           <Splitter label={t('Move the divider')} value={dims[sideKey]} onMove={move(sideKey)}>
             <button type="button" className="notch" aria-label={t('File tree')} title={t('File tree')} onClick={() => setSide(side ? null : 'files')}>{side ? <CaretLeftIcon size={8} weight="bold" /> : <CaretRightIcon size={8} weight="bold" />}</button>
@@ -581,6 +593,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
       {ask?.kind === 'move' && <MoveProject project={project} onClose={() => setAsk(null)} />}
       {ask?.kind === 'words' && <Words count={tally} goal={goal} onGoal={setGoal} onGoto={goto} onClose={() => setAsk(null)} />}
       {ask?.kind === 'grammar' && <Dialog title={t('Grammar check')} onClose={() => setAsk(null)} actions={<button className="button">OK</button>}><GrammarPanel g={grammar} tex={tex} onOpen={openFound} /></Dialog>}
+      {ask?.kind === 'git' && <Dialog title="Git" onClose={() => setAsk(null)} actions={<button className="button">OK</button>}>{gitBody}</Dialog>}
       {ask?.kind === 'lookup' && mac && <Lookup targets={targets()} onAdd={addSource} onClose={() => setAsk(null)} />}
       {ask?.kind === 'settings' && (
         <Dialog title={t('Settings')} onClose={() => setAsk(null)} actions={<button className="button">OK</button>}>

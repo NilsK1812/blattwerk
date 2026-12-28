@@ -21,7 +21,7 @@ const tints = EditorView.theme({
   '.cm-collapsedLines': { background: '#f0f0f0', color: '#495365', padding: '3px 6px' },
 })
 /** Two states of a text in one: what went is red, what came is green. */
-function Compare({ before, after, name, label }: { before: string; after: string; name: string; label: string }) {
+export function Compare({ before, after, name, label }: { before: string; after: string; name: string; label: string }) {
   const host = useRef<HTMLDivElement>(null)
   const t = useT()
   useEffect(() => {
@@ -40,6 +40,15 @@ function Compare({ before, after, name, label }: { before: string; after: string
     return () => v.destroy()
   }, [before, after, name, label])
   return <div className="compare" ref={host} />
+}
+
+const text = (f?: FileEntry | null) => !f || f.data === undefined
+/** The same file in two states, as text or as pictures. */
+export function Pair({ a, b, name }: { a?: FileEntry | null; b?: FileEntry | null; name: string }) {
+  const t = useT()
+  if (text(a) && text(b)) return <Compare before={a?.content ?? ''} after={b?.content ?? ''} name={name} label={name} />
+  const picture = (f?: FileEntry | null) => (f?.data?.startsWith('data:image/') ? <img src={f.data} alt="" /> : <span>{f ? t('This file can’t be shown here.') : '–'}</span>)
+  return <div className="history-pictures"><figure>{picture(a)}<figcaption>{t('before')}</figcaption></figure><figure>{picture(b)}<figcaption>{t('after')}</figcaption></figure></div>
 }
 
 type State = 'new' | 'gone' | 'changed'
@@ -145,8 +154,7 @@ export default function History({ project, onRestore, onClose }: { project: Proj
   const run = () => { if (sure === 'delete') void remove(); else if (sure) void restore(sure === 'project') }
 
   const size = (kept?.size ?? 0) / 1048576
-  const ready = pair?.key === key ? pair : null, text = (f?: FileEntry) => !f || f.data === undefined
-  const picture = (f?: FileEntry) => (f?.data?.startsWith('data:image/') ? <img src={f.data} alt="" /> : <span>{f ? t('This file can’t be shown here.') : '–'}</span>)
+  const ready = pair?.key === key ? pair : null
   return (
     <Dialog wide title={t('Version history')} onClose={onClose} onSubmit={() => { if (naming) saveName(); else if (sure) run() }}
       actions={sure
@@ -190,8 +198,7 @@ export default function History({ project, onRestore, onClose }: { project: Proj
                     {row?.left ? <p>{t('This file is too large for the history.')}</p>
                       : ready?.bad ? <p className="error">{t('This version of the file is damaged and can not be read.')}</p>
                         : !ready ? null
-                          : text(ready.a) && text(ready.b) ? <Compare before={ready.a?.content ?? ''} after={ready.b?.content ?? ''} name={row!.name} label={row!.name} />
-                            : <div className="history-pictures"><figure>{picture(ready.a)}<figcaption>{t('before')}</figcaption></figure><figure>{picture(ready.b)}<figcaption>{t('after')}</figcaption></figure></div>}
+                          : <Pair a={ready.a} b={ready.b} name={row!.name} />}
                   </div>
                 </>
               ) : <p className="history-none">{t(against === 'now' ? 'This version is the same as the current state.' : 'Nothing changed in this version.')}</p>}

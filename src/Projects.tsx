@@ -8,6 +8,7 @@ import { mac } from './mac'
 import { Away, MoveProject, Remove, useReveal } from './Places'
 import { NewProject } from './NewProject'
 import { Cover, only } from './Cover'
+import { useChanges } from './Git'
 
 type Key = 'title' | 'owner' | 'modified'
 const KEYS: [Key, string][] = [['title', 'Title'], ['owner', 'Owner'], ['modified', 'Last modified']]
@@ -31,6 +32,7 @@ export function Projects({ view }: { view: string }) {
   const [picked, setPicked] = useState<string[]>([])
   const [ask, setAsk] = useState<Ask>(null)
   const reveal = useReveal()
+  const changes = useChanges(projects)
   /** What lies outside of the usual folder can also just leave the list. */
   const remove = (list: Project[], flagged: () => void) => { const out = list.filter((p) => p.place); if (out.length < list.length) flagged(); if (out.length) setAsk({ kind: 'remove', list: out }) }
 
@@ -126,7 +128,7 @@ export function Projects({ view }: { view: string }) {
     <ul className="phone-list">
       {rows.map((p) => (
         <li key={p.id}>
-          <div>{name1(p)}{chips(p)}{place(p)}<small>{ago(p.modified, lang)} {t('by You')} — {t('owned by You')}</small></div>
+          <div>{name1(p)}{chips(p)}{place(p)}<small>{ago(p.modified, lang)} {t('by You')} — {t('owned by You')} {changes(p.id)}</small></div>
           <Menu className="icon-button" place="right" label={`${t('Actions')}: ${p.title}`} items={actions(p)}><Icon name="more" size={20} /></Menu>
         </li>
       ))}
@@ -154,7 +156,7 @@ export function Projects({ view }: { view: string }) {
             <td className="c-check">{check(p)}</td>
             <td className="c-title">{name1(p)}{chips(p)}{place(p)}</td>
             <td title={name}>{t('You')}</td>
-            <td title={new Date(p.modified).toLocaleString(lang)}>{ago(p.modified, lang)} {t('by You')}</td>
+            <td title={new Date(p.modified).toLocaleString(lang)}>{ago(p.modified, lang)} {t('by You')} {changes(p.id)}</td>
             <td className="c-actions"><div>
               {wide && !p.trashed && !p.away && <>
                 <button type="button" className="icon-button" title={t('Copy')} aria-label={`${t('Copy')}: ${p.title}`} onClick={() => copy(p)}><Icon name="copy" /></button>
@@ -225,7 +227,7 @@ export function Projects({ view }: { view: string }) {
               <Cover id={p.id} title={p.title} />
               {check(p)}
               <div className="shelf-name">{name1(p)}<Menu className="icon-button" place="right" label={`${t('Actions')}: ${p.title}`} items={actions(p)}><Icon name="more" /></Menu></div>
-              <div className="shelf-more"><small title={new Date(p.modified).toLocaleString(lang)}>{ago(p.modified, lang)}</small>{chips(p)}</div>
+              <div className="shelf-more"><small title={new Date(p.modified).toLocaleString(lang)}>{ago(p.modified, lang)}</small>{changes(p.id)}{chips(p)}</div>
               {place(p)}
             </li>
           ))}

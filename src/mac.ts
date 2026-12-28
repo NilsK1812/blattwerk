@@ -19,7 +19,7 @@ export interface Spot { into?: string; label: string; no?: No }
 /** What the disk holds, as the difference to what this side expected. */
 export interface Outcome { patch: Patch; problem?: Problem }
 /** `id`: the project it was about. `left`: where the original still is, because it could not be put in the Trash. */
-export interface Placed extends Outcome { id?: string; no?: No; left?: string }
+export interface Placed extends Outcome { id?: string; no?: No; left?: string; git?: GitNo }
 /** One file of an earlier state. `left`: too large to be kept. */
 export interface OldFile { name: string; hash: string; size: number; left?: boolean }
 export interface Version { id: string; at: number; why: 'auto' | 'before' | 'format' | 'named'; name?: string; files: OldFile[] }
@@ -27,7 +27,41 @@ export interface Version { id: string; at: number; why: 'auto' | 'before' | 'for
 export interface History { versions: Version[]; now: OldFile[]; size: number; trouble: boolean }
 /** The grammar check. `done` and `total` count bytes of the download. `wrong`: something came in that is not what Blattwerk knows. */
 export interface GrammarState { state: 'none' | 'loading' | 'ready' | 'unsupported'; done: number; total: number; java: number; version: string; no?: 'offline' | 'wrong' | 'full' | 'other' }
+/** Why Git could not do something, see git.rs. `what`: the name of a file or a setting, never an address. */
+export interface GitNo { kind: string; what?: string }
+export interface GitChange { name: string; state: 'new' | 'gone' | 'changed'; plus?: number; minus?: number }
+/** `found`: whether the project has Git of its own, lies in a larger folder that has it, or neither. `left`: files that are not saved, and why. `no`: why nothing can be changed right now. */
+export interface GitState {
+  found: 'none' | 'own' | 'above'; on: boolean; no: GitNo | null; changes: GitChange[]; left: { name: string; why: 'big' | 'filter' | 'link' }[]
+  states: { id: string; at: number; name: string; who: string }[]; remote: string | null; ahead: number; behind: number; who: [string, string] | null; signs: boolean
+}
+/** What an upload would send. `old`: files that only earlier states hold. */
+export interface GitUpload { to: string; head: string; first: boolean; count: number; files: string[]; old: string[]; who: string[]; signs: boolean }
+/** A file both sides have changed. `null` stands for a side on which it is gone. */
+export interface GitAsk { name: string; base: FileEntry | null; mine: FileEntry | null; theirs: FileEntry | null }
+export interface GitNews { token: string; files: GitChange[]; asks: GitAsk[] }
+export interface GitAnswer { name: string; pick: 'mine' | 'theirs' | 'both' | 'text'; text?: string }
+/** Git of a project. Everything that does not work comes as a `GitNo`. */
+export interface GitBridge {
+  show(id: string): Promise<GitState>
+  /** How many files have changed, for each project that uses Git. */
+  counts(): Promise<Record<string, number>>
+  on(id: string, on: boolean): Promise<void>
+  name(id: string, name: string, mail: string): Promise<void>
+  save(id: string, note: string): Promise<void>
+  rows(id: string, state: string, now: boolean): Promise<GitChange[]>
+  /** `before`: as it was one state earlier. */
+  file(id: string, state: string, before: boolean, name: string): Promise<FileEntry>
+  connect(id: string, url: string): Promise<void>
+  plan(id: string): Promise<GitUpload>
+  upload(id: string, head: string): Promise<void>
+  /** Loads what is new and changes nothing yet. */
+  fetch(id: string): Promise<GitNews>
+  take(id: string, token: string, answers: GitAnswer[], note: string): Promise<Placed>
+  stop(): Promise<void>
+}
 export interface Bridge {
+  git: GitBridge
   load(): Promise<{ data: Data; prefs: Partial<Prefs>; problem?: Problem }>
   /** Looks for changes other programs made in the projects folder. */
   scan(): Promise<Outcome>

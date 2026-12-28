@@ -104,7 +104,7 @@ pub fn build_menu(h: &AppHandle) -> tauri::Result<()> {
     let about = Usual::about(h, Some(say("About Blattwerk", "Über Blattwerk")), Some(about))?;
     let settings = go("Settings…", "Einstellungen…", "settings", "CmdOrCtrl+,")?;
     let file = menu(word("File", "Ablage", "Datei"), &[
-        &go("New Project…", "Neues Projekt…", "new", "CmdOrCtrl+N")?, &go("New File…", "Neue Datei…", "newFile", "Shift+CmdOrCtrl+N")?, &go("Upload Files…", "Dateien hochladen…", "upload", "CmdOrCtrl+O")?, &go("Version History…", "Versionsverlauf…", "history", "")?, &line,
+        &go("New Project…", "Neues Projekt…", "new", "CmdOrCtrl+N")?, &go("New File…", "Neue Datei…", "newFile", "Shift+CmdOrCtrl+N")?, &go("Upload Files…", "Dateien hochladen…", "upload", "CmdOrCtrl+O")?, &go("Version History…", "Versionsverlauf…", "history", "")?, &go("Git: States and GitHub", "Git: Stände und GitHub", "git", "")?, &line,
         &go("Open Folder…", "Ordner öffnen…", "openFolder", "Shift+CmdOrCtrl+O")?, &go("Move Project…", "Projekt verschieben…", "move", "")?, &line,
         &go("Export Backup…", "Backup exportieren…", "export", "")?, &go("Import Backup…", "Backup importieren…", "restore", "")?, &line,
         &go("Save as PDF…", "Als PDF sichern…", "pdf", "CmdOrCtrl+P")?, &go("Save as .zip…", "Als .zip sichern…", "zip", "")?, &line,

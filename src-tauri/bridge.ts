@@ -3,7 +3,7 @@ import { failure, MAC, positions, warnings, WIN } from './texlog'
 import { parseBib } from '../src/latex/bib'
 import { fromCrossref, fromDatacite, fromDnb, fromOpenLibrary, readId, type Looked, type Source } from '../src/latex/lookup'
 import { readAnswer } from '../src/latex/prose'
-import type { Bridge, GrammarState, History, No, Outcome, Placed, Problem } from '../src/mac'
+import type { Bridge, GitNo, GrammarState, History, No, Outcome, Placed, Problem } from '../src/mac'
 import { goodName } from '../src/names'
 import type { Data, FileEntry, Prefs, Project, Tag } from '../src/store'
 import { apply, diff, type Patch } from '../src/sync'
@@ -87,6 +87,12 @@ async function lookup(typed: string): Promise<Looked> {
   return { problem }
 }
 
+/** What Git does. Why it did not work comes as an error of its own kind. */
+async function git<T>(name: string, args = {}): Promise<T> {
+  const got = await call<{ ok: T } | { no: GitNo }>(`git_${name}`, args).catch((e): { no: GitNo } => ({ no: { kind: String(e) } }))
+  if ('no' in got) throw got.no
+  return got.ok
+}
 const on = <T,>(name: string, run: (x: T) => void) => { const f = (e: Event) => run((e as CustomEvent<T>).detail); addEventListener(`blattwerk-${name}`, f); return () => removeEventListener(`blattwerk-${name}`, f) }
 /** On Linux the menu bar hears its keys itself, unless the new interface has taken its place. */
 let barless = false
@@ -138,6 +144,24 @@ const bridge: Bridge = {
   nameVersion: (id, version, name) => call('name_version', { id, version, name }),
   dropVersion: (id, version) => call('drop_version', { id, version }),
   lookup: (id) => lookup(id.value),
+  git: {
+    show: (id) => call('git_show', { id }),
+    counts: () => call('git_counts'),
+    on: (id, on) => git('on', { id, on }),
+    name: (id, name, mail) => git('name', { id, name, mail }),
+    save: (id, note) => git('save', { id, note }),
+    rows: (id, state, now) => git('rows', { id, state, now }),
+    file: (id, state, before, name) => git('file', { id, state, before, name }),
+    connect: (id, url) => git('connect', { id, url }),
+    plan: (id) => git('plan', { id }),
+    upload: (id, head) => git('upload', { id, head }),
+    fetch: (id) => git('fetch', { id }),
+    take: async (id, token, answers, note) => {
+      const got = await call<[Told, { no?: GitNo }]>('git_take', { id, token, answers, note }).catch(() => null)
+      return got ? { ...await take(got[0]), git: got[1].no } : { patch: diff(data, data), git: { kind: 'history' } }
+    },
+    stop: () => call('git_stop'),
+  },
   formattable: (on) => call('formattable', { on }),
   savePdf: (id, old) => call('save_pdf', { id, old }),
 }

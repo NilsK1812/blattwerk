@@ -156,6 +156,38 @@ const bring = async (report, { files, backup }, { until, view, menu, idle, click
     report({ at: 'end', out })
   } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 800) }) }
 }
+/** Runs in the page, in both interfaces: states of a project with Git, up to a place that stands for GitHub and back. */
+const states = async (report, { far, fresh, missing, peek }, { wait, until, view, type, saved, menu, idle, click, write }) => {
+  const button = (words, inside = document) => click(words.join(), () => [...inside.querySelectorAll('button:not(:disabled), [role=menuitem]')].findLast((b) => words.some((w) => b.textContent.trim() === w || (w.endsWith('*') && b.textContent.trim().startsWith(w.slice(0, -1))))))
+  const give = (el, x) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, x); el.dispatchEvent(new Event('input', { bubbles: true })) }, says = (...words) => until(words.join(), () => words.some((w) => document.querySelector('.git')?.innerText.includes(w)))
+  const field = (where) => until(where, () => document.querySelector(where)), known = async () => (await window.__TAURI_INTERNALS__.invoke('load'))[0], back = () => { location.hash = '#/' }
+  try {
+    const { id } = await until('the project is known', async () => (await known()).projects.find((p) => p.title === 'Kräuter & Git')); location.hash = `#/project/${id}`; await until('the project opens', view); await idle(); (await field('.rail-git')).click()
+    if (missing) { await says('Git is not installed', 'ist Git nicht installiert'); const made = await blattwerk.compile(id, 'main.tex'); report({ at: 'end', state: made.state, notes: made.notes }); return }
+    const out = {}, text = view().state.doc.toString(), save = async (note) => { give(await field('.git-note'), note); await button(['Save state', 'Stand sichern']); await says('State saved.', 'Stand gesichert.') }
+    if (!fresh) {
+      await button(['Turn on Git', 'Git einschalten']); await until('all files are listed', () => document.querySelectorAll('.git-files li').length === 2); out.names = [...document.querySelectorAll('.git-files span')].map((x) => x.textContent).sort()
+      give(await field('.git-note'), 'Anfang'); await button(['Save state', 'Stand sichern']); give(await field('dialog[open] input'), 'Mia Muster'); give(await field('dialog[open] input[type=email]'), 'mia@example.com'); await button(['Save', 'Speichern'], document.querySelector('dialog[open]')); await says('The name counts', 'Der Name gilt'); await save('Anfang')
+      await button(['Connect to GitHub…', 'Mit GitHub verbinden…']); const url = await field('dialog[open] input'), bad = () => document.querySelector('dialog[open] .error')?.innerText
+      give(url, 'https://mia:streng-geheim@example.com/x.git'); await button(['Connect', 'Verbinden'], document.querySelector('dialog[open]')); out.secret = await until('a password is refused', bad); give(url, far); await until('the answer is gone', () => !bad()); await button(['Connect', 'Verbinden'], document.querySelector('dialog[open]')); await until('it is connected', () => !document.querySelector('dialog'))
+      await button(['Upload 1 state', '1 Stand hochladen']); out.first = (await field('dialog[open] .git-first')).innerText; await button(['Cancel', 'Abbrechen'], document.querySelector('dialog[open]')); await until('it is cancelled', () => !document.querySelector('dialog')); report({ at: 'waited' }); await wait(300)
+      await button(['Upload 1 state', '1 Stand hochladen']); await field('dialog[open] .git-first'); await button(['Upload now', 'Jetzt hochladen'])
+    } else { await until('the change is listed', () => document.querySelector('.git-files li')); await save('Neue Oberfläche'); await button(['Upload 1 state', '1 Stand hochladen']) }
+    await says('Uploaded.', 'Hochgeladen.'); report({ at: 'up' })
+    // Someone else has changed two places, one of them is also changed here.
+    const mine = text.replace('jeden Morgen', 'zweimal am Tag').replace('Licht', 'viel Licht'); await until('the panel is through', async () => (await blattwerk.git.show(id)).ahead === 0); await write(mine); await until('the change is seen', () => document.querySelector('.git-files .plus')); await click('new states can be asked for', () => [...document.querySelectorAll('.git-wide:not(:disabled)')].find((b) => /^Get |holen$/.test(b.textContent.trim()))); await says('not saved as a state', 'nicht als Stand gesichert'); await save('Meins')
+    const get = async () => { await click('new states can be fetched', () => [...document.querySelectorAll('.git-wide:not(:disabled)')].find((b) => /^Get |holen$/.test(b.textContent.trim()))); await until('both versions are shown', () => document.querySelector('.git-options')) }; await get()
+    await button(['Cancel', 'Abbrechen'], document.querySelector('dialog[open]')); await says('Your files are as they were', 'Deine Dateien sind wie vorher'); out.kept = view().state.doc.toString() === mine && await saved(mine)
+    await get(); const places = document.querySelectorAll('.git-places li'); out.places = places.length; places[0].querySelectorAll('input')[1].click(); await wait(100)
+    await button(['Take over', 'Übernehmen']); await until('the dialog is closed', () => !document.querySelector('dialog')); await until('both are in the text', () => /viel Licht[^]*jeden Abend[^]*warm und hell/.test(view().state.doc.toString())); out.merged = view().state.doc.toString(); await until('it is on the disk', () => saved(out.merged))
+    out.before = (await blattwerk.versions(id)).versions.length; await says('version history', 'Versionsverlauf'); await button(['Upload 2 states', '2 Stände hochladen']); await says('Uploaded.', 'Hochgeladen.'); report({ at: 'merged' })
+    // A file comes back from an earlier state.
+    await click('the state is listed', () => [...document.querySelectorAll('.git-states button')].find((b) => b.innerText.includes('Meins'))); await until('its files are listed', () => document.querySelector('.git-look .history-files button')); await button(['Restore this file*', 'Diese Datei *']); await wait(100); await button(['Restore this file*', 'Diese Datei *']); await until('the text is back', () => view().state.doc.toString() === mine); await until('it is on the disk', () => saved(mine)); await button(['Close', 'Schließen'], document.querySelector('dialog[open]'))
+    // The folder of Git is no part of the project.
+    out.files = Object.keys((await known()).files[id]).filter((n) => /git/i.test(n)); await write(peek); await idle(); const made = await blattwerk.compile(id, 'main.tex'); out.latex = [made.state, JSON.stringify(made.notes).includes('OFFEN')]
+    if (fresh) menu('zip'); await write(mine.replace('Ende', 'Schluss')); back(); await until('the overview tells of the change', () => /^1 (change|Änderung)$/.test(document.querySelector('.git-count')?.textContent ?? '')); report({ at: 'end', out })
+  } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 1500) }) }
+}
 /** LaTeX, biber and the wall of this app. */
 const tools = () => (WIN ? execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ExecutablePath)" }'], { encoding: 'utf8' }) : execFileSync('ps', ['-axo', 'pid,args'], { encoding: 'utf8', maxBuffer: 1e8 }))
   .split(/\r?\n/).filter((l) => (l.includes(home) || l.includes(dirname(dirname(program)))) && /[\\/]tex[\\/]bin[\\/]|[\\/]biber-2\.17[\\/]/.test(l))
@@ -234,6 +266,34 @@ async function hard() {
     assert.deepEqual([end.state, end.kind, end.tidy], yes ? ['done', undefined, true] : ['failed', 'nowall', false])
   }
 }
+/** Git in the app, with an own configuration and a folder that stands for GitHub. */
+async function shared() {
+  const dir = join(home, 'Documents/Blattwerk/Kräuter & Git'), far = join(home, 'fern & weit.git'), other = join(home, 'Ben'), downloads = join(home, 'Downloads'), config = join(home, '.gitconfig')
+  const plain = (at, ...args) => execFileSync('git', args, { cwd: at, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, HOME: home, USERPROFILE: home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: config } }).trim()
+  const look = (x) => { const f = join(own, 'settings.json'); writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, 'utf8')), look: x })) }
+  const text = tex('Kräuter brauchen Licht.\nSie stehen auf dem Balkon.\nGieße sie jeden Morgen.\nBasilikum mag es warm.\nEnde'), peek = tex('\\openin\\f=.git/config \\ifeof\\f ZU\\else \\errmessage{OFFEN}\\fi', '\\newread\\f\n')
+  writeFileSync(config, '[core]\n\tautocrlf = false\n'); mkdirSync(join(dir, 'Bilder'), { recursive: true }); writeFileSync(join(dir, 'main.tex'), text); writeFileSync(join(dir, 'Bilder/Größe 1.txt'), 'x\n'); writeFileSync(join(dir, 'main.aux'), '\\relax\n'); writeFileSync(join(home, 'pick.json'), JSON.stringify({ folder: home }))
+  plain(home, 'init', '-q', '--bare', '-b', 'main', far); look('classic')
+  const none = await visit(states, { missing: true }, { BLATTWERK_OFFLINE: '1', BLATTWERK_NO_GIT: '1' }); assert.equal(none.end.state, 'done', `Without Git LaTeX has to work as ever: ${JSON.stringify(none.end.notes)}`); assert.ok(!existsSync(join(dir, '.git')))
+  for (const kind of ['classic', 'new']) {
+    look(kind); if (kind === 'new') { for (const f of readdirSync(downloads)) rmSync(join(downloads, f)); writeFileSync(join(dir, 'main.tex'), text) }
+    const { end: { out } } = await visit(states, { far, peek, fresh: kind === 'new' }, { BLATTWERK_OFFLINE: '1' }, {
+      waited: () => assert.equal(plain(far, 'for-each-ref'), '', 'Something went out without a yes.'),
+      up: () => {
+        if (kind === 'classic') plain(home, 'clone', '-q', far, other); else plain(other, 'pull', '-q')
+        assert.equal(readFileSync(join(other, 'main.tex'), 'utf8'), text); assert.deepEqual(plain(other, 'ls-files', '-z').split('\0').filter((x) => x && x !== 'von Ben.tex').sort(), ['Bilder/Größe 1.txt', 'main.tex'])
+        writeFileSync(join(other, 'main.tex'), text.replace('jeden Morgen', 'jeden Abend').replace('warm', 'warm und hell')); writeFileSync(join(other, 'von Ben.tex'), kind); plain(other, 'add', '-A'); plain(other, '-c', 'user.name=Ben', '-c', 'user.email=ben@example.com', 'commit', '-qm', 'Von Ben'); plain(other, 'push', '-q')
+      },
+      merged: () => { plain(other, 'pull', '-q'); assert.equal(plain(dir, 'status', '--porcelain', '--untracked-files=no'), ''); assert.equal(plain(other, 'rev-parse', 'HEAD'), plain(dir, 'rev-parse', 'HEAD')) },
+      end: async () => { if (kind === 'new') assert.ok(await until(() => existsSync(join(downloads, 'Kräuter & Git.zip')))) },
+    })
+    assert.ok(out.kept, 'Cancelling has changed something.'); assert.equal(out.places, 1); assert.equal(out.merged, text.replace('Licht', 'viel Licht').replace('jeden Morgen', 'jeden Abend').replace('warm', 'warm und hell')); assert.equal(readFileSync(join(dir, 'von Ben.tex'), 'utf8'), kind)
+    assert.ok(out.before > 0); assert.deepEqual(out.files, []); assert.deepEqual(out.latex, ['done', false], 'LaTeX sees the folder of Git.')
+    if (kind === 'classic') { assert.deepEqual(out.names, ['Bilder/Größe 1.txt', 'main.tex']); assert.ok(!out.secret.includes('streng-geheim')); for (const x of ['fern & weit.git', 'main.tex', 'Bilder/Größe 1.txt', 'Mia Muster', 'mia@example.com']) assert.ok(out.first.includes(x), `${x} is missing before the first upload: ${out.first}`) }
+  }
+  assert.ok(!Object.keys((await JSZip.loadAsync(readFileSync(join(downloads, 'Kräuter & Git.zip')))).files).some((n) => n.includes('.git')), 'The .zip holds the folder of Git.')
+  assert.equal(readFileSync(config, 'utf8'), '[core]\n\tautocrlf = false\n', 'The settings of the person were changed.'); console.log('Git: all fine')
+}
 const inPage = (run, x) => `;(${run})((x) => window.__TAURI_INTERNALS__.invoke('report', { text: JSON.stringify(x) }), ${JSON.stringify(x)}, (${kit})(${MORE}))`
 const until = async (look) => { for (let n = 0; n < 300 * MORE; n++, await new Promise((ok) => setTimeout(ok, 50))) if (look()) return true; return false }
 
@@ -308,5 +368,6 @@ try {
   assert.deepEqual(old.map((f) => readFileSync(f, 'utf8')), old, 'The files of an earlier app were touched.')
   assert.deepEqual(readdirSync(own).filter((f) => /-damaged-\d+\./.test(f)).map((f) => [f.split('-')[0], readFileSync(join(own, f), 'utf8')]).sort(), Object.entries(BROKEN).sort(), 'A broken file was not put aside.')
   await hard()
+  await shared()
   console.log('the app: all fine')
 } finally { try { shut(join(home, 'Ziel/Balkon'), false) } catch { /* not moved yet */ } try { rmSync(home, { recursive: true, force: true, maxRetries: 5 }) } catch (e) { console.warn(`${home} could not be removed: ${e.code}`) } }
