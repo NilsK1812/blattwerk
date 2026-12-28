@@ -115,6 +115,7 @@ const bridge: Bridge = {
   save, compile,
   cancel: () => call('cancel'),
   lastPdf: async (id, main) => { const l = await call<{ main: string; src: string; fresh: boolean } | null>('last', { id, main, more: more(id) }); return l && built(id, l.main, l.src, l.fresh) },
+  pages: (id) => call<ArrayBuffer>('made', { id, sync: false }).then((x) => new Uint8Array(x), () => null),
   onStep: (run) => on<[string, Step]>('step', (x) => run(...x)),
   onChange: (run) => { on('change', run); addEventListener('focus', run) },
   onFlush: (run) => addEventListener('blattwerk-flush', () => { void run().catch(() => false).then((ok) => call('flushed', { ok })) }),

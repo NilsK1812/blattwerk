@@ -25,7 +25,7 @@
 [data-look="new"] .dialog::backdrop, .finder::backdrop { background: rgb(0 0 0 / .3) }
 [data-look="new"] .dialog h2 { font-size: 18px }
 [data-look="new"] .setting, [data-look="new"] .field { font-weight: 500 }
-[data-look="new"] input[type="checkbox"] { border-radius: 4px } [data-look="new"] input[type="checkbox"]:checked { background-color: #0b7a3b; border-color: #0b7a3b }
+[data-look="new"] input[type="checkbox"] { border-radius: 4px } [data-look="new"] input[type="checkbox"]:is(:checked, :indeterminate) { background-repeat: no-repeat } [data-look="new"] input[type="checkbox"]:checked { background-color: #0b7a3b; border-color: #0b7a3b }
 [data-look="new"] .menu-list button:hover, [data-look="new"] .hits button:hover { background: var(--hover) }
 
 /* The top: project, search, PDF */
@@ -132,10 +132,50 @@
 .finder-row { display: flex; align-items: center; gap: 16px; height: 32px; padding: 0 8px; border-radius: 6px; cursor: pointer } .finder-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .finder-row small { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--soft) }
 .finder-row[aria-selected="true"] { background: var(--sel) }
 
+/* Outside of a project: the same desk, with the projects lying on it */
+[data-look="new"] .shell { background: var(--table) }
+[data-look="new"] .banner { height: 36px; background: var(--well); border: 0; color: var(--text); font-size: 14px } [data-look="new"] .banner-close { top: 4px; right: 16px; width: 28px; height: 28px; color: var(--soft) }
+[data-look="new"] .banner-link { height: 36px } [data-look="new"] .banner-link .flag { margin: 0 } [data-look="new"] .skip-link { background: var(--accent); color: var(--on-accent); font-size: 14px; border-radius: 8px }
+.top-home { display: flex; align-items: center; gap: 12px; font-size: 15px; border-radius: 6px; color: var(--text); --bg: var(--table) } .top-home svg { width: 24px; height: 24px; color: var(--accent) }
+.top .new { justify-content: center } .top > .menu:has(> .new) { justify-self: end }
+[data-look="new"] .sidebar { width: 248px; margin-left: 20px; padding: 4px 0 12px; background: none }
+[data-look="new"] .side-top { scrollbar-width: thin } [data-look="new"] .side-item { height: 32px; padding: 0 12px; border-radius: 8px } [data-look="new"] .side-item:hover { background: var(--well) } [data-look="new"] .side-item[aria-current] { background: var(--sel); color: var(--text) }
+[data-look="new"] .side-item small { font-size: 14px; font-weight: 400; color: var(--soft) } [data-look="new"] .side-item .dot { width: 8px; height: 8px; margin: 0 }
+[data-look="new"] .side-tag > a { padding-right: 12px } [data-look="new"] .side-tag > .menu { right: 4px } [data-look="new"] .side-tag > .menu > button { opacity: 0 } [data-look="new"] .side-tag:is(:hover, :focus-within) > .menu > button { opacity: 1 } [data-look="new"] .side-tag:is(:hover, :focus-within) small { opacity: 0 }
+.side-title { display: flex; align-items: center; justify-content: space-between; height: 28px; margin: 24px 0 4px; padding: 0 4px 0 12px } .side-title h2 { margin: 0; font-size: 13px; font-weight: 500; color: var(--soft) }
+[data-look="new"] .side-title .icon-button:hover { background: var(--sel) } [data-look="new"] .side-hint { padding: 0 12px; color: var(--soft); font-size: 13px }
+.side-ends { flex: none; display: flex; gap: 4px; padding-top: 8px } .side-ends > a, .side-ends > .menu > button { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 8px; color: var(--soft) } .side-ends > a:hover, .side-ends > .menu > button:is(:hover, [aria-expanded="true"]) { background: var(--well) } .side-ends > a[aria-current] { background: var(--sel); color: var(--text) }
+[data-look="new"] .right-side { background: none } [data-look="new"] .page { padding: 4px 20px 32px } [data-look="new"] .storage { margin: 0 20px 12px; padding: 8px 16px; border-radius: 8px }
+.shelf-head { display: flex; align-items: center; gap: 12px; min-height: 32px; margin-bottom: 24px } .shelf-head h1, [data-look="new"] .head h1 { flex: 1; min-width: 0; font-size: 22px; line-height: 32px; font-weight: 600; overflow-wrap: anywhere }
+[data-look="new"] .bulk { height: 32px } [data-look="new"] .shelf-head .phone-sort { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 6px; font-size: 14px; color: var(--soft) } [data-look="new"] .shelf-head .phone-sort:is(:hover, [aria-expanded="true"]) { background: var(--well) }
+.shelf-how { display: flex; margin-right: -5px } [data-look="new"] .shelf-how [aria-pressed="true"] { color: var(--text) } [data-look="new"] .shelf-how .icon-button:hover { background: var(--well) }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 32px 28px }
+.shelf li { position: relative; min-width: 0 }
+.cover { aspect-ratio: 210 / 297; overflow: hidden; border-radius: 4px; background: var(--well) } .cover img { display: block; width: 100%; background: #fff } .cover:has(img:only-child) { background: #fff; box-shadow: var(--lift) } .cover:has(img + img) { background: none } .cover:has(img + img) img { border-radius: 4px; box-shadow: var(--lift) } .cover img + img { margin-top: 12px }
+.cover.none { display: grid; justify-items: center; align-content: start; padding: 26% 12% 0; border: 1px solid var(--hair); color: var(--soft); text-align: center } .cover span { max-width: 100%; font: 18px/24px "CMU Serif", serif; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden }
+/* The name is the link, and reaches over the whole card. */
+.shelf-name { display: flex; align-items: flex-start; gap: 4px; margin-top: 12px } .shelf-name > :first-child { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .shelf-name > :first-child::after { content: ""; position: absolute; inset: 0; border-radius: 4px }
+.shelf-name > :first-child:focus-visible { outline: 0 } .shelf-name > :first-child:focus-visible::after { outline: 2px solid var(--link); outline-offset: 4px }
+.shelf li:hover .cover { box-shadow: 0 0 0 1px var(--field) } .shelf li[data-on] .cover { box-shadow: 0 0 0 2px var(--accent) }
+.shelf .menu, .shelf .chip, .shelf input { position: relative; z-index: 1 } .shelf .menu:has(.menu-list) { z-index: 5 } .shelf .shelf-name .menu { margin: -4px -4px -4px 0 }
+.shelf .shelf-name .menu > button, .shelf input { opacity: 0 } .shelf li:is(:hover, :focus-within, [data-on]) :is(.shelf-name .menu > button, input), .shelf[data-picking] input { opacity: 1 }
+.shelf input[type="checkbox"] { position: absolute; left: 12px; top: 12px; width: 20px; height: 20px; margin: 0; background-color: var(--sheet) }
+.shelf-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; color: var(--soft) } .shelf-more small { font-size: 13px } .shelf-more .chip { margin: 0; padding: 0; background: none; font-size: 13px } .shelf-more .chip:hover { text-decoration: underline } .shelf-more .chip .dot { margin-left: 0 }
+@media (hover: none) { .shelf .shelf-name .menu > button, .shelf input { opacity: 1 } }
+/* The list and the other pages */
+[data-look="new"] .page .card { padding: 8px; border: 0; border-radius: 6px; background: var(--sheet); box-shadow: var(--lift) } [data-look="new"] .list { background: var(--sheet); border-radius: 6px; box-shadow: var(--lift); padding: 4px 8px } [data-look="new"] .list :is(th, td) { padding: 10px 8px } [data-look="new"] .list :is(th button, th) { font-weight: 500; color: var(--soft) }
+[data-look="new"] .list .c-title > :first-child { font-weight: 600 } [data-look="new"] .list .c-owner { width: 12% } [data-look="new"] .list th button { white-space: nowrap } [data-look="new"] .list th :is(.icon, svg) { display: inline-block; vertical-align: middle } [data-look="new"] .list .c-check { padding: 10px 0 10px 8px } [data-look="new"] .list .c-actions { padding-block: 0; color: var(--soft) } [data-look="new"] .list .c-actions > div { top: 0 } [data-look="new"] .chip { background: var(--well) } [data-look="new"] .shelf .chip { background: none }
+[data-look="new"] .phone-list { background: var(--sheet); border-radius: 6px; box-shadow: var(--lift) } [data-look="new"] .phone-list small { color: var(--soft) } [data-look="new"] .phone-list li > div:first-child { max-width: none; min-width: 0 }
+[data-look="new"] .head { min-height: 32px; margin-bottom: 24px; padding: 0; gap: 8px } [data-look="new"] .cards { gap: 28px } [data-look="new"] .cards button { padding: 16px 16px 20px; border: 0; border-radius: 6px; background: var(--sheet); box-shadow: var(--lift) } [data-look="new"] .cards button:hover { box-shadow: 0 0 0 1px var(--field) } [data-look="new"] .thumb { border: 1px solid var(--hair) }
+[data-look="new"] .empty { color: var(--soft) }
+
 @media (max-width: 991.98px) {
   .top { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; padding: 0 12px } .top-find { width: 40px; height: 40px; justify-content: center } .top-find > :is(span, kbd) { display: none } .top-name { height: 40px } .top > .button { height: 40px }
   [data-look="new"] .panes { padding: 0 12px } [data-look="new"] .views { padding: 0 12px 8px; background: none } [data-look="new"] .views button { height: 36px } [data-look="new"] .views button:not([aria-pressed="true"]) { color: var(--soft) }
   [data-look="new"] .side { font-size: 14px } [data-look="new"] .tree-files li, [data-look="new"] .outline button { height: 44px; line-height: 44px } [data-look="new"] .tab-close { opacity: 1 } [data-look="new"] .tab-name { padding-right: 24px } [data-look="new"] .tab-close { right: 2px }
   [data-look="new"] .preview .desk { margin-right: -12px } [data-look="new"] .status > button, .status > .menu > button { height: 36px } .status .mini { width: 36px }
+}
+@media (max-width: 767.98px) {
+  [data-look="new"] .page { padding: 4px 12px 24px } .shelf-head { flex-wrap: wrap; gap: 4px 8px; margin-bottom: 16px } .shelf-head h1 { flex-basis: 100% } .shelf-head .menu:has(> .phone-sort) { margin: 0 auto 0 -8px } .shelf { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 24px 16px } [data-look="new"] .shelf-head .icon-button { width: 36px; height: 36px }
 }
 @media print { [data-look="new"] .slot { border-radius: 0 } [data-look="new"] .sheet .here { background: none; box-shadow: none } .status, .top { display: none } }

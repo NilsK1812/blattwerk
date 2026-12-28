@@ -300,8 +300,7 @@ export function setPrefs(p: Partial<Prefs>) {
 export const getData = () => data
 export const useData = () => useSyncExternalStore(subscribe, () => data)
 export const usePrefs = () => useSyncExternalStore(subscribe, () => prefs)
-/** shortcut: the overview is still the classic one, so only an open project has the new look. Goes when the overview has its own. */
-export const useNew = () => usePrefs().look === 'new' && location.hash.startsWith('#/project/')
+export const useNew = () => usePrefs().look === 'new'
 export const useStorageFailed = () => useSyncExternalStore(subscribe, () => failed)
 export const usePending = () => useSyncExternalStore(subscribe, () => pending)
 

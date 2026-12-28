@@ -2,16 +2,16 @@ import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState,
 import { CaretLeftIcon, CaretRightIcon, CheckCircleIcon, CodeIcon, FileIcon, FileTextIcon, FolderIcon, ImageIcon, ListBulletsIcon, XIcon } from '@phosphor-icons/react'
 import 'katex/dist/katex.min.css'
 import './paper.css'
-import { getData, mainFile, update, patchProjects, setPrefs, settled, useData, useNew, usePending, usePrefs, type FileEntry, type Project } from './store'
+import { getData, mainFile, update, patchProjects, settled, useData, useNew, usePending, usePrefs, type FileEntry, type Project } from './store'
 import { useT } from './i18n'
-import { AskDialog, Dialog, Icon, Leaf, Menu, Note as Told, useMedia, type Item } from './ui'
-import { LookSetting, StorageWarning, ThemeSwitch } from './Shell'
+import { AskDialog, Dialog, Icon, Leaf, Menu, useMedia, type Item } from './ui'
+import { About, appMenus, LanguageSetting, LookSetting, StorageWarning, ThemeSwitch } from './Shell'
 import CodeArea, { type CodeApi, type Jump, type Placed, type Trace } from './CodeArea'
 import { Preview, type Here, type PreviewApi } from './Preview'
 import { render, type Note } from './latex/render'
 import { explain, progress, type Built, type Step, type TexNote } from './tex'
 import { downloadZip, readFile } from './latex/convert'
-import { barless, command, mac, useCommand } from './mac'
+import { mac, useCommand } from './mac'
 import { DefaultPlace, MoveProject, useReveal } from './Places'
 import { goodName, sameName } from './names'
 import { rootOf } from './latex/project'
@@ -22,9 +22,9 @@ import { GrammarPanel, GrammarSettings, useGrammar } from './Grammar'
 import type { Check } from './checker'
 import { languageOf, type Hit } from './latex/prose'
 import { join, Lookup, type Target } from './Lookup'
-import { Finder, linesWith, type Command } from './Finder'
+import { asCommands, FindButton, Finder, linesWith, useFind, type Row } from './Finder'
+import { forget } from './Cover'
 import { before, type Place } from './latex/place'
-import { version } from '../package.json'
 import { figures, onlyPictures, packageAt, placePictures, takePicture, type Picture } from './pictures'
 
 /** Only the app keeps earlier versions, so a browser never loads this part. */
@@ -62,7 +62,8 @@ function Splitter({ label, value, onMove, down = false, children }: { label: str
 /** One request for a PDF. */
 interface Job { run: Promise<'done' | 'failed' | 'cancelled'>; again: boolean; live: boolean }
 
-export default function Editor({ project, pdf }: { project: Project; pdf: boolean }) {
+/** `at`: a line that was found in the overview. */
+export default function Editor({ project, pdf, at }: { project: Project; pdf: boolean; at?: { file: string; line: number } }) {
   const t = useT()
   const { library } = useData()
   const { theme, lang } = usePrefs()
@@ -70,14 +71,14 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   const small = useMedia('(max-width: 991.98px)')
   /** The new interface. Both are this one component, so that nothing that is open or under way starts again when it changes. */
   const fresh = useNew(), sideKey = fresh ? 'room' as const : 'side' as const, splitKey = fresh ? 'share' as const : 'split' as const
-  const [current, setCurrent] = useState(() => mainFile(project.files)?.name ?? project.files[0]?.name ?? '')
+  const [current, setCurrent] = useState(() => project.files.find((f) => f.name === at?.file)?.name ?? mainFile(project.files)?.name ?? project.files[0]?.name ?? '')
   const [tabs, setTabs] = useState<string[]>([current])
   const [view, setView] = useState<View>('both')
   const [side, setSide] = useState<Side>('files')
   const [dims, setDims] = useState(kept)
   const [folded, setFolded] = useState({ files: false, outline: false })
   const [query, setQuery] = useState('')
-  const [jump, setJump] = useState<Jump | null>(null)
+  const [jump, setJump] = useState<Jump | null>(at ? { line: at.line, n: 1 } : null)
   const [showNotes, setShowNotes] = useState(false)
   const [ask, setAsk] = useState<Ask>(null)
   const [spot, setSpot] = useState<Place>({ from: 0, to: 0 })
@@ -124,7 +125,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
     const got = await mac!.compile(project.id, from.main).catch(() => ({ state: 'failed' as const, notes: [{ file: from.main, line: 0, kind: from.main ? 'start' as const : 'nomain' as const, raw: '', error: true }], built: undefined }))
     if (got.state === 'cancelled') return got.state
     setFound(got.notes)
-    if (got.built) { setMade(got.built); madeOf.current = from }
+    if (got.built) { forget(project.id); setMade(got.built); madeOf.current = from }
     return got.state
   }
   /** Asked again while LaTeX is still busy, it runs once more afterwards, with the newest text. */
@@ -231,9 +232,8 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   }
   const zip = () => void downloadZip(project.title, [project])
   useEffect(() => {
-    if (!pdf) return
-    history.replaceState(null, '', `#/project/${project.id}`)
-    void print()
+    if (pdf || at) history.replaceState(null, '', `#/project/${project.id}`)
+    if (pdf) void print()
   }, [])
 
   const taken = (name: string, own = '') => (name !== own && project.files.some((f) => f.name !== own && sameName(f.name, goodName(name))) ? t('A file with this name already exists.') : '')
@@ -323,14 +323,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   useCommand('lookup', () => setAsk({ kind: 'lookup' }))
   const hits = useMemo(() => (side === 'search' ? linesWith(project.files, query, 200) : []), [query, side, project.files])
   const find = () => setAsk({ kind: 'find' })
-  useCommand('palette', find)
-  useEffect(() => {
-    // The app has this key in its menu.
-    if (!fresh || mac) return
-    const f = (e: KeyboardEvent) => { if ((/Mac|iP/.test(navigator.platform) ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); find() } }
-    addEventListener('keydown', f)
-    return () => removeEventListener('keydown', f)
-  }, [fresh])
+  useFind(fresh, find)
 
   const type = (text: string) => () => code.current?.insert(text)
   const wrap = (a: string, b = '}') => () => code.current?.wrap(a, b)
@@ -365,20 +358,11 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
     const more = (name: string, ...items: Item[]) => menus.find(([n]) => n === name)![1].push({ kind: 'line' }, ...items)
     if (mac) more('View', { label: t('PDF from LaTeX'), selected: real, onPick: () => setDims({ ...dims, real: true }) }, { label: t('Quick preview'), selected: !real, onPick: () => setDims({ ...dims, real: false }) })
     more('View', { label: t('Notes'), onPick: () => setShowNotes(!showNotes) })
-    // What stands only in the menu bar elsewhere
-    if (barless) {
-      more('File', { label: t('New project'), onPick: () => command('new') }, { label: t('Open folder…'), onPick: () => command('openFolder') }, { label: t('Export backup (.zip)'), onPick: () => command('export') }, { label: t('Import backup (.zip)'), onPick: () => command('restore') }, { kind: 'line' }, { label: t('Exit'), onPick: () => void mac!.menu('quit') })
-      more('View', { label: t('Everything larger'), onPick: () => void mac!.menu('zoomIn') }, { label: t('Everything smaller'), onPick: () => void mac!.menu('zoomOut') }, { label: t('Usual size'), onPick: () => void mac!.menu('zoomReset') }, { kind: 'line' }, { label: t('Full screen on or off'), onPick: () => void mac!.menu('fullscreen') }, { label: t('Minimize'), onPick: () => void mac!.menu('minimize') })
-      more('Help', { label: t('Licenses'), onPick: () => void mac!.menu('licenses') }, { label: t('About Blattwerk'), onPick: () => setAsk({ kind: 'about' }) })
-    }
+    for (const [name, items] of appMenus(t, () => setAsk({ kind: 'about' }))) more(name, ...items)
   }
   const settings: Item = { label: t('Settings'), onPick: () => setAsk({ kind: 'settings' }) }
   const allMenus: Item[] = [...projectItems, { kind: 'line' }, ...menus.map(([label, items]): Item => ({ label: t(label), sub: items })), { kind: 'line' }, settings]
-  /** Everything that stands in a menu can be found by its name too. */
-  const commands = (): Command[] => [
-    { group: t('View'), label: t('Create PDF'), run: () => void compile() }, ...(step ? [{ group: t('View'), label: t('Cancel'), run: stop }] : []), { group: t('File'), label: t('Settings'), run: () => setAsk({ kind: 'settings' }) },
-    ...menus.flatMap(([group, items]) => items.flatMap((x) => (x.kind === 'line' || x.kind === 'head' || x.disabled ? [] : [{ group: t(group), label: x.label, run: () => { if (x.href) location.hash = x.href; else x.onPick?.() } }]))),
-  ]
+  const commands = (): Row[] => asCommands([[t('View'), [{ label: t('Create PDF'), onPick: () => void compile() }, ...(step ? [{ label: t('Cancel'), onPick: stop }] : [])]], [t('File'), [settings]], ...menus.map(([group, items]): [string, Item[]] => [t(group), items])])
   const views: [View, string, ReactNode][] = [['files', t('Files'), <FolderIcon size={18} />], ['code', t('Code'), <CodeIcon size={18} />], ['preview', t('Preview'), <FileTextIcon size={18} />]]
   const move = (key: 'side' | 'room' | 'split' | 'share' | 'outline') => (d: number) => setDims((x) => {
     const full = panes.current!, wide = full.querySelector('.source')!.getBoundingClientRect().width + full.querySelector('.preview')!.getBoundingClientRect().width
@@ -438,8 +422,6 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
   )
   const showSide = small || side !== null
 
-  const key = (k: string) => (/Mac|iP/.test(navigator.platform) ? `⌘${k}` : `${mac ? 'Ctrl' : t('Ctrl')}+${k}`)
-
   return (
     <div className={`editor show-${mode}`}>
       {fresh ? (
@@ -448,7 +430,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
             <a className="top-logo" href="#/" aria-label={t('Back to your projects')} title={t('Back to your projects')}><Leaf /></a>
             <h1><Menu className="top-name" items={allMenus}><span>{project.title}</span><Icon name="chevron" /></Menu></h1>
           </div>
-          <button type="button" className="top-find" title={t('Find a file, command or text')} onClick={find}><Icon name="search" /><span>{t('Find a file, command or text')}</span><kbd>{key('K')}</kbd></button>
+          <FindButton hint={t('Find a file, command or text')} onClick={find} />
           {step ? <button type="button" className="button plain" onClick={stop}>{t('Cancel')}</button> : <button type="button" className="button" onClick={() => void compile()}>{t('Create PDF')}</button>}
         </header>
       ) : <header className="bar">
@@ -586,8 +568,12 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
           <p>{t('This picture can not be read or is larger than 50 MB. PNG, JPEG, PDF, GIF, WebP and SVG work.')}</p>
         </Dialog>
       )}
-      {ask?.kind === 'find' && <Finder files={sorted} commands={commands()} onFile={(name) => { show(name); setJump(null); if (mode === 'preview' || small) setView(small ? 'code' : 'both') }} onLine={goto} onAll={small ? undefined : (q) => { setQuery(q); setSide('search') }} onClose={() => setAsk(null)} />}
-      {ask?.kind === 'about' && <Told title="Blattwerk" text={`${t('Version')} ${version}. ${t('Your LaTeX writing space')}.`} onClose={() => setAsk(null)} />}
+      {ask?.kind === 'find' && (
+        <Finder hint={t('Find a file, command or text')} commands={commands()} onAll={small ? undefined : (q) => { setQuery(q); setSide('search') }} onClose={() => setAsk(null)}
+          things={sorted.map((f) => ({ group: t('Files'), label: f.name, run: () => { show(f.name); setJump(null); if (mode === 'preview' || small) setView(small ? 'code' : 'both') } }))}
+          text={(q, most) => linesWith(project.files, q, most).map((l) => ({ group: t('Text'), label: l.text, more: `${l.file}, ${l.line}`, run: () => goto(l.file, l.line) }))} />
+      )}
+      {ask?.kind === 'about' && <About onClose={() => setAsk(null)} />}
       {ask?.kind === 'history' && mac && <Suspense><History project={project} onRestore={bringBack} onClose={() => setAsk(null)} /></Suspense>}
       {reveal.node}
       {ask?.kind === 'move' && <MoveProject project={project} onClose={() => setAsk(null)} />}
@@ -599,7 +585,7 @@ export default function Editor({ project, pdf }: { project: Project; pdf: boolea
           <div className="setting"><span>{t('Theme')}</span><ThemeSwitch name="editor-theme" key={theme} /></div>
           <LookSetting />
           <div className="setting"><span>{t('Auto compile')}</span><input type="checkbox" checked={dims.auto} aria-label={t('Auto compile')} onChange={(e) => setDims({ ...dims, auto: e.target.checked })} /></div>
-          <div className="setting"><span>{t('Language')}</span><span><button type="button" className="text-button" onClick={() => setPrefs({ lang: 'de' })}>Deutsch</button> · <button type="button" className="text-button" onClick={() => setPrefs({ lang: 'en' })}>English</button></span></div>
+          <LanguageSetting />
           {mac && <>
             <label className="setting"><span>{t('Indentation of the code')}</span><select value={dims.indent} onChange={(e) => setDims({ ...dims, indent: INDENTS.find((x) => String(x) === e.target.value)! })}>{INDENTS.map((x) => <option key={x} value={x}>{x === 'tab' ? t('Tab') : `${x} ${t('spaces')}`}</option>)}</select></label>
             <label className="setting"><span>{t('Break long lines')}</span><select value={dims.wrap} onChange={(e) => setDims({ ...dims, wrap: WRAPS.find((x) => String(x) === e.target.value)! })}>{WRAPS.map((x) => <option key={x} value={x}>{x ? `${x} ${t('characters')}` : t('Off')}</option>)}</select></label>

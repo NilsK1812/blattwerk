@@ -44,6 +44,7 @@ function App() {
   const systemDark = useMedia('(prefers-color-scheme: dark)')
   // A project whose folder is missing since the start has nothing to show yet.
   const project = route === 'project' ? projects.find((p) => p.id === arg && !(p.away && !p.files.length)) : undefined
+  const found = /^(.+):(\d+)$/.exec(extra)
   const page = !arg && ['library', 'templates', 'help'].includes(route)
   const list = route === 'list' && !extra && (arg === 'trash' || VIEWS.some((v) => v.id === arg) || tags.some((x) => `tag-${x.id}` === arg))
   // Whatever leads nowhere shows the overview, and the address says so too.
@@ -55,7 +56,7 @@ function App() {
   useEffect(() => { document.documentElement.lang = lang }, [lang])
   useEffect(() => { document.title = project ? project.title : lang === 'de' ? 'Deine Projekte - Blattwerk, LaTeX-Editor' : 'Your projects - Blattwerk, LaTeX Editor' }, [project, lang])
 
-  if (project) return <Suspense fallback={<p className="loading" role="status">{t('Loading')}…</p>}><Editor key={project.id} project={project} pdf={extra === 'pdf'} /></Suspense>
+  if (project) return <Suspense fallback={<p className="loading" role="status">{t('Loading')}…</p>}><Editor key={project.id} project={project} pdf={extra === 'pdf'} at={found ? { file: found[1], line: Number(found[2]) } : undefined} /></Suspense>
   if (page && route === 'library') return <Shell at="library"><Library /></Shell>
   if (page && route === 'templates') return <Shell at="templates"><Templates /></Shell>
   if (page && route === 'help') return <Shell at="help"><Help /></Shell>

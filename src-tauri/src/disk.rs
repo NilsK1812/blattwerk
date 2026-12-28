@@ -81,6 +81,7 @@ pub struct Change { name: String, was: Option<Entry>, now: Option<Entry> }
 pub struct Changed { id: String, meta: Map<String, Value>, tags_on: Vec<String>, tags_off: Vec<String>, files: Vec<Change> }
 #[derive(Default, Deserialize)]
 pub struct Patch { added: Vec<Added>, gone: Vec<String>, changed: Vec<Changed>, tags: Option<Vec<Tag>>, library: Option<String> }
+impl Patch { pub fn fewer(&self) -> bool { !self.gone.is_empty() } }
 
 /// Why something did not work, in the words of `Problem` and `No` in src/mac.ts.
 #[derive(Debug)]

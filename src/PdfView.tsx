@@ -1,13 +1,11 @@
 /** Shows the real PDF page by page. Only pages near the window are drawn, and an old page stays until the new one is ready. */
-// The form for older browsers: with Tauri the page runs in the one of the system, and that can be some years behind.
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react'
-import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import worker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import { TextLayer, type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { openPdf } from './pdf'
 import type { Here, PreviewApi } from './Preview'
 import type { Built, Sync } from './tex'
 import { areasOn, type Area } from './latex/place'
 
-GlobalWorkerOptions.workerSrc = worker
 /** Points in the PDF to the pixels of the page at 100 %. */
 export const PX = 96 / 72
 /** More pixels than this per page would only cost memory. */
@@ -70,7 +68,7 @@ export default function PdfView({ built, scale, desk, api, here, onSize, onGoto 
   useEffect(() => {
     let live = true
     // pdf.js takes the bytes away, so it gets a copy.
-    const task = getDocument({ data: built.pdf.slice(), wasmUrl: new URL('pdf/wasm/', document.baseURI).href, standardFontDataUrl: new URL('pdf/fonts/', document.baseURI).href })
+    const task = openPdf(built.pdf.slice())
     void (async () => {
       const doc = await task.promise, pages = await Promise.all(Array.from({ length: doc.numPages }, (_, i) => doc.getPage(i + 1)))
       if (!live) return

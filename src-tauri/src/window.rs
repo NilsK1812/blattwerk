@@ -75,7 +75,7 @@ fn pdf_name(title: &str) -> String {
 
 // ---- Menu bar
 /// What works everywhere. All the rest needs an open project.
-const ALWAYS: &[&str] = &["settings", "new", "openFolder", "export", "restore", "finder", "undo", "redo", "zoomReset", "zoomIn", "zoomOut", "help", "licenses", "quit", "minimize", "fullscreen"];
+const ALWAYS: &[&str] = &["settings", "new", "openFolder", "export", "restore", "palette", "finder", "undo", "redo", "zoomReset", "zoomIn", "zoomOut", "help", "licenses", "quit", "minimize", "fullscreen"];
 fn enabled(name: &str, at: &str, formattable: bool) -> bool {
     let inside = at.strip_prefix("#/project/").is_some_and(|x| !x.is_empty());
     ALWAYS.contains(&name) || match name { "lookup" => inside || at.starts_with("#/library"), "format" => inside && formattable, _ => inside }
@@ -378,9 +378,9 @@ pub mod mac {
 #[test]
 fn names_and_menu() {
     for (title, want) in [("Größe: 1/2", "Größe_ 1_2.pdf"), ("..", "Blattwerk.pdf"), ("a\nb", "a_b.pdf")] { assert_eq!(pdf_name(title), want) }
-    for (name, at, f, want) in [("new", "", false, true), ("pdf", "#/", false, false), ("pdf", "#/project/a", false, true), ("pdf", "#/project/", false, false), ("format", "#/project/a", false, false), ("format", "#/project/a", true, true), ("lookup", "#/library", false, true)] { assert_eq!(enabled(name, at, f), want, "{name} {at}") }
+    for (name, at, f, want) in [("new", "", false, true), ("palette", "#/", false, true), ("pdf", "#/", false, false), ("pdf", "#/project/a", false, true), ("pdf", "#/project/", false, false), ("format", "#/project/a", false, false), ("format", "#/project/a", true, true), ("lookup", "#/library", false, true)] { assert_eq!(enabled(name, at, f), want, "{name} {at}") }
     // Every command of the menu is one the page knows.
-    let (own, page) = (include_str!("window.rs"), [include_str!("../../src/Editor.tsx"), include_str!("../../src/Projects.tsx"), include_str!("../../src/Places.tsx"), include_str!("../../src/Backup.tsx"), include_str!("../../src/Pages.tsx"), include_str!("../../src/Shell.tsx")].concat());
+    let (own, page) = (include_str!("window.rs"), [include_str!("../../src/Editor.tsx"), include_str!("../../src/Projects.tsx"), include_str!("../../src/NewProject.tsx"), include_str!("../../src/Finder.tsx"), include_str!("../../src/Places.tsx"), include_str!("../../src/Backup.tsx"), include_str!("../../src/Pages.tsx"), include_str!("../../src/Shell.tsx")].concat());
     let names: Vec<&str> = own.split(" go(\"").flat_map(|x| x.split("&go(\"")).skip(1).filter_map(|x| match x.split('"').collect::<Vec<_>>()[..] { [_, ", ", _, ", ", name, ..] => Some(name), _ => None }).collect();
     assert!(names.len() > 25, "{names:?}");
     for n in names { assert!(page.contains(&format!("useCommand('{n}'")) || ["finder", "licenses", "help", "zoomIn", "zoomOut", "zoomReset", "quit", "minimize", "fullscreen"].contains(&n), "{n}") }

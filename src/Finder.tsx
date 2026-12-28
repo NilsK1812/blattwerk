@@ -1,7 +1,8 @@
-/** One field for everything in a project: its files, every command, and the text itself. */
+/** One field for everything: files or projects, every command, and the text itself. */
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useT } from './i18n'
-import { Icon } from './ui'
+import { Icon, type Item } from './ui'
+import { keyName, mac, useCommand } from './mac'
 import type { FileEntry } from './store'
 
 export interface Line { file: string; line: number; text: string }
@@ -12,13 +13,30 @@ export function linesWith(files: FileEntry[], what: string, most: number): Line[
   return out
 }
 
-export interface Command { group: string; label: string; run: () => void }
-interface Row { group: string; label: string; more?: string; run: () => void }
+export interface Row { group: string; label: string; more?: string; run: () => void }
+/** Everything that stands in a menu can be found by its name too. */
+export const asCommands = (menus: [string, Item[]][]): Row[] => menus.flatMap(([more, items]) => items.flatMap((x) => (x.kind === 'line' || x.kind === 'head' || x.disabled || x.sub ? [] : [{ group: '', more, label: x.label, run: () => { if (x.href) location.hash = x.href; else x.onPick?.() } }])))
+/** Opens it from the menu of the app, or in a browser with the key itself. */
+export function useFind(on: boolean, open: () => void) {
+  useCommand('palette', open)
+  useEffect(() => {
+    if (!on || mac) return
+    const f = (e: KeyboardEvent) => { if ((/Mac|iP/.test(navigator.platform) ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); open() } }
+    addEventListener('keydown', f)
+    return () => removeEventListener('keydown', f)
+  }, [on])
+}
+/** The field at the top that opens it. */
+export function FindButton({ hint, onClick }: { hint: string; onClick: () => void }) {
+  return <button type="button" className="top-find" title={hint} onClick={onClick}><Icon name="search" /><span>{hint}</span><kbd>{keyName('K')}</kbd></button>
+}
 const FEW = 30
 
-export function Finder({ files, commands, onFile, onLine, onAll, onClose }: {
-  files: FileEntry[]; commands: Command[]; onFile: (name: string) => void; onLine: (file: string, line: number) => void
-  /** Shows every line that was found in the panel on the left. Small windows have none, so more of them stand here. */
+export function Finder({ hint, things, commands, text: search, onAll, onClose }: {
+  hint: string
+  /** What stands first: files, or projects. */
+  things: Row[]; commands: Row[]; text: (what: string, most: number) => Row[]
+  /** Shows every line that was found in the panel on the left. Where there is none, more of them stand here. */
   onAll?: (what: string) => void; onClose: () => void
 }) {
   const t = useT()
@@ -27,14 +45,14 @@ export function Finder({ files, commands, onFile, onLine, onAll, onClose }: {
   useEffect(() => { if (!box.current!.open) box.current!.showModal() }, [])
   const rows = useMemo<Row[]>(() => {
     const words = what.toLowerCase().split(/\s+/).filter(Boolean), fits = (s: string) => words.every((w) => s.toLowerCase().includes(w))
-    const lines = what.trim().length > 1 ? linesWith(files, what, onAll ? FEW + 1 : 200) : []
+    const lines = what.trim().length > 1 ? search(what, onAll ? FEW + 1 : 200) : []
     return [
-      ...files.filter((f) => fits(f.name)).slice(0, words.length ? FEW : 6).map((f) => ({ group: t('Files'), label: f.name, run: () => onFile(f.name) })),
-      ...commands.filter((c) => fits(`${c.group} ${c.label}`)).map((c) => ({ group: t('Commands'), label: c.label, more: c.group, run: c.run })),
-      ...(onAll ? lines.slice(0, FEW) : lines).map((l) => ({ group: t('Text'), label: l.text, more: `${l.file}, ${l.line}`, run: () => onLine(l.file, l.line) })),
+      ...things.filter((x) => fits(x.label)).slice(0, words.length ? FEW : 6),
+      ...commands.filter((x) => fits(`${x.more} ${x.label}`)).map((x) => ({ ...x, group: t('Commands') })),
+      ...(onAll ? lines.slice(0, FEW) : lines),
       ...(onAll && lines.length > FEW ? [{ group: t('Text'), label: t('Show all matches'), run: () => onAll(what) }] : []),
     ]
-  }, [what, files, commands])
+  }, [what, things, commands])
   const now = Math.min(at, rows.length - 1)
   useEffect(() => { list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }) }, [now, rows])
   // Closed first, so that a command can put the cursor where it belongs.
@@ -43,7 +61,7 @@ export function Finder({ files, commands, onFile, onLine, onAll, onClose }: {
     <dialog ref={box} className="finder" aria-label={t('Search')} onClose={() => { if (!gone.current) onClose() }} onPointerDown={(e) => { if (e.target === box.current) box.current.close() }}>
       <div className="finder-field">
         <Icon name="search" />
-        <input autoFocus type="text" role="combobox" aria-expanded aria-controls={id} aria-activedescendant={now >= 0 ? `${id}-${now}` : undefined} aria-label={t('Find a file, command or text')} placeholder={t('Find a file, command or text')} spellCheck={false} value={text}
+        <input autoFocus type="text" role="combobox" aria-expanded aria-controls={id} aria-activedescendant={now >= 0 ? `${id}-${now}` : undefined} aria-label={hint} placeholder={hint} spellCheck={false} value={text}
           onChange={(e) => { setText(e.target.value); setAt(0) }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return

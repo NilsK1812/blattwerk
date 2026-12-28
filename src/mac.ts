@@ -52,6 +52,8 @@ export interface Bridge {
   onGrammar(run: (s: GrammarState) => void): () => void
   /** Tells the menu bar whether the open file can be formatted. */
   formattable(on: boolean): Promise<void>
+  /** Only its pages, for the overview. Nothing if there is none. */
+  pages(id: string): Promise<Uint8Array | null>
   /** The last PDF of a project that worked. */
   lastPdf(id: string, main: string): Promise<Built | null>
   /** Asks where to save that PDF. `old` says that it no longer fits the text; then the person is asked first. */
@@ -89,6 +91,9 @@ export const mac: Bridge | undefined = (globalThis as { blattwerk?: Bridge }).bl
 
 /** Outside of the Mac the new interface has all menus in the page. */
 export const barless = !!mac && !/^mac/i.test(navigator.platform)
+
+/** A key together with the one for commands. */
+export const keyName = (k: string) => (/Mac|iP/.test(navigator.platform) ? `⌘${k}` : `${mac || document.documentElement.lang !== 'de' ? 'Ctrl' : 'Strg'}+${k}`)
 
 // ---- Commands from the menu bar
 /** Does the same as the menu bar. */

@@ -81,7 +81,14 @@ fn scan(app: Here) -> Outcome { app.disk.lock().unwrap().scan() }
 #[tauri::command(async)]
 fn file(app: Here, id: &str, name: &str) -> Option<Entry> { app.disk.lock().unwrap().file(id, name) }
 #[tauri::command(async)]
-fn save(app: Here, patch: Patch) -> Answer<Outcome> { let spots = app.spots.lock().unwrap().clone(); app.disk.lock().unwrap().save(patch, &spots).map_err(|e| e.kind()) }
+fn save(app: Here, patch: Patch) -> Answer<Outcome> {
+    let (spots, fewer) = (app.spots.lock().unwrap().clone(), patch.fewer());
+    let mut d = app.disk.lock().unwrap();
+    let out = d.save(patch, &spots).map_err(|e| e.kind())?;
+    // Their PDFs, and with them the pictures in the overview, go at once. Under the lock, so that no new project can come in between.
+    if fewer && out.problem.is_none() { app.tex.tidy(&d.ids()) }
+    Ok(out)
+}
 #[tauri::command(async)]
 fn prefs(handle: AppHandle, app: Here, prefs: Value) -> Answer<()> {
     let mut new = taken(&prefs);
@@ -124,7 +131,7 @@ fn shift(handle: AppHandle, app: Here, id: &str, into: &str) -> Answer<Outcome> 
 #[tauri::command(async)]
 fn stop_move(app: Here) { app.halt.store(true, SeqCst) }
 #[tauri::command(async)]
-fn leave(app: Here, ids: Vec<String>) -> Outcome { app.disk.lock().unwrap().leave(&ids) }
+fn leave(app: Here, ids: Vec<String>) -> Outcome { let mut d = app.disk.lock().unwrap(); let out = d.leave(&ids); if out.problem.is_none() { app.tex.tidy(&d.ids()) } out }
 #[tauri::command(async)]
 fn reveal(app: Here, id: &str) -> bool { app.disk.lock().unwrap().folder_of(id).is_some_and(|d| window::own::reveal(&d)) }
 

@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArchiveIcon, BookBookmarkIcon, CaretDownIcon, CaretUpIcon, DotsThreeVerticalIcon, FilesIcon, DesktopIcon, MoonIcon, PlusIcon,
-  QuestionIcon, SignOutIcon, SunIcon, TagSimpleIcon, TranslateIcon, TrashIcon, UserCircleIcon, UserIcon, UsersIcon, XIcon,
+  GearIcon, QuestionIcon, SignOutIcon, SunIcon, TagSimpleIcon, TranslateIcon, TrashIcon, UserCircleIcon, UserIcon, UsersIcon, XIcon,
 } from '@phosphor-icons/react'
-import { setPrefs, uid, update, useData, usePrefs, useStorageFailed, type Theme } from './store'
+import { setPrefs, uid, update, useData, useNew, usePrefs, useStorageFailed, type Project, type Theme } from './store'
 import { useT } from './i18n'
 import { useBackup } from './Backup'
-import { mac, useCommand } from './mac'
+import { barless, command, mac, useCommand } from './mac'
+import { useNewProject } from './NewProject'
+import { asCommands, FindButton, Finder, linesWith, useFind, type Row } from './Finder'
+import { version } from '../package.json'
 import { DefaultPlace } from './Places'
-import { AskDialog, Dialog, Flag, Icon, Logo, Menu, Note, useMedia, type Item } from './ui'
+import { AskDialog, Dialog, Flag, Icon, Leaf, Logo, Menu, Note, useMedia, type Item } from './ui'
 
 export function Banner() {
   const { lang, banner } = usePrefs()
@@ -43,7 +46,7 @@ function useAccountMenu() {
 
 function Settings({ onClose }: { onClose: () => void }) {
   const t = useT()
-  const p = usePrefs()
+  const p = usePrefs(), fresh = useNew()
   const [name, setName] = useState(p.name)
   const [mail, setMail] = useState(p.mail)
   return (
@@ -53,6 +56,7 @@ function Settings({ onClose }: { onClose: () => void }) {
       <label className="field">{t('Email')}<input type="email" value={mail} onChange={(e) => setMail(e.target.value)} /></label>
       <p className="hint">{t('Both are only shown in the menu and stay in this browser.')}</p>
       <LookSetting />
+      {fresh && <><div className="setting"><span>{t('Theme')}</span><ThemeSwitch name="settings-theme" /></div><LanguageSetting /></>}
       {mac && <DefaultPlace />}
     </Dialog>
   )
@@ -68,12 +72,11 @@ function Fold({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function TopNav() {
+type Account = ReturnType<typeof useAccountMenu>
+function TopNav({ account }: { account: Account }) {
   const t = useT()
   const wide = useMedia('(min-width: 992px)')
   const [open, setOpen] = useState(false)
-  const account = useAccountMenu()
-  useCommand('settings', account.settings)
   useEffect(() => {
     if (!open) return
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) setOpen(false) }
@@ -111,7 +114,6 @@ function TopNav() {
           </ul>
         </div>
       )}
-      {account.node}
     </nav>
   )
 }
@@ -139,6 +141,21 @@ export function LookSetting() {
   const t = useT()
   return <label className="setting"><span>{t('Interface')}</span><select value={look} onChange={(e) => setPrefs({ look: e.target.value === 'new' ? 'new' : 'classic' })}><option value="classic">{t('Classic')}</option><option value="new">{t('New')}</option></select></label>
 }
+
+export function LanguageSetting() {
+  const t = useT()
+  return <div className="setting"><span>{t('Language')}</span><span><button type="button" className="text-button" onClick={() => setPrefs({ lang: 'de' })}>Deutsch</button> · <button type="button" className="text-button" onClick={() => setPrefs({ lang: 'en' })}>English</button></span></div>
+}
+export function About({ onClose }: { onClose: () => void }) {
+  const t = useT()
+  return <Note title="Blattwerk" text={`${t('Version')} ${version}. ${t('Your LaTeX writing space')}.`} onClose={onClose} />
+}
+/** What stands only in the menu bar elsewhere. Outside of the Mac the new interface has none. */
+export const appMenus = (t: (s: string) => string, about: () => void): [string, Item[]][] => (barless ? [
+  ['File', [{ label: t('New project'), onPick: () => command('new') }, { label: t('Open folder…'), onPick: () => command('openFolder') }, { label: t('Export backup (.zip)'), onPick: () => command('export') }, { label: t('Import backup (.zip)'), onPick: () => command('restore') }, { kind: 'line' }, { label: t('Exit'), onPick: () => void mac!.menu('quit') }]],
+  ['View', [{ label: t('Everything larger'), onPick: () => void mac!.menu('zoomIn') }, { label: t('Everything smaller'), onPick: () => void mac!.menu('zoomOut') }, { label: t('Usual size'), onPick: () => void mac!.menu('zoomReset') }, { kind: 'line' }, { label: t('Full screen on or off'), onPick: () => void mac!.menu('fullscreen') }, { label: t('Minimize'), onPick: () => void mac!.menu('minimize') }]],
+  ['Help', [{ label: t('Licenses'), onPick: () => void mac!.menu('licenses') }, { label: t('About Blattwerk'), onPick: about }]],
+] : [])
 
 export const COLORS = ['#13c965', '#366cbf', '#c0392b', '#d98e04', '#8e5bd0', '#0f9aa8']
 export function TagDialog({ id, onClose, onDone }: { id?: string; onClose: () => void; onDone?: (id: string) => void }) {
@@ -168,14 +185,53 @@ export const VIEWS = [
   { id: 'archive', label: 'Archive', title: 'Archived projects', icon: <ArchiveIcon size={18} /> },
 ]
 
-function Sidebar({ at }: { at: string }) {
+function Sidebar({ at, account }: { at: string; account: Account }) {
   const t = useT()
   const { name } = usePrefs()
-  const { tags } = useData()
-  const account = useAccountMenu()
+  const { projects, tags } = useData()
+  const fresh = useNew()
   const [dialog, setDialog] = useState<string | null>(null)
   const item = (id: string, label: string, icon: ReactNode, href: string, end?: ReactNode) => (
     <a className="side-item" href={href} aria-current={at === id ? 'page' : undefined}>{icon}<span>{label}</span>{end}</a>
+  )
+  const many = (of: (p: Project) => boolean) => <small>{projects.filter((p) => !p.trashed && !p.archived && of(p)).length}</small>
+  const tagRows = tags.map((x) => (
+      <li key={x.id} className="side-tag">
+        {item(`tag-${x.id}`, x.name, <span className="dot" style={{ background: x.color }} />, `#/list/tag-${x.id}`, fresh && many((p) => p.tags.includes(x.id)))}
+        <Menu className="icon-button" label={`${t('Actions')}: ${x.name}`} items={[
+          { label: t('Edit tag'), onPick: () => setDialog(x.id) },
+          {
+            label: t('Delete tag'), danger: true, onPick: () => {
+              if (at === `tag-${x.id}`) location.hash = '#/'
+              update((d) => ({ ...d, tags: d.tags.filter((y) => y.id !== x.id), projects: d.projects.map((p) => ({ ...p, tags: p.tags.filter((y) => y !== x.id) })) }))
+            },
+          },
+        ]}><DotsThreeVerticalIcon size={18} weight="bold" /></Menu>
+      </li>
+    ))
+  const edit = dialog !== null && <TagDialog id={dialog || undefined} onClose={() => setDialog(null)} />
+  if (fresh) return (
+    <aside className="sidebar">
+      <nav className="side-top" aria-label={t('Menu')}>
+        <ul>
+          <li>{item('all', t('All projects'), null, '#/', many(() => true))}</li>
+          {VIEWS.slice(1).map((v) => <li key={v.id}>{item(v.id, t(v.label), null, `#/list/${v.id}`)}</li>)}
+          <li>{item('trash', t('Trash'), null, '#/list/trash')}</li>
+        </ul>
+        <div className="side-title"><h2>{t('Tags')}</h2><button type="button" className="icon-button" aria-label={t('New tag')} title={t('New tag')} onClick={() => setDialog('')}><Icon name="add" /></button></div>
+        {tags.length ? <ul>{tagRows}</ul> : <p className="side-hint">{t('Sort your projects with tags of your own.')}</p>}
+        <div className="side-title"><h2>{t('Tools')}</h2></div>
+        <ul>
+          <li>{item('library', t('Library'), null, '#/library')}</li>
+          <li>{item('templates', t('Templates'), null, '#/templates')}</li>
+        </ul>
+      </nav>
+      <nav className="side-ends" aria-label={t('Account')}>
+        <a href="#/help" aria-label={t('How it works')} title={t('How it works')} aria-current={at === 'help' ? 'page' : undefined}><QuestionIcon size={20} /></a>
+        <Menu place="above" label={t('Settings')} items={account.items}><GearIcon size={20} /></Menu>
+      </nav>
+      {edit}
+    </aside>
   )
   return (
     <aside className="sidebar">
@@ -190,20 +246,7 @@ function Sidebar({ at }: { at: string }) {
               <button type="button" aria-label={t('New tag')} onClick={() => setDialog('')}><PlusIcon size={14} /></button></div>
             {!tags.length && <p className="side-hint">{t('Sort your projects with tags of your own.')}</p>}
           </li>
-          {tags.map((x) => (
-            <li key={x.id} className="side-tag">
-              {item(`tag-${x.id}`, x.name, <span className="dot" style={{ background: x.color }} />, `#/list/tag-${x.id}`)}
-              <Menu className="icon-button" label={`${t('Actions')}: ${x.name}`} items={[
-                { label: t('Edit tag'), onPick: () => setDialog(x.id) },
-                {
-                  label: t('Delete tag'), danger: true, onPick: () => {
-                    if (at === `tag-${x.id}`) location.hash = '#/'
-                    update((d) => ({ ...d, tags: d.tags.filter((y) => y.id !== x.id), projects: d.projects.map((p) => ({ ...p, tags: p.tags.filter((y) => y !== x.id) })) }))
-                  },
-                },
-              ]}><DotsThreeVerticalIcon size={18} weight="bold" /></Menu>
-            </li>
-          ))}
+          {tagRows}
         </ul>
         <div className={`side-line${tags.length ? '' : ' far'}`} />
         {item('library', t('Library'), <BookBookmarkIcon size={18} />, '#/library', <span className="badge">{t('New')}</span>)}
@@ -219,8 +262,7 @@ function Sidebar({ at }: { at: string }) {
         </div>
       </nav>
       <div className="side-sign">{t('LaTeX workspace')}</div>
-      {dialog !== null && <TagDialog id={dialog || undefined} onClose={() => setDialog(null)} />}
-      {account.node}
+      {edit}
     </aside>
   )
 }
@@ -258,26 +300,63 @@ export function StorageWarning() {
   return why ? <div className="storage" role="alert">{t(text[why])}</div> : null
 }
 
+/** The top of the new interface, the same on every page outside of a project. */
+function Top({ phone, account }: { phone: boolean; account: Account }) {
+  const t = useT()
+  const { projects, tags } = useData()
+  const make = useNewProject()
+  const [ask, setAsk] = useState<'' | 'find' | 'about'>('')
+  useFind(true, () => setAsk('find'))
+  const places: Item[] = [{ label: t('All projects'), href: '#/' }, ...VIEWS.slice(1).map((v): Item => ({ label: t(v.label), href: `#/list/${v.id}` })), { label: t('Trash'), href: '#/list/trash' }, ...tags.map((x): Item => ({ label: x.name, icon: <span className="dot" style={{ background: x.color }} />, href: `#/list/tag-${x.id}` }))]
+  const tools: Item[] = [{ label: t('Library'), href: '#/library' }, { label: t('Templates'), href: '#/templates' }, { label: t('How it works'), href: '#/help' }]
+  const app = appMenus(t, () => setAsk('about')), name = <><Leaf /><b>Blattwerk</b></>
+  const menu: Item[] = [...(phone ? [...places, { kind: 'line' }, ...tools, { kind: 'line' }, ...account.items, ...(app.length ? [{ kind: 'line' }] : [])] as Item[] : []), ...app.map(([label, items]): Item => ({ label: t(label), sub: items }))]
+  const lost = (p: Project) => Boolean(p.away && !p.files.length), live = projects.filter((p) => !p.trashed && !lost(p)), hint = t('Search all projects')
+  return (
+    <header className="top">
+      <div className="top-start">
+        {menu.length ? <><a className="top-logo" href="#/" aria-label="Blattwerk"><Leaf /></a><Menu className="top-name" items={menu}><span>Blattwerk</span><Icon name="chevron" /></Menu></> : <a className="top-home" href="#/">{name}</a>}
+      </div>
+      <FindButton hint={hint} onClick={() => setAsk('find')} />
+      {make.button}
+      {make.node}
+      {ask === 'about' && <About onClose={() => setAsk('')} />}
+      {ask === 'find' && (
+        <Finder hint={hint} onClose={() => setAsk('')} commands={asCommands([[t('New project'), make.items], [t('View'), [...places, ...tools]], [t('Account'), account.items], ...app.map(([label, items]): [string, Item[]] => [t(label), items])])}
+          things={[...projects].sort((a, b) => Number(a.trashed) - Number(b.trashed) || b.modified - a.modified).map((p) => ({ group: t('Projects'), label: p.title, more: p.trashed ? t('Trash') : p.away ? t('Not available') : p.archived ? t('Archive') : undefined, run: () => { location.hash = p.trashed ? '#/list/trash' : lost(p) ? '#/' : `#/project/${p.id}` } }))}
+          text={(what, most) => {
+            const out: Row[] = []
+            for (const p of live) { for (const l of linesWith(p.files, what, most - out.length)) out.push({ group: t('Text'), label: l.text, more: `${p.title}, ${l.line}`, run: () => { location.hash = `#/project/${p.id}/${encodeURIComponent(`${l.file}:${l.line}`)}` } }); if (out.length >= most) break }
+            return out
+          }} />
+      )}
+    </header>
+  )
+}
+
 export function Shell({ at, children }: { at: string; children: ReactNode }) {
   const t = useT()
   const phone = useMedia('(max-width: 767.98px)')
   const scroll = useRef<HTMLDivElement>(null)
+  const fresh = useNew(), account = useAccountMenu()
+  useCommand('settings', account.settings)
   useEffect(() => { scroll.current?.scrollTo(0, 0) }, [at])
   return (
     <div className="shell">
       <button type="button" className="skip-link" onClick={() => document.getElementById('content')?.focus()}>{t('Skip to content')}</button>
       <Banner />
-      <TopNav />
+      {fresh ? <Top phone={phone} account={account} /> : <TopNav account={account} />}
       <div className="under">
-        {!phone && <Sidebar at={at} />}
+        {!phone && <Sidebar at={at} account={account} />}
         <div className="right-side">
           <div className="scroll" ref={scroll}>
             <StorageWarning />
             <div className="page"><main id="content" tabIndex={-1}>{children}</main></div>
-            <Footer />
+            {!fresh && <Footer />}
           </div>
         </div>
       </div>
+      {account.node}
     </div>
   )
 }
