@@ -1,4 +1,4 @@
-//! Earlier states of the projects, like electron/history.ts and in the same files. They lie apart from the projects, in the app's own folder.
+//! Earlier states of the projects. They lie apart from the projects, in the app's own folder.
 //! Contents are written before the version that needs them, so a version that exists is always whole;
 //! one broken version never touches another one, and while one can not be read, no contents are cleared away;
 //! versions with a name are never removed by the app on its own.
@@ -231,7 +231,7 @@ mod tests {
     fn keeps_and_makes_room() {
         let dir = crate::sys::temp("history");
         let mut h = History { dir: dir.clone(), limits: LIMITS, failed: false, trimmed: None };
-        // Older versions, as the app with Electron writes them. All with the same contents.
+        // Older versions. All with the same contents.
         let one = h.take("p", vec![text("b.tex", "b"), text("a.tex", "ä")], "auto", None).unwrap();
         assert_eq!(h.take("p", vec![text("a.tex", "ä"), text("b.tex", "b")], "auto", None).unwrap(), one);
         let (home, first) = (h.home("p"), h.find("p", &one).unwrap());

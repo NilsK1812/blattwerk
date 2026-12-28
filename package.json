@@ -10,9 +10,12 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "dist": "npm run build && npm --prefix electron install --no-audit --no-fund && npm --prefix electron run dist",
-    "bridge": "tsc --noEmit -p src-tauri && esbuild src-tauri/bridge.ts --bundle --minify --target=safari17 --define:process.platform=\"$(node -p 'JSON.stringify(process.platform)')\" --define:process.env={} --define:process.execPath='\"\"' --alias:node:fs=./src-tauri/none.cjs --alias:node:os=./src-tauri/none.cjs --alias:node:path=./src-tauri/none.cjs --alias:node:util=./src-tauri/none.cjs --alias:node:child_process=./src-tauri/none.cjs --outfile=dist-tauri/bridge.js && node src-tauri/bridge.check.mjs",
-    "tauri": "npx --yes @tauri-apps/cli@2.13.1 build"
+    "tools": "node tools/fetch.mjs",
+    "bridge": "tsc --noEmit -p src-tauri && esbuild src-tauri/bridge.ts --bundle --minify --target=safari16 --define:process.platform=\"$(node -p 'JSON.stringify(process.platform)')\" --outfile=dist-tauri/bridge.js && node src-tauri/bridge.check.mjs",
+    "check": "node tools/format.check.mjs && node tools/prose.check.mjs",
+    "tauri": "npx --yes @tauri-apps/cli@2.13.1 build --ci",
+    "dist": "npm run tools && npm run tauri",
+    "dist:test": "npm run tools && npm run tauri -- --features testing --config src-tauri/tauri.test.json"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.18.0",

@@ -1,23 +1,23 @@
-/** Checks formatting with the tex-fmt in electron/vendor. Run `npm run tools` first. */
+/** Checks what of tex-fmt's answer gets into the text, see src/latex/format.ts, with the tex-fmt in vendor. Run `npm run tools` first. */
 import { strict as assert } from 'node:assert'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-const HERE = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'blattwerk-format-'))
-const load = async (entry, name) => { const outfile = join(tmp, `${name}.mjs`); await build({ stdin: { contents: entry.map((x) => `export * from '${x}'`).join('\n'), resolveDir: HERE }, bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'error' }); return import(pathToFileURL(outfile).href) }
-const F = await load(['../../src/latex/format.ts'], 'core'), { format, setLog, setWall } = await load(['../format.ts', '../wall.ts'], 'run')
+const ROOT = fileURLToPath(new URL('..', import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'blattwerk-format-')), outfile = join(tmp, 'format.mjs')
+await build({ entryPoints: [join(ROOT, 'src/latex/format.ts')], bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'error' })
+const F = await import(pathToFileURL(outfile).href)
 rmSync(tmp, { recursive: true, maxRetries: 5 })
-setLog(join(HERE, '../../release/check/format'))
-const bin = join(HERE, '../vendor', `${process.platform}-${process.arch}`)
-setWall(bin, async (why) => { throw new Error(`There is no wall here: ${why}`) })
+/** With the same arguments as src-tauri/src/format.rs, which is tested on its own. */
+const format = (text, { indent, wrap }) => execFileSync(join(ROOT, 'vendor', `${process.platform}-${process.arch}`, `tex-fmt${process.platform === 'win32' ? '.exe' : ''}`), ['--stdin', '--noconfig', '--quiet', ...(wrap ? ['--wraplen', String(wrap)] : ['--nowrap']), ...(indent === 'tab' ? ['--usetabs', '--tabsize', '1'] : ['--tabsize', String(indent)])], { input: text, encoding: 'utf8' })
 
 async function run(text, { name = 'a.tex', style = { indent: 2, wrap: 0 }, files = [], chosen } = {}) {
   const p = F.prepare(name, text, files)
   if ('problem' in p) return p
-  const list = F.edits(p, await format(bin, p.ask, style), style, chosen), out = F.apply(text, list)
+  const list = F.edits(p, format(p.ask, style), style, chosen), out = F.apply(text, list)
   assert(F.same(p, out), `not the same: ${text}`)
   return out
 }
@@ -38,5 +38,4 @@ assert.deepEqual(await run('{\\obeyspaces a}'), { problem: 'special' })
 const p = F.prepare('a.tex', 'a b\n\\verb|c  d|\n', [])
 for (const x of ['', 'a\n', 'a c\n\\verb|c  d|\n']) assert.equal(F.edits(p, x, { indent: 2, wrap: 0 }), null)
 for (const x of ['ab\n\\verb|c  d|\n', 'a b\n\n\\verb|c  d|\n', 'a b\n\\verb|c d|\n']) assert(!F.same(p, x))
-await assert.rejects(format(bin, 'a', { indent: 2, wrap: 0 }, 9000), /time/)
 console.log('formatting: all fine')

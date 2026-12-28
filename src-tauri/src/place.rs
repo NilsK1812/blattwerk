@@ -1,4 +1,4 @@
-//! Which folders may hold projects, and which never, and which names the disk can hold. Like electron/where.ts and src/names.ts.
+//! Which folders may hold projects, and which never, and which names the disk can hold. The names are those of src/names.ts.
 use crate::sys::{self, MAC, WIN};
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;

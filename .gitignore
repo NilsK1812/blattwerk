@@ -3,11 +3,15 @@ node_modules/
 
 # Everything that a build makes again
 dist/
+dist-tauri/
+# Left behind by builds with Electron
 dist-mac/
 release/
+src-tauri/target/
+src-tauri/gen/
 
-# Programs and LaTeX packages that electron/tools/fetch.mjs downloads, one folder per system
-electron/vendor/
+# Programs and LaTeX packages that tools/fetch.mjs downloads, one folder per system
+/vendor/
 
 # Test pictures, logs, secrets and what the systems leave behind
 .look/
@@ -15,8 +19,3 @@ electron/vendor/
 .env*
 .DS_Store
 Thumbs.db
-
-# The prototype with Tauri
-dist-tauri/
-src-tauri/target/
-src-tauri/gen/

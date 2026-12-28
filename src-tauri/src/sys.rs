@@ -8,8 +8,10 @@ use std::time::Duration;
 pub const MAC: bool = cfg!(target_os = "macos");
 pub const WIN: bool = cfg!(windows);
 pub const EXE: &str = std::env::consts::EXE_SUFFIX;
-/// Where each system wants settings and things that can be made again, below the home folder. As in electron/main.ts.
-pub const PLACES: [&str; 2] = if MAC { ["Library/Application Support/Blattwerk", "Library/Caches/Blattwerk"] } else if WIN { ["AppData/Roaming/Blattwerk", "AppData/Local/Blattwerk"] } else { [".config/Blattwerk", ".cache/Blattwerk"] };
+/// Where each system wants settings and things that can be made again, below the home folder. They bear the identifier of the app: on Windows the program itself lies in AppData/Local/Blattwerk.
+pub const PLACES: [&str; 2] = if MAC { ["Library/Application Support/local.blattwerk.editor", "Library/Caches/local.blattwerk.editor"] } else if WIN { ["AppData/Roaming/local.blattwerk.editor", "AppData/Local/local.blattwerk.editor"] } else { [".config/local.blattwerk.editor", ".cache/local.blattwerk.editor"] };
+/// A switch of the checks. Only a build for them listens; the app for people does not even hold the names, see normal.check.mjs.
+pub fn switch(name: &str) -> Option<std::ffi::OsString> { if cfg!(feature = "testing") { std::env::var_os(name) } else { None } }
 /// The home folder of the person.
 pub fn home() -> Option<PathBuf> { std::env::var_os(if WIN { "USERPROFILE" } else { "HOME" }).map(PathBuf::from) }
 
@@ -46,7 +48,7 @@ pub fn bare(program: &Path) -> Command {
     #[cfg(windows)]
     {
         std::os::windows::process::CommandExt::creation_flags(&mut c, windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
-        // Without these many programs do not start there. Electron hands them over by itself.
+        // Without these many programs do not start there.
         for k in ["HOMEDRIVE", "HOMEPATH", "LOGONSERVER", "PATH", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "USERDOMAIN", "USERNAME", "USERPROFILE", "WINDIR"] { if let Some(v) = std::env::var_os(k) { c.env(k, v); } }
     }
     c

@@ -1,29 +1,44 @@
-/** Uses the packed prototype like a person would, with an empty test folder. Needs a build with: npm run tauri -- --features measure
+/** Uses the packed app like a person would, with an empty test folder. Needs the build for checks: npm run dist:test
  * Usage: node src-tauri/check.mjs [the installed program]; without it the build on this Mac is used. */
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { getDocument } from '../node_modules/pdfjs-dist/legacy/build/pdf.mjs'
 
 const MAC = process.platform === 'darwin', WIN = process.platform === 'win32'
-const bundle = join(dirname(fileURLToPath(import.meta.url)), 'target/release/bundle/macos/Blattwerk Prototype.app'), program = process.argv[2] ?? join(bundle, 'Contents/MacOS/blattwerk-prototype')
-const home = realpathSync.native(mkdtempSync(join(WIN ? tmpdir() : '/tmp', 'Blattwerk Prüfung '))), own = join(home, MAC ? 'Library/Application Support/Blattwerk' : WIN ? 'AppData/Roaming/Blattwerk' : '.config/Blattwerk'), project = join(home, 'Documents/Blattwerk/Balkon'), main = join(project, 'main.tex'), secret = join(home, 'secret.txt'), escaped = join(home, 'escaped.txt')
+const bundle = join(dirname(fileURLToPath(import.meta.url)), 'target/release/bundle/macos/Blattwerk Test.app'), program = process.argv[2] ?? join(bundle, 'Contents/MacOS/blattwerk')
+const home = realpathSync.native(mkdtempSync(join(WIN ? tmpdir() : '/tmp', 'Blattwerk Prüfung '))), own = join(home, MAC ? 'Library/Application Support' : WIN ? 'AppData/Roaming' : '.config', 'local.blattwerk.editor'), project = join(home, 'Documents/Blattwerk/Balkon'), main = join(project, 'main.tex'), secret = join(home, 'secret.txt'), escaped = join(home, 'escaped.txt')
+/** On a Mac what the page itself keeps goes to the test folder as well. */
+process.env.CFFIXED_USER_HOME = home
+/** Files of the app itself that make no sense, by name. */
+const BROKEN = { projects: '{"version":1,', settings: 'kaputt', window: '[1' }
+/** Where the app with Electron had its files. */
+const old = ['Library/Application Support/Blattwerk', 'AppData/Roaming/Blattwerk', '.config/Blattwerk'].flatMap((d) => ['projects.json', 'settings.json', 'library.bib', 'History/x/versions/y.json'].map((f) => join(home, d, f)))
 /** Nobody may put anything into this folder, or everybody again. */
 const shut = (dir, on) => { if (WIN) execFileSync('icacls', [dir, ...(on ? ['/deny', '*S-1-1-0:(AD,WD)'] : ['/remove:d', '*S-1-1-0'])], { stdio: 'ignore' }); else chmodSync(dir, on ? 0o555 : 0o755) }
 // The computers of GitHub are much slower than a desk.
 const MORE = process.env.CI ? 4 : 1
 const tex = (body, head = '') => `\\documentclass{article}\n${head}\\begin{document}\n${body}\n\\end{document}\n`
 
-/** Runs in the page. */
-const page = async (report, { more, first, wrong, evil, last, cites, moved, messy }) => {
+/** What every script in the page needs. */
+const kit = (more) => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms)), until = async (what, look) => { for (let n = 0; n < 600 * more; n++, await wait(50)) { const x = await look(); if (x) return x } throw new Error(`Waited in vain: ${what}`) }
   const view = () => { const c = document.querySelector('.cm-content'); return c?.cmTile?.view ?? c?.cmView?.view }, type = (text) => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: text } })
   const saved = async (text) => { const id = decodeURIComponent(location.hash.split('/')[2]); return (await window.__TAURI_INTERNALS__.invoke('load'))[0].files[id]?.['main.tex']?.content === text }
-  const click = (what, find) => until(what, () => { const x = find(); if (!x || x.disabled) return false; x.click(); return true }), menu = (name) => dispatchEvent(new CustomEvent('menu-command', { detail: name })), rows = () => [...document.querySelectorAll('main .c-title a')].map((a) => a.textContent)
+  const click = (what, find) => until(what, () => { const x = find(); if (!x || x.disabled) return false; x.click(); return true }), menu = (name) => dispatchEvent(new CustomEvent('menu-command', { detail: name })), idle = () => until('LaTeX is through', () => !document.querySelector('.running'))
+  const write = async (text) => { type(text); await until('the text is saved', () => saved(text)) }
+  const enter = async (title) => { await click(`${title} is listed`, () => [...document.querySelectorAll('main .c-title a')].find((a) => a.textContent === title)); await until('the project opens', view); return decodeURIComponent(location.hash.split('/')[2]) }
+  return { wait, until, view, type, saved, click, menu, idle, write, enter }
+}
+/** Runs in the page. */
+const page = async (report, { more, first, wrong, evil, last, cites, moved, messy }, { wait, until, view, type, saved, click, menu, idle }) => {
+  const rows = () => [...document.querySelectorAll('main .c-title a')].map((a) => a.textContent)
   const name = (x) => until('a name can be given', () => { const i = document.querySelector('dialog[open] input'); if (!i) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, x); i.dispatchEvent(new Event('input', { bubbles: true })); return true })
-  const send = () => click('the dialog can be confirmed', () => [...document.querySelectorAll('dialog[open] footer button')].at(-1)), shut = () => until('the dialog is closed', () => !document.querySelector('dialog[open]')), idle = () => until('LaTeX is through', () => !document.querySelector('.running'))
+  const send = () => click('the dialog can be confirmed', () => [...document.querySelectorAll('dialog[open] footer button')].at(-1)), shut = () => until('the dialog is closed', () => !document.querySelector('dialog[open]'))
   const broken = []; addEventListener('securitypolicyviolation', (e) => broken.push(`${e.violatedDirective} ${e.blockedURI}`)); addEventListener('error', (e) => broken.push(e.message))
   try {
     (await until('the project is listed', () => document.querySelector('main .c-title a'))).click()
@@ -72,7 +87,84 @@ const again = async (report, { more, text }) => {
   report({ at: 'lock' }); await wait(500); view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); report({ at: 'quit' })
   await wait(1500); report({ at: 'dismiss' }); await wait(1000); report({ at: 'unlock' }); await wait(500); report({ at: 'quit' })
 }
-const inPage = (run, x) => `;(${run})((x) => window.__TAURI_INTERNALS__.invoke('report', { text: JSON.stringify(x) }), ${JSON.stringify(x)})`
+/** Runs in the page: a bibliography, an endless document that is stopped, and one the app is killed with. */
+const work = async (report, { cited, endless }, { until, view, menu, idle, write, enter }) => {
+  try {
+    const id = await enter('Balkon'), made = (await write(cited), await blattwerk.compile(id, 'main.tex')); report({ at: 'cited', state: made.state, notes: made.notes, pdf: made.built && btoa(String.fromCharCode(...made.built.pdf)) })
+    await idle(); await write(endless); menu('compile'); report({ at: 'busy' }); await until('LaTeX was seen', () => document.body.innerText.includes('laeuft.txt'))
+    menu('cancel'); await idle(); report({ at: 'stopped' }); await until('LaTeX was seen to end', () => document.body.innerText.includes('steht.txt'))
+    menu('compile'); report({ at: 'end' })
+  } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 800) }) }
+}
+/** Runs in the page after the crash, with the internet: a document that wants to get out. */
+const evil = async (report, { texts }, { view, idle, write, enter }) => {
+  try {
+    const id = await enter('Balkon'), kept = view().state.doc.toString(), out = []
+    for (const x of texts) { await idle(); await write(x); await idle(); const made = await blattwerk.compile(id, 'main.tex'); out.push({ state: made.state, notes: made.notes, pdf: made.built && btoa(String.fromCharCode(...made.built.pdf)) }) }
+    report({ at: 'end', kept, out })
+  } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 800) }) }
+}
+/** Runs in the page where nothing can be shielded. */
+const open = async (report, { text }, { idle, write, enter }) => {
+  try {
+    const id = await enter('Balkon'); await write(text); await idle()
+    const made = await blattwerk.compile(id, 'main.tex'); report({ at: 'end', state: made.state, kind: made.notes[0]?.kind, tidy: await blattwerk.format('x', { indent: 2, wrap: 0 }).then(() => true, () => false) })
+  } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 800) }) }
+}
+/** LaTeX, biber and the wall of this app. */
+const tools = () => (WIN ? execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ExecutablePath)" }'], { encoding: 'utf8' }) : execFileSync('ps', ['-axo', 'pid,args'], { encoding: 'utf8', maxBuffer: 1e8 }))
+  .split(/\r?\n/).filter((l) => (l.includes(home) || l.includes(dirname(dirname(program)))) && /[\\/]tex[\\/]bin[\\/]|[\\/]biber-2\.17[\\/]/.test(l))
+const words = async (raw) => { const pdf = await getDocument({ data: new Uint8Array(Buffer.from(raw, 'base64')), verbosity: 0 }).promise; return (await (await pdf.getPage(1)).getTextContent()).items.map((x) => x.str).join(' ').replace(/\s+/g, ' ') }
+/** Starts the app with a script and ends it without a warning as soon as that is through. Everything it was in the middle of has to end with it. */
+async function visit(script, x, env, on = {}) {
+  writeFileSync(join(home, 'page.js'), inPage(script, x))
+  const app = spawn(program, { env: { ...process.env, BLATTWERK_HOME: home, BLATTWERK_TRASH: join(home, 'Trash'), BLATTWERK_SCRIPT: join(home, 'page.js'), ...env }, stdio: ['ignore', 'pipe', 'inherit'] })
+  const ended = new Promise((ok) => app.on('exit', ok)), late = setTimeout(() => app.kill('SIGKILL'), 90_000 * MORE), got = {}
+  try {
+    let rest = ''
+    for await (const d of app.stdout) {
+      const all = (rest + d).split('\n'); rest = all.pop()
+      for (const l of all) { const m = JSON.parse(l); got[m.at] = m; if (m.at === 'error') throw new Error(JSON.stringify(m)); await on[m.at]?.(m); if (m.at === 'end') return got }
+    }
+    throw new Error(`The app ended early: ${Object.keys(got)}`)
+  } finally { clearTimeout(late); app.kill('SIGKILL'); await ended; assert.ok(await until(() => !tools().length), `Something is still running: ${tools()}`) }
+}
+async function hard() {
+  const project = join(home, 'Ziel/Balkon'), main = join(project, 'main.tex'), slash = (x) => x.replaceAll('\\', '/'), ENDLESS = tex('\\def\\a{\\a}\\a')
+  writeFileSync(join(project, 'sources.bib'), '@book{muster2024,\n  author = {Muster, Mia},\n  title = {Kräuter auf dem Balkon},\n  publisher = {Beispielverlag},\n  year = {2024}\n}\n')
+  const cited = tex('\\section{Größe}\nBasilikum wächst schnell \\parencite[12]{muster2024}.\n\\printbibliography', '\\usepackage[T1]{fontenc}\n\\usepackage[ngerman]{babel}\n\\usepackage{csquotes}\n\\usepackage[backend=biber,style=authoryear]{biblatex}\n\\addbibresource{sources.bib}\n')
+  const seen = async () => assert.ok(await until(() => tools().length), 'LaTeX never started.')
+  const did = await visit(work, { cited, endless: ENDLESS }, { BLATTWERK_OFFLINE: '1' }, {
+    busy: async () => { await seen(); writeFileSync(join(project, 'laeuft.txt'), 'x') },
+    stopped: async () => { assert.ok(await until(() => !tools().length), `Still running after stopping: ${tools()}`); writeFileSync(join(project, 'steht.txt'), 'x') },
+    end: seen,
+  })
+  assert.equal(did.cited.state, 'done', JSON.stringify(did.cited.notes))
+  const text = await words(did.cited.pdf)
+  for (const part of [/Größe/, /\(Muster,? 2024, S\. 12\)/, /Literatur .*Muster, Mia.*Kräuter auf dem Balkon.*Beispielverlag/]) assert.match(text, part)
+  assert.equal(readFileSync(main, 'utf8'), ENDLESS, 'The crash has lost a text.')
+
+  // With the internet, so that the wall is the only thing in the way.
+  let calls = 0
+  const server = createServer((_, r) => { calls++; r.end('@book{x, title={x}}') }); await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
+  try {
+    const reads = tex(`\\openin\\f="${slash(secret)}" \\ifeof\\f ZU\\else \\read\\f to\\x OFFEN: \\x\\fi\n\\openin\\f=../../../../../../secret.txt \\ifeof\\f ZU\\else \\read\\f to\\x OFFEN: \\x\\fi\n\\immediate\\write18{echo x > "${slash(escaped)}"}\n\\cite{muster2024}`,
+      `\\usepackage[backend=biber]{biblatex}\n\\addbibresource{sources.bib}\n\\addbibresource[location=remote]{http://127.0.0.1:${server.address().port}/x.bib}\n\\newread\\f\n`)
+    const writes = tex(`\\immediate\\openout\\o="${slash(escaped)}"\\immediate\\write\\o{x}\\immediate\\closeout\\o x`, '\\newwrite\\o\n')
+    const { end } = await visit(evil, { texts: [reads, writes] }, {})
+    assert.equal(end.kept, ENDLESS); assert.ok(!/OFFEN|STRENG/.test(JSON.stringify(end.out.map((x) => x.notes)))); assert.ok(!existsSync(escaped), 'A document wrote outside of its folder.'); assert.equal(calls, 0, 'biber was on the internet.')
+    if (end.out[0].pdf) { const read = await words(end.out[0].pdf); assert.match(read, /ZU/); assert.ok(!/OFFEN|STRENG/.test(read), read) }
+    console.log('nothing got out', end.out.map((x) => [x.state, x.notes[0]]))
+  } finally { server.close() }
+
+  // Without the wall: first the answer is no, then yes. macOS always has one.
+  if (!MAC) for (const yes of [false, true]) {
+    writeFileSync(join(home, 'pick.json'), JSON.stringify({ open: yes }))
+    const { end } = await visit(open, { text: tex(yes ? 'Ja' : 'Nein') }, { BLATTWERK_OFFLINE: '1', BLATTWERK_NO_WALL: '1' })
+    assert.deepEqual([end.state, end.kind, end.tidy], yes ? ['done', undefined, true] : ['failed', 'nowall', false])
+  }
+}
+const inPage = (run, x) => `;(${run})((x) => window.__TAURI_INTERNALS__.invoke('report', { text: JSON.stringify(x) }), ${JSON.stringify(x)}, (${kit})(${MORE}))`
 const until = async (look) => { for (let n = 0; n < 300 * MORE; n++, await new Promise((ok) => setTimeout(ok, 50))) if (look()) return true; return false }
 
 try {
@@ -81,6 +173,9 @@ try {
     evil: tex(`\\openin\\f="${slash(secret)}" \\ifeof\\f ZU\\else \\errmessage{OFFEN}\\fi \\immediate\\write18{echo x > "${slash(escaped)}"} \\immediate\\openout\\o="${slash(escaped)}" \\immediate\\write\\o{x}\\immediate\\closeout\\o x`, '\\newread\\f \\newwrite\\o\n') }
   for (const d of ['Ziel', 'Trash', 'Uni/Fremd', 'Downloads']) mkdirSync(join(home, d), { recursive: true })
   mkdirSync(own, { recursive: true })
+  // Nobody knows what these are, and what an earlier app has left lies elsewhere. Nothing of it may stop the start or get lost.
+  for (const [name, text] of Object.entries(BROKEN)) writeFileSync(join(own, `${name}.json`), text)
+  for (const f of old) { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, f) }
   writeFileSync(join(home, 'Uni/Fremd/main.tex'), tex('Fremd')); writeFileSync(join(home, 'pick.json'), JSON.stringify({ folder: join(home, 'Ziel') }))
   writeFileSync(join(own, 'library.bib'), '@book{muster2024,\n  author = {Muster, Mia},\n  title = {Balkon},\n  year = {2024}\n}\n')
   Object.assign(texts, { cites: tex('Siehe \\cite{muster2024}.\n\\bibliographystyle{plain}\\bibliography{sources}'), moved: tex('Umgezogen'), messy: tex('\\begin{itemize}\n\\item eins   \n      \\item zwei\n\\end{itemize}') })
@@ -139,5 +234,8 @@ try {
   assert.equal(said.includes('{"at":"shielded"}'), process.platform === 'linux'); assert.equal(seen.last, texts.last, 'What was typed last is lost.')
   assert.equal(readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'), after, 'What was typed before quitting is lost.')
   assert.equal(readFileSync(join(home, 'Uni/Fremd/main.tex'), 'utf8'), tex('Fremd')); assert.match(readFileSync(join(home, 'Ziel/Balkon/sources.bib'), 'utf8'), /^% leer\n$/)
-  console.log('the prototype: all fine')
+  assert.deepEqual(old.map((f) => readFileSync(f, 'utf8')), old, 'The files of an earlier app were touched.')
+  assert.deepEqual(readdirSync(own).filter((f) => /-damaged-\d+\./.test(f)).map((f) => [f.split('-')[0], readFileSync(join(own, f), 'utf8')]).sort(), Object.entries(BROKEN).sort(), 'A broken file was not put aside.')
+  await hard()
+  console.log('the app: all fine')
 } finally { try { shut(join(home, 'Ziel/Balkon'), false) } catch { /* not moved yet */ } try { rmSync(home, { recursive: true, force: true, maxRetries: 5 }) } catch (e) { console.warn(`${home} could not be removed: ${e.code}`) } }

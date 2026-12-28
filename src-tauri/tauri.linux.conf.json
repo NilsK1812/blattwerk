@@ -11,11 +11,11 @@
     "homepage": "https://blattwerk.invalid",
     "shortDescription": "A LaTeX workspace",
     "resources": {
-      "../electron/vendor/linux-x64/tectonic": "tex/bin/tectonic",
-      "../electron/vendor/linux-x64/biber": "tex/bin/biber",
-      "../electron/vendor/linux-x64/tex-fmt": "tex/bin/tex-fmt",
-      "../electron/vendor/linux-x64/wall": "tex/bin/wall",
-      "../electron/vendor/linux-x64/path/biber": "tex/bin/path/biber"
+      "../vendor/linux-x64/tectonic": "tex/bin/tectonic",
+      "../vendor/linux-x64/biber": "tex/bin/biber",
+      "../vendor/linux-x64/tex-fmt": "tex/bin/tex-fmt",
+      "../vendor/linux-x64/wall": "tex/bin/wall",
+      "../vendor/linux-x64/path/biber": "tex/bin/path/biber"
     },
     "linux": {
       "deb": {
@@ -27,7 +27,7 @@
           "libstdc++6"
         ],
         "files": {
-          "/usr/share/blattwerk-prototype/apparmor": "packages/apparmor"
+          "/usr/share/blattwerk/apparmor": "packages/apparmor"
         },
         "postInstallScript": "packages/postinst.sh",
         "postRemoveScript": "packages/postrm.sh"

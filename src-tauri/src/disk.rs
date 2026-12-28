@@ -1,4 +1,4 @@
-//! Keeps the projects as normal folders, like electron/disk.ts. Three rules hold everywhere in this file:
+//! Keeps the projects as normal folders. Three rules hold everywhere in this file:
 //! a file is written next to its place first and then moved there in one step, so it is always either old or new;
 //! a file that is not exactly as this app last saw it is never touched;
 //! nothing is deleted, only put in the Trash.
@@ -127,6 +127,19 @@ pub fn put_whole(path: &Path, raw: &[u8]) -> io::Result<()> {
     let t = temp(&up(path));
     put(&t, raw).and_then(|()| place(&t, path)).inspect_err(|_| { let _ = fs::remove_file(&t); })?;
     sync_dir(&up(path))
+}
+
+/// What the app does not understand is put aside, so that nothing is ever written over it: an older or newer version may still need it.
+pub fn aside(file: &Path) -> io::Result<()> {
+    let end = |x: Option<&std::ffi::OsStr>| x.unwrap_or_default().to_string_lossy().into_owned();
+    fs::rename(file, file.with_file_name(format!("{}-damaged-{}.{}", end(file.file_stem()), millis(Ok(SystemTime::now())), end(file.extension()))))
+}
+/// A small file of the app itself, as long as it makes sense.
+pub fn own_file(file: &Path) -> Option<Value> {
+    match fs::read(file) {
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        x => x.ok().and_then(|x| serde_json::from_slice::<Value>(&x).ok()).filter(Value::is_object).or_else(|| { let _ = aside(file); None }),
+    }
 }
 
 /// Puts a copy of a finished file in its place in a single step.
@@ -285,10 +298,15 @@ impl Disk {
         let file = self.own.join("projects.json");
         let old = |p: &Path| match fs::read(p) { Ok(x) => Ok(Some(x)), Err(e) if e.kind() == ErrorKind::NotFound => Ok(None), Err(e) => Err(e) };
         let raw = old(&file)?;
-        self.library = old(&self.own.join("library.bib"))?.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let shelf = self.own.join("library.bib");
+        self.library = match old(&shelf)?.map(String::from_utf8) { Some(Err(b)) => { aside(&shelf)?; String::from_utf8_lossy(b.as_bytes()).into_owned() } x => x.and_then(Result::ok).unwrap_or_default() };
         self.home = real(&self.home)?;
         if let Some(raw) = raw {
-            match serde_json::from_slice::<Value>(&raw).ok().filter(|s| s["tags"].is_array() && s["projects"].is_array()) {
+            let state = serde_json::from_slice::<Value>(&raw).ok().filter(|s| s["tags"].is_array() && s["projects"].is_array());
+            // The projects themselves do not depend on this list. A broken one is put aside, not thrown away, and so is one of which a part would get lost.
+            let known = |s: &Value| s["version"] == 1 && Vec::<Tag>::deserialize(&s["tags"]).is_ok() && Vec::<Listed>::deserialize(&s["projects"]).is_ok_and(|all| all.iter().all(|p| good_id(&p.id)));
+            if !state.as_ref().is_some_and(known) { aside(&file)? }
+            match state {
                 Some(s) => {
                     let each = |v: &Value| v.as_array().cloned().unwrap_or_default();
                     self.tags = each(&s["tags"]).into_iter().filter_map(|t| serde_json::from_value(t).ok()).collect();
@@ -307,8 +325,7 @@ impl Disk {
                         if !reachable(&up(&h)) { self.half.push(h) }
                     }
                 }
-                // The projects themselves do not depend on this list. A broken one is put aside, not thrown away.
-                None => fs::rename(&file, self.own.join(format!("projects-damaged-{}.json", millis(Ok(SystemTime::now())))))?,
+                None => {}
             }
         }
         self.ready = true;

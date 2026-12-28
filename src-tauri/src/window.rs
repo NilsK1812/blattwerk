@@ -1,4 +1,4 @@
-//! The menu bar, the one window and its end, and the windows of the system, like electron/main.ts.
+//! The menu bar, the one window and its end, and the windows of the system.
 use crate::sys::{MAC, WIN};
 use crate::{disk, place, App};
 use serde_json::{json, Value};
@@ -43,7 +43,7 @@ fn outside(url: &Url) { if ["http", "https", "mailto"].contains(&url.scheme()) {
 
 // ---- Windows of the system. A test can not use them; then a file in its folder says what the person chooses.
 impl App {
-    pub fn chosen(&self) -> Option<Value> { std::fs::read(self.home.join("pick.json")).ok().and_then(|x| serde_json::from_slice(&x).ok()) }
+    pub fn chosen(&self) -> Option<Value> { if cfg!(feature = "testing") { std::fs::read(self.home.join("pick.json")).ok().and_then(|x| serde_json::from_slice(&x).ok()) } else { None } }
     /// Asks before something that can go wrong. The return key stands for the safe answer.
     pub fn confirm(&self, w: &WebviewWindow, key: &str, title: &str, text: &str, safe: &str, risky: &str) -> bool {
         if let Some(t) = self.chosen() { return t[key] == true }
@@ -183,7 +183,7 @@ pub fn dress(h: &AppHandle) {
 }
 /// Where the window was, as long as one can still get hold of it there.
 fn last_place(h: &AppHandle) -> Option<[f64; 4]> {
-    let v: Value = serde_json::from_slice(&std::fs::read(h.state::<App>().own.join("window.json")).ok()?).ok()?;
+    let v = disk::own_file(&h.state::<App>().own.join("window.json"))?;
     let [x, y, width, height] = ["x", "y", "width", "height"].map(|k| v[k].as_f64());
     let (at, seen) = ([x?, y?, width?, height?], h.available_monitors().ok()?);
     seen.iter().any(|m| {
@@ -205,11 +205,11 @@ pub fn open_window(h: &AppHandle) {
 }
 fn new_window(h: &AppHandle) -> tauri::Result<()> {
     let mut script = include_str!("../../dist-tauri/bridge.js").to_string();
-    if cfg!(feature = "measure") { if let Some(f) = std::env::var_os("BLATTWERK_SCRIPT") { script += &std::fs::read_to_string(f)? } }
+    if let Some(f) = crate::sys::switch("BLATTWERK_SCRIPT") { script += &std::fs::read_to_string(f)? }
     let mut b = WebviewWindowBuilder::new(h, "main", WebviewUrl::App("index.html".into())).title("Blattwerk").inner_size(1360.0, 880.0).min_inner_size(480.0, 400.0)
         .background_color(Color(0x1b, 0x22, 0x2c, 255))
         // macOS draws nothing in a window behind others, and a check would wait for ever.
-        .always_on_top(cfg!(feature = "measure")).visible_on_all_workspaces(cfg!(feature = "measure")).focused(!cfg!(feature = "measure")).disable_drag_drop_handler().initialization_script(script)
+        .always_on_top(cfg!(feature = "testing")).visible_on_all_workspaces(cfg!(feature = "testing")).focused(!cfg!(feature = "testing")).disable_drag_drop_handler().initialization_script(script)
         // On Linux a file the page has made itself comes here too, before it becomes a download.
         .on_navigation(|u| { let own = (u.scheme(), u.host_str()) == if WIN { ("http", Some("tauri.localhost")) } else { ("tauri", Some("localhost")) }; if !own { outside(u) } own || cfg!(target_os = "linux") && u.scheme() == "blob" })
         .on_new_window(|u, _| { outside(&u); NewWindowResponse::Deny })

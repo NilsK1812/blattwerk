@@ -1,5 +1,5 @@
 /**
- * Collects the licences of everything that comes with the app into electron/licenses. Only needed again when tools.json
+ * Collects the licences of everything that comes with the app into src-tauri/licenses. Only needed again when tools.json
  * or packages.sha256 change; the result belongs to the source. Usage: node tools/licenses.mjs [tectonic|biber|packages|interface|tex-fmt|systems|rust ...], without a name all of
  * them. biber needs BIBER, the folder biber unpacked itself into. Where the source code lies stands in THIRD-PARTY.md.
  */
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const HERE = dirname(fileURLToPath(import.meta.url)), TO = join(HERE, '../licenses'), tmp = mkdtempSync(join(tmpdir(), 'blattwerk-lic-')), biber = process.env.BIBER, wanted = process.argv.slice(2)
+const HERE = dirname(fileURLToPath(import.meta.url)), TO = join(HERE, '../src-tauri/licenses'), tmp = mkdtempSync(join(tmpdir(), 'blattwerk-lic-')), biber = process.env.BIBER, wanted = process.argv.slice(2)
 const { systems } = JSON.parse(readFileSync(join(HERE, 'tools.json'), 'utf8')), version = systems['darwin-arm64'].tectonic.version
 if ((!wanted.length || wanted.includes('biber')) && !existsSync(biber ?? '')) { console.error('BIBER has to name the folder biber unpacked itself into.'); process.exit(1) }
 mkdirSync(TO, { recursive: true })
@@ -54,13 +54,13 @@ async function texFmt() {
 
 /** What the app itself is made of with Tauri, on all systems together. Only its packages contain this file. */
 async function rust() {
-  const { count, texts: [list, ...texts] } = await crates(readFileSync(join(HERE, '../../src-tauri/Cargo.lock'), 'utf8'))
+  const { count, texts: [list, ...texts] } = await crates(readFileSync(join(HERE, '../src-tauri/Cargo.lock'), 'utf8'))
   // The start of WebView2 for Windows lies in one of these packages, but its licence does not.
   const at = join(tmp, 'webview2.zip')
   writeFileSync(at, await get('https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3650.58/microsoft.web.webview2.1.0.3650.58.nupkg'))
   const loader = execFileSync('unzip', ['-p', at, 'LICENSE.txt'], { encoding: 'utf8' }).replace(/\r/g, '').trim()
-  mkdirSync(join(HERE, '../../src-tauri/licenses'), { recursive: true })
-  writeFileSync(join(HERE, '../../src-tauri/licenses/Rust packages.txt'), [`Blattwerk contains these Rust packages. Some of them are only in the app for one system, and some only help to build it.\n\n${list}`, `WebView2 Loader by Microsoft, in the app for Windows\n\n${loader}`, ...texts].join(LINE))
+  mkdirSync(join(HERE, '../src-tauri/licenses'), { recursive: true })
+  writeFileSync(join(HERE, '../src-tauri/licenses/Rust packages.txt'), [`Blattwerk contains these Rust packages. Some of them are only in the app for one system, and some only help to build it.\n\n${list}`, `WebView2 Loader by Microsoft, in the app for Windows\n\n${loader}`, ...texts].join(LINE))
   console.log('Rust:', count, 'packages,', texts.length, 'texts')
 }
 
@@ -106,7 +106,7 @@ async function packages() {
 
 /** What the page itself is made of. */
 function web() {
-  const root = join(HERE, '../../node_modules'), names = Object.keys(JSON.parse(readFileSync(join(HERE, '../../package-lock.json'), 'utf8')).packages).filter((p) => p.startsWith('node_modules/')), lock = JSON.parse(readFileSync(join(HERE, '../../package-lock.json'), 'utf8')).packages
+  const root = join(HERE, '../node_modules'), names = Object.keys(JSON.parse(readFileSync(join(HERE, '../package-lock.json'), 'utf8')).packages).filter((p) => p.startsWith('node_modules/')), lock = JSON.parse(readFileSync(join(HERE, '../package-lock.json'), 'utf8')).packages
   const out = []
   for (const p of names) {
     // The symbols are only needed while building, but their drawings end up in the page.

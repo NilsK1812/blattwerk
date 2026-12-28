@@ -1,4 +1,4 @@
-//! The only ways out to the internet besides LaTeX's own, like electron/lookup.ts: each reaches nothing but the servers it names, only over https,
+//! The only ways out to the internet besides LaTeX's own: each reaches nothing but the servers it names, only over https,
 //! and says nothing about the project, the person or this computer.
 use reqwest::{header::{HeaderMap, HeaderValue, ACCEPT, ACCEPT_LANGUAGE}, redirect::Policy, Client, Url};
 use std::time::Duration;

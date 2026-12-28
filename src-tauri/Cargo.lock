@@ -165,8 +165,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "blattwerk-prototype"
-version = "0.0.0"
+name = "blattwerk"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "block2",

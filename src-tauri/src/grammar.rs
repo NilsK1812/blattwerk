@@ -1,4 +1,4 @@
-//! The grammar check, like electron/grammar.ts: LanguageTool on a small Java of its own.
+//! The grammar check: LanguageTool on a small Java of its own.
 //! Nothing is downloaded before the person asks for it, and nothing is used whose SHA-256 is not the one in grammar/parts.json;
 //! texts go to the program over its standard input and come back over its standard output, there is no port and no file with them;
 //! a wall around it leaves nothing but its own folder and the system's libraries: no internet, no projects, no other programs.
@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 const HOSTS: &[&str] = &["repo1.maven.org", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"];
 pub const LANGS: &[&str] = &["de-DE", "de-AT", "de-CH", "en-US", "en-GB"];
-/// Word for word the wall of electron/grammar.ts, but for the folders above; a test compares them.
+/// Between the two come the folders above. A test knows them word for word, so that they never change by accident.
 const WALL: [&str; 2] = [r#"(version 1)
 (deny default)
 (allow process-exec (literal (param "JAVA")))
@@ -52,7 +52,7 @@ struct List { version: String, from: String, java: Systems, parts: Vec<Jar> }
 struct Part { url: String, name: String, size: u64, sha256: String }
 struct All { version: String, java: Option<Java>, parts: Vec<Part>, total: u64, /** Another set of parts gets another folder, so an update never runs with a mixture. */ set: String }
 static ALL: LazyLock<All> = LazyLock::new(|| {
-    let mut l: List = serde_json::from_str(include_str!("../../electron/grammar/parts.json")).unwrap();
+    let mut l: List = serde_json::from_str(include_str!("../grammar/parts.json")).unwrap();
     let java = l.java.systems.remove(match (std::env::consts::OS, std::env::consts::ARCH) { ("macos", "aarch64") => "darwin-arm64", ("linux", "x86_64") => "linux-x64", ("windows", "x86_64") => "win32-x64", _ => "" });
     let mut parts: Vec<Part> = java.iter().map(|j| Part { url: j.url.clone(), name: "java.tar.gz".into(), size: j.size, sha256: j.sha256.clone() }).collect();
     parts.extend(l.parts.into_iter().map(|p| Part { url: format!("{}{}", l.from, p.path), name: p.path.rsplit('/').next().unwrap().into(), size: p.size, sha256: p.sha256 }));
@@ -289,8 +289,7 @@ mod tests {
 
     #[test]
     fn nothing_gets_out() {
-        let ts = include_str!("../../electron/grammar.ts");
-        assert!(WALL.iter().all(|w| ts.contains(w)));
+        crate::format::tests::same(&WALL.concat(), "830bbf1774025d8f0b95fe923c9c028ec8ca0143994da06d94fdd6aee3cde762");
         let p = probe("grammar-check");
         fs::create_dir(p.top.join("none")).unwrap();
         let new = |missing| Grammar::new(p.top.join("Grammar"), p.top.join("none"), Wall::test(p.bin.clone(), missing, false), true, Box::new(|_| {}));
@@ -326,7 +325,7 @@ mod tests {
     #[ignore]
     fn with_the_internet() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let g = Grammar::new(root.join("target/Größe"), root.join("../electron/grammar/classes"), Wall::test(vendor(), false, false), false, Box::new(|_| {}));
+        let g = Grammar::new(root.join("target/Größe"), root.join("grammar/classes"), Wall::test(vendor(), false, false), false, Box::new(|_| {}));
         let (line, jar, to) = (closed(HOSTS).unwrap(), ALL.parts.iter().min_by_key(|p| p.size).unwrap(), root.join("target/one.jar"));
         let bad = |sha256: &str, size, url: &str| Part { url: url.into(), name: String::new(), size, sha256: sha256.into() };
         for (p, want) in [(bad(&"0".repeat(64), jar.size, &jar.url), "wrong"), (bad(&jar.sha256, jar.size - 1, &jar.url), "wrong"), (bad(&jar.sha256, jar.size, "https://github.com/tauri-apps/tauri/archive/refs/tags/tauri-v2.0.0.tar.gz"), "offline")] {

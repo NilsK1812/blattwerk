@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
 const tmp = mkdtempSync(join(tmpdir(), 'blattwerk-prose-')), outfile = join(tmp, 'prose.mjs')
-await build({ entryPoints: [join(dirname(fileURLToPath(import.meta.url)), '../../src/latex/prose.ts')], bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'error' })
+await build({ entryPoints: [join(dirname(fileURLToPath(import.meta.url)), '../src/latex/prose.ts')], bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'error' })
 const P = await import(pathToFileURL(outfile).href)
 rmSync(tmp, { recursive: true, maxRetries: 5 })
 

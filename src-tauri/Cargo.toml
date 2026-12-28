@@ -1,6 +1,6 @@
 [package]
-name = "blattwerk-prototype"
-version = "0.0.0"
+name = "blattwerk"
+version = "1.0.0"
 edition = "2021"
 publish = false
 
@@ -25,8 +25,8 @@ uuid = { version = "1", features = ["v4"] }
 tauri-build = { version = "2", features = [] }
 
 [features]
-# Only for electron/tools/measure.mjs: lets a script in the page report its times.
-measure = []
+# Only for check.mjs: the app then runs in a test folder alone, and a script in the page may use it like a person. Never in the app for people.
+testing = []
 
 [profile.release]
 codegen-units = 1

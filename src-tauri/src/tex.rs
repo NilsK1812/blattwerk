@@ -1,4 +1,4 @@
-//! Makes PDFs with Tectonic and biber, with the rules of electron/tex.ts: LaTeX works on a copy and never sees the project folder,
+//! Makes PDFs with Tectonic and biber, with these rules: LaTeX works on a copy and never sees the project folder,
 //! a document can not start programs, read the person's files or write outside of its own folder, and the last good PDF stays until a new one is there.
 use crate::disk::{encode, hex, key, Entry};
 #[cfg(windows)]
@@ -17,7 +17,7 @@ use std::process::{Child, Stdio};
 use std::sync::{atomic::{AtomicU64, Ordering::SeqCst}, mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Word for word the wall of electron/tex.ts; a test compares them.
+/// A test knows it word for word, so that it never changes by accident.
 const WALL: &str = r#"(version 1)
 (allow default)
 (deny process-exec*)
@@ -28,7 +28,7 @@ const WALL: &str = r#"(version 1)
 (allow file-write* (subpath (param "PACKAGES")) (subpath (param "OUT")) (subpath (param "TMP")) (literal (param "LOCK")) (literal "/dev/null"))
 (deny network*)"#;
 const NET: &str = r#"(allow network* (process-path (param "TECTONIC")))"#;
-/// As in electron/tex.ts, but the channel that ends the whole group when the app lets go of it comes in as the input.
+/// The channel that ends the whole group when the app lets go of it comes in as the input.
 #[cfg(unix)]
 const SHELL: &str = r#"exec 3<&0 </dev/null; ulimit -t 1200; ulimit -f 4194304; { read -r x; kill -9 0; } <&3 >/dev/null 2>&1 & exec "$@" 3<&-"#;
 /// On Linux: fonts, and what a connection needs. What does not start with a line lies in the home folder.
@@ -394,12 +394,8 @@ mod tests {
         clear(&top).unwrap();
     }
     #[test]
-    fn same_wall_as_electron() {
-        let ts = include_str!("../../electron/tex.ts");
-        assert!(ts.contains(WALL) && ts.contains(NET));
-        for x in MORE.iter().chain(ONLINE) { assert!(ts.contains(&format!("'{x}'")), "{x}") }
-    }
-    /// The same attempts as electron/tools/wall.check.mjs: in the place of LaTeX and biber stands a program that only wants to get out.
+    fn same_wall() { if !WIN { crate::format::tests::same(&format!("{WALL}{NET}{MORE:?}{ONLINE:?}"), "4aec3da5e5d5777a08b2f0024d7d9e514c2a7a54f0cbc8cde8743c923b3a0a6e") } }
+    /// In the place of LaTeX and biber stands a program that only wants to get out.
     #[test]
     fn nothing_gets_out() {
         let _alone = ALONE.lock();
@@ -458,7 +454,7 @@ mod tests {
         fs::create_dir_all(&project).unwrap();
         fs::write(project.join("main.tex"), "\\documentclass{article}\n\\usepackage[backend=biber]{biblatex}\\addbibresource{q.bib}\\usepackage{cooking-units}\n\\begin{document}\nGröße \\cite{a} \\cunum{1}{g}\n\\printbibliography\n\\end{document}\n").unwrap();
         fs::write(project.join("q.bib"), "@book{a, author = {Muster, Mia}, title = {Balkon}, year = {2024}}\n").unwrap();
-        let t = Tex { packages: vendor().join("../packages"), support: Path::new(env!("CARGO_MANIFEST_DIR")).join("../electron/support"), ..tex(Wall::test(vendor(), false, false), &top, false) };
+        let t = Tex { packages: vendor().join("../packages"), support: Path::new(env!("CARGO_MANIFEST_DIR")).join("support"), ..tex(Wall::test(vendor(), false, false), &top, false) };
         let (loaded, sources) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
         let made = t.compile("one", &job(&project), |s, _| { loaded.set(loaded.get() || s == "download"); sources.set(sources.get() || s == "sources") });
         assert_eq!(made.state, "done", "{}", made.said);

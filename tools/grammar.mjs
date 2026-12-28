@@ -1,6 +1,6 @@
 /**
  * Only needed again for a new version of LanguageTool or a change in Bridge.java or Tool.java; the results belong to the source.
- * Reads the parts named in electron/grammar/parts.json from Maven Central, compares them with the checksum published there, writes size and
+ * Reads the parts named in src-tauri/grammar/parts.json from Maven Central, compares them with the checksum published there, writes size and
  * SHA-256 back, collects the licences and compiles both. Usage: node tools/grammar.mjs <home folder of a JDK 21>
  */
 import { execFileSync } from 'node:child_process'
@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const HERE = dirname(fileURLToPath(import.meta.url)), HOME = join(HERE, '../grammar'), LIST = join(HOME, 'parts.json'), jdk = process.argv[2], tmp = mkdtempSync(join(tmpdir(), 'blattwerk-grammar-'))
+const HERE = dirname(fileURLToPath(import.meta.url)), HOME = join(HERE, '../src-tauri/grammar'), LIST = join(HOME, 'parts.json'), jdk = process.argv[2], tmp = mkdtempSync(join(tmpdir(), 'blattwerk-grammar-'))
 if (!jdk) { console.error('Name the home folder of a JDK 21.'); process.exit(1) }
 const list = JSON.parse(readFileSync(LIST, 'utf8')), hash = (kind, b) => createHash(kind).update(b).digest('hex'), LINE = '\n' + '='.repeat(78) + '\n'
 const get = async (url) => { const r = await fetch(url, { headers: { 'user-agent': 'parts-list' } }); if (!r.ok) throw new Error(`${r.status} ${url}`); return Buffer.from(await r.arrayBuffer()) }

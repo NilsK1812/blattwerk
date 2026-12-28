@@ -1,4 +1,4 @@
-//! Runs tex-fmt, like electron/format.ts: text in, text out, and a wall that leaves nothing but the program itself.
+//! Runs tex-fmt, text in, text out, and a wall that leaves nothing but the program itself.
 //! What of the answer is used is decided in src/latex/format.ts.
 use crate::sys::{bare, real, EXE, MAC, WIN};
 use crate::wall::{Doors, Wall};
@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-/// Word for word the wall of electron/format.ts; a test compares them.
+/// A test knows it word for word, so that it never changes by accident.
 const WALL: &str = r#"(version 1)
 (deny default)
 (allow process-exec (literal (param "TOOL")))
@@ -64,10 +64,12 @@ pub mod tests {
     use std::net::TcpListener;
     use std::path::PathBuf;
 
-    /// Where the programs of this system lie, as electron/tools/fetch.mjs puts them.
-    pub fn vendor() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../electron/vendor").join(if MAC { "darwin-arm64" } else if WIN { "win32-x64" } else { "linux-x64" }) }
+    /// The rules of a wall are the ones the attempts to break out were made for. Who changes one on purpose puts the new number here.
+    pub fn same(rules: &str, known: &str) { use sha2::Digest; assert_eq!(crate::disk::hex(&sha2::Sha256::digest(rules)), known, "The rules of the wall have changed.") }
+    /// Where the programs of this system lie, as tools/fetch.mjs puts them.
+    pub fn vendor() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../vendor").join(if MAC { "darwin-arm64" } else if WIN { "win32-x64" } else { "linux-x64" }) }
     pub struct Probe { pub top: PathBuf, pub bin: PathBuf, /** What it tries. All of that has to fail. */ pub tries: String, server: TcpListener }
-    /// A folder below the home folder, where in the place of every program stands one that only wants to get out, see electron/wall/probe.c.
+    /// A folder below the home folder, where in the place of every program stands one that only wants to get out, see wall/probe.c.
     pub fn probe(name: &str) -> Probe {
         let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(name);
         if top.exists() { fs::remove_dir_all(&top).unwrap() }
@@ -75,7 +77,7 @@ pub mod tests {
         for d in ["path", "inner"] { fs::create_dir_all(bin.join(d)).unwrap() }
         let (top, bin) = (real(&top).unwrap(), real(&bin).unwrap());
         let probe = bin.join(format!("tectonic{EXE}"));
-        let c = Path::new(env!("CARGO_MANIFEST_DIR")).join("../electron/wall/probe.c");
+        let c = Path::new(env!("CARGO_MANIFEST_DIR")).join("wall/probe.c");
         assert!(Command::new(if WIN { "gcc" } else { "cc" }).args(["-O2", "-o"]).arg(&probe).arg(c).args(if WIN { &["-static", "-lws2_32"][..] } else { &[] }).status().unwrap().success());
         for x in ["biber", "tex-fmt", "inner/biber"] { fs::copy(&probe, bin.join(format!("{x}{EXE}"))).unwrap(); }
         if !MAC { for x in ["wall", "path/biber"] { fs::copy(vendor().join(format!("{x}{EXE}")), bin.join(format!("{x}{EXE}"))).unwrap(); } }
@@ -100,7 +102,7 @@ pub mod tests {
     }
     #[test]
     fn nothing_gets_out() {
-        assert!(include_str!("../../electron/format.ts").contains(WALL));
+        same(WALL, "51ceeea70db776db053b162761bc73d223b94d1fd084048d0590ea8dd51c1d56");
         let p = probe("format-check");
         // Without the wall nothing starts unless the person says so.
         if !MAC { assert_eq!(format(&Wall::test(p.bin.clone(), true, false), "x".into(), &[]).unwrap_err().to_string(), crate::wall::NONE) }

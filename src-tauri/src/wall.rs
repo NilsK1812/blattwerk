@@ -1,5 +1,5 @@
-//! The wall around LaTeX, biber, tex-fmt and LanguageTool on Linux and Windows, like electron/wall.ts. macOS brings its own, see tex.rs, format.rs and grammar.rs.
-//! It is a small helper of the app itself, see electron/wall/linux.c and windows.c. Two rules hold everywhere:
+//! The wall around LaTeX, biber, tex-fmt and LanguageTool on Linux and Windows. macOS brings its own, see tex.rs, format.rs and grammar.rs.
+//! It is a small helper of the app itself, see wall/linux.c and windows.c. Two rules hold everywhere:
 //! only what is named here can be used, everything else is closed;
 //! where the wall does not hold, nothing runs before the person has been asked.
 use crate::sys::{bare, EXE, MAC, WIN};

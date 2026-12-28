@@ -1,4 +1,4 @@
-//! Blattwerk with Tauri in the place of Electron. Until everything of electron/ is here, it only runs with a test folder.
+//! Blattwerk: puts the parts together and answers the page. A build with the feature `testing` only runs with a test folder.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 mod disk;
 mod format;
@@ -209,7 +209,7 @@ fn keys(handle: AppHandle, typed: &str) { window::keys(&handle, typed) }
 fn save_pdf(window: WebviewWindow, app: Here, id: &str, old: bool) -> Answer<()> { let title = app.disk.lock().unwrap().title(id).ok_or(BAD)?; app.save_pdf(&window, id, &title, old); Ok(()) }
 /// Only for checks: what a script in the page has found out. Some of them also close the window, or a dialog without a click.
 #[tauri::command(async)]
-fn report(window: WebviewWindow, text: &str) { if cfg!(feature = "measure") { println!("{text}"); if text == r#"{"at":"close"}"# { let _ = window.close(); } if !MAC && text == r#"{"at":"quit"}"# { window::picked(window.app_handle(), "quit") } if text == r#"{"at":"dismiss"}"# { window::own::dismiss(&window) } } }
+fn report(window: WebviewWindow, text: &str) { if cfg!(feature = "testing") { println!("{text}"); if text == r#"{"at":"close"}"# { let _ = window.close(); } if !MAC && text == r#"{"at":"quit"}"# { window::picked(window.app_handle(), "quit") } if text == r#"{"at":"dismiss"}"# { window::own::dismiss(&window) } } }
 
 /// Is it the home folder itself, however its path is written? Nothing when that can not be told.
 fn real_home(dir: &Path) -> Option<bool> {
@@ -218,7 +218,7 @@ fn real_home(dir: &Path) -> Option<bool> {
 }
 /// Tests must not fill the person's Trash, so they can name a folder in its place.
 fn trash(path: &Path) -> bool {
-    if let Some(bin) = std::env::var_os("BLATTWERK_TRASH") { return sys::place(path, &Path::new(&bin).join(uuid::Uuid::new_v4().to_string())).is_ok() }
+    if let Some(bin) = sys::switch("BLATTWERK_TRASH") { return sys::place(path, &Path::new(&bin).join(uuid::Uuid::new_v4().to_string())).is_ok() }
     #[allow(unused_mut)]
     let mut t = trash::TrashContext::default();
     // The other way asks the Finder, which needs a permission of its own.
@@ -228,9 +228,9 @@ fn trash(path: &Path) -> bool {
 }
 
 /// There is no app without this. A test can not use the window that says so.
-fn give_up(home: &Path, [title, text]: [&str; 2]) -> ! {
+fn give_up([title, text]: [&str; 2]) -> ! {
     eprintln!("{title}\n{text}");
-    if !home.join("pick.json").exists() { window::own::alert(title, text) }
+    if !cfg!(feature = "testing") { window::own::alert(title, text) }
     std::process::exit(1)
 }
 /// Tells the person that nothing can be shielded here, and asks whether to go on. The answer counts until the app ends.
@@ -246,13 +246,13 @@ fn main() {
     // Before anything else, as long as there is only one thread.
     #[cfg(target_os = "linux")]
     window::own::demand_sandbox();
-    let Some(home) = std::env::var_os("BLATTWERK_HOME").map(PathBuf::from).filter(|h| h.is_absolute() && real_home(h) == Some(false)).and_then(|h| real(&h).ok()) else {
-        eprintln!("This version only runs with a test folder: set BLATTWERK_HOME to one.");
-        std::process::exit(1);
+    let home = if cfg!(feature = "testing") { sys::switch("BLATTWERK_HOME").map(PathBuf::from).filter(|h| real_home(h) == Some(false)) } else { sys::home() };
+    let Some(home) = home.filter(|h| h.is_absolute()).and_then(|h| real(&h).ok()) else {
+        give_up(if cfg!(feature = "testing") { ["This version only runs with a test folder.", "Set BLATTWERK_HOME to one."] } else if window::own::german() { ["Blattwerk findet deinen Benutzerordner nicht.", "Darin liegen deine Projekte und Einstellungen."] } else { ["Blattwerk can’t find your home folder.", "Your projects and settings lie in it."] })
     };
     // Older versions of Windows do not have it, and the installer could not get it without the internet.
     if WIN && tauri::webview_version().is_err() {
-        give_up(&home, if window::own::german() { ["Blattwerk braucht noch einen Baustein von Windows.", "Es fehlt „Microsoft Edge WebView2“. Verbinde den Computer mit dem Internet und starte das Installationsprogramm von Blattwerk noch einmal, es holt den Baustein von Microsoft. Deine Projekte bleiben dabei erhalten."] } else { ["Blattwerk still needs a part of Windows.", "“Microsoft Edge WebView2” is missing. Connect this computer to the internet and run the installer of Blattwerk again, it gets that part from Microsoft. Your projects stay as they are."] })
+        give_up(if window::own::german() { ["Blattwerk braucht noch einen Baustein von Windows.", "Es fehlt „Microsoft Edge WebView2“. Verbinde den Computer mit dem Internet und starte das Installationsprogramm von Blattwerk noch einmal, es holt den Baustein von Microsoft. Deine Projekte bleiben dabei erhalten."] } else { ["Blattwerk still needs a part of Windows.", "“Microsoft Edge WebView2” is missing. Connect this computer to the internet and run the installer of Blattwerk again, it gets that part from Microsoft. Your projects stay as they are."] })
     }
     let builder = tauri::Builder::default();
     // Without its process the page is only an empty window. What was stored comes back. For the other systems see window::own::watch.
@@ -264,7 +264,7 @@ fn main() {
         .on_menu_event(|h, e| window::picked(h, e.id().as_ref()))
         .setup(move |app| {
             let (own, parts, work) = (sys::below(&home, sys::PLACES[0]), real(&app.path().resource_dir()?)?, sys::below(&home, sys::PLACES[1]));
-            let (tools, offline, handle) = (parts.join("tex"), std::env::var_os("BLATTWERK_OFFLINE").is_some(), app.handle().clone());
+            let (tools, offline, handle) = (parts.join("tex"), sys::switch("BLATTWERK_OFFLINE").is_some(), app.handle().clone());
             std::fs::create_dir_all(&own)?;
             // Two of them would write over each other's list.
             let lock = std::fs::File::create(own.join("lock"))?;
@@ -276,15 +276,15 @@ fn main() {
                 std::process::exit(0)
             }
             #[cfg(target_os = "linux")]
-            if !window::own::sandbox_works() { give_up(&home, window::own::NO_SANDBOX[window::own::german() as usize]) }
+            if !window::own::sandbox_works() { give_up(window::own::NO_SANDBOX[window::own::german() as usize]) }
             for d in std::fs::read_dir(&work).into_iter().flatten().flatten() { if d.file_name().to_string_lossy().starts_with("download-") { let _ = std::fs::remove_file(d.path()); } }
             let (changed, heard) = channel();
             let mut disk = Disk::new(sys::below(&home, "Documents/Blattwerk"), own.clone(), home.clone(), Box::new(trash), changed);
             // Tests may ask for versions more often.
-            if let Some(ms) = std::env::var("BLATTWERK_HISTORY_MS").ok().and_then(|x| x.parse().ok()) { disk.every = Duration::from_millis(ms) }
-            let mut prefs = taken(&std::fs::read(own.join("settings.json")).ok().and_then(|x| serde_json::from_slice(&x).ok()).unwrap_or_default());
+            if let Some(ms) = sys::switch("BLATTWERK_HISTORY_MS").and_then(|x| x.to_str()?.parse().ok()) { disk.every = Duration::from_millis(ms) }
+            let mut prefs = taken(&disk::own_file(&own.join("settings.json")).unwrap_or_default());
             if prefs["lang"].is_null() { prefs["lang"] = json!(if window::own::german() { "de" } else { "en" }) }
-            let (asker, missing) = (app.handle().clone(), std::env::var_os("BLATTWERK_NO_WALL").is_some());
+            let (asker, missing) = (app.handle().clone(), sys::switch("BLATTWERK_NO_WALL").is_some());
             let wall = Arc::new(Wall { bin: tools.join("bin"), ask: Box::new(move |why| without_wall(&asker, why)), missing, held: Mutex::default() });
             disk.helper = wall.tool();
             app.manage(App {

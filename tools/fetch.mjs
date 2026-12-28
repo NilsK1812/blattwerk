@@ -1,6 +1,6 @@
 /**
- * Gets Tectonic, biber and the LaTeX packages that come with the app into electron/vendor. Runs as part of `npm run dist`.
- * On Linux and Windows it also builds the small program for the wall, see electron/wall.
+ * Gets Tectonic, biber and the LaTeX packages that come with the app into vendor. Runs as part of `npm run tools`.
+ * On Linux and Windows it also builds the small program for the wall, see src-tauri/wall.
  * Every download has a fixed version and is compared with its SHA-256. `--update` writes a new list of package files.
  */
 import { execFile, execFileSync } from 'node:child_process'
@@ -17,7 +17,7 @@ const { systems, bundle } = JSON.parse(readFileSync(join(HERE, 'tools.json'), 'u
 const LIST = join(HERE, 'packages.sha256'), UPDATE = process.argv.includes('--update')
 const stop = (text) => { console.error(`\n${text}\n`); process.exit(1) }
 const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex')
-if (!tools) stop(`No programs are listed for ${SYSTEM} in electron/tools/tools.json.`)
+if (!tools) stop(`No programs are listed for ${SYSTEM} in tools/tools.json.`)
 
 const loads = join(VENDOR, 'downloads'), bin = join(VENDOR, SYSTEM), exe = WIN ? '.exe' : ''
 /** Its own tar also reads .zip; another one that comes first in the path may not. */
@@ -33,7 +33,7 @@ function slice(raw, arch) {
 }
 /**
  * Tectonic opens the device NUL as the input of biber, and Windows closes that one to every program in a container. So it gets the
- * empty file of this name in its current folder instead, see tex.ts. It is as long as the old name, nothing else in the program moves.
+ * empty file of this name in its current folder instead, see tex.rs. It is as long as the old name, nothing else in the program moves.
  */
 const NOTHING = 'empty.0'
 function without(raw) {
@@ -61,7 +61,7 @@ for (const [name, t] of Object.entries(tools)) {
 }
 // ---- The wall. macOS brings one.
 if (process.platform !== 'darwin') {
-  const source = join(HERE, '../wall', WIN ? 'windows.c' : 'linux.c'), mark = join(bin, 'wall.from'), to = join(bin, `wall${exe}`), perl = join(HERE, '../wall/biber.c'), now = () => `${sha(source)} ${sha(to)}${WIN ? ` ${sha(perl)}` : ''}`
+  const source = join(HERE, '../src-tauri/wall', WIN ? 'windows.c' : 'linux.c'), mark = join(bin, 'wall.from'), to = join(bin, `wall${exe}`), perl = join(HERE, '../src-tauri/wall/biber.c'), now = () => `${sha(source)} ${sha(to)}${WIN ? ` ${sha(perl)}` : ''}`
   if (existsSync(to) && existsSync(mark) && readFileSync(mark, 'utf8') === now()) console.log('wall: ready')
   else {
     try { execFileSync('gcc', ['-O2', '-Wall', '-Wextra', '-Werror', '-s', '-o', to, source, ...(WIN ? ['-municode', '-static', '-luserenv', '-lbcrypt', '-ladvapi32', '-lole32'] : [])], { stdio: 'inherit' }) } catch { stop(`The program for the wall could not be built. It needs gcc${WIN ? ' of MinGW-w64' : ''}.`) }
@@ -95,7 +95,7 @@ else {
   execFileSync(join(bin, `biber${exe}`), ['--version'], { env })
   const failed = []
   const set = async (name) => {
-    const dir = join(tmp, name); cpSync(join(HERE, '../support'), dir, { recursive: true }); writeFileSync(join(dir, 'main.tex'), samples[name]); if (WIN) writeFileSync(join(dir, NOTHING), '')
+    const dir = join(tmp, name); cpSync(join(HERE, '../src-tauri/support'), dir, { recursive: true }); writeFileSync(join(dir, 'main.tex'), samples[name]); if (WIN) writeFileSync(join(dir, NOTHING), '')
     for (let n = 1; ; n++) try { await promisify(execFile)(join(bin, `tectonic${exe}`), ['-X', 'compile', '--untrusted', '--keep-logs', 'main.tex'], { cwd: dir, env, maxBuffer: 1e8 }); return } catch (e) {
       // A run that lost the connection can simply be repeated.
       if (n < 3 && /network|download/i.test(e.stderr.slice(-3000))) continue

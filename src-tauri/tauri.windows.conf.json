@@ -13,13 +13,13 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../electron/vendor/win32-x64/tectonic.exe": "tex/bin/tectonic.exe",
-      "../electron/vendor/win32-x64/biber.exe": "tex/bin/biber.exe",
-      "../electron/vendor/win32-x64/tex-fmt.exe": "tex/bin/tex-fmt.exe",
-      "../electron/vendor/win32-x64/vcruntime140.dll": "tex/bin/vcruntime140.dll",
-      "../electron/vendor/win32-x64/wall.exe": "tex/bin/wall.exe",
-      "../electron/vendor/win32-x64/path/biber.exe": "tex/bin/path/biber.exe",
-      "../electron/vendor/win32-x64/inner/biber.exe": "tex/bin/inner/biber.exe"
+      "../vendor/win32-x64/tectonic.exe": "tex/bin/tectonic.exe",
+      "../vendor/win32-x64/biber.exe": "tex/bin/biber.exe",
+      "../vendor/win32-x64/tex-fmt.exe": "tex/bin/tex-fmt.exe",
+      "../vendor/win32-x64/vcruntime140.dll": "tex/bin/vcruntime140.dll",
+      "../vendor/win32-x64/wall.exe": "tex/bin/wall.exe",
+      "../vendor/win32-x64/path/biber.exe": "tex/bin/path/biber.exe",
+      "../vendor/win32-x64/inner/biber.exe": "tex/bin/inner/biber.exe"
     },
     "windows": {
       "webviewInstallMode": {
@@ -31,6 +31,10 @@
           "English",
           "German"
         ],
+        "customLanguageFiles": {
+          "English": "packages/English.nsh",
+          "German": "packages/German.nsh"
+        },
         "installerIcon": "icons/icon.ico",
         "installerHooks": "packages/hooks.nsh"
       }

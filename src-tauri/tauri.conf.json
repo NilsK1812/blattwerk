@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Blattwerk Prototype",
-  "version": "0.0.0",
-  "identifier": "local.blattwerk.prototype",
+  "productName": "Blattwerk",
+  "version": "../package.json",
+  "identifier": "local.blattwerk.editor",
   "build": {
     "frontendDist": "../dist",
     "beforeBuildCommand": "npm run build && npm run bridge"
@@ -18,13 +18,12 @@
   "bundle": {
     "active": true,
     "category": "Productivity",
-    "icon": ["../electron/assets/icon.icns", "../electron/assets/icon.png"],
+    "icon": ["icons/icon.icns", "icons/icon.png"],
     "resources": {
-      "../electron/vendor/packages/": "tex/packages/",
-      "../electron/support/": "tex/support/",
-      "../electron/grammar/classes/": "grammar/",
-      "../electron/licenses/": "licenses/",
-      "licenses/Rust packages.txt": "licenses/Rust packages.txt",
+      "../vendor/packages/": "tex/packages/",
+      "support/": "tex/support/",
+      "grammar/classes/": "grammar/",
+      "licenses/": "licenses/",
       "../LICENSE": "licenses/Blattwerk.txt",
       "../THIRD-PARTY.md": "licenses/Source code.txt"
     }

@@ -1,4 +1,4 @@
-//! What happens to projects and to folders the person has chosen: the steps of electron/tools/places.check.mjs. Everything lies in a new folder for temporary files.
+//! What happens to projects and to folders the person has chosen. Everything lies in a new folder for temporary files.
 use super::*;
 use std::sync::mpsc::channel;
 
@@ -20,6 +20,8 @@ impl Bench {
         (d, got)
     }
     fn state(&self) -> Value { serde_json::from_slice(&fs::read(self.own.join("projects.json")).unwrap()).unwrap() }
+    /// What was put aside of a file.
+    fn aside(&self, name: &str) -> Vec<Vec<u8>> { fs::read_dir(&self.own).unwrap().flatten().filter(|x| x.file_name().to_string_lossy().starts_with(&format!("{name}-damaged-"))).map(|x| fs::read(x.path()).unwrap()).collect() }
     fn thrown(&self) -> PathBuf { self.bin.join((fs::read_dir(&self.bin).unwrap().count() - 1).to_string()) }
 }
 fn make(dir: &Path, files: &[(&str, &str)]) { for (n, s) in files { fs::create_dir_all(up(&dir.join(n))).unwrap(); fs::write(dir.join(n), s).unwrap() } }
@@ -191,7 +193,35 @@ fn places() {
     // A broken list is put aside, and the projects are still there
     fs::write(b.own.join("projects.json"), "{").unwrap();
     assert!(b.open().1.projects.len() >= 2);
-    assert!(fs::read_dir(&b.own).unwrap().flatten().any(|x| x.file_name().to_string_lossy().starts_with("projects-damaged-")));
+    assert_eq!(b.aside("projects"), [b"{"]);
+}
+
+/// Files from an older, a newer or a broken app: what makes sense is used, and nothing is ever written over.
+#[test]
+fn strange_files() {
+    let good = json!({ "id": "a1", "folder": "Alt", "title": "Alt", "tags": [], "on": true });
+    for (state, listed) in [(json!({ "version": 2, "tags": [], "projects": [good] }), 1), (json!({ "version": 1, "tags": [], "projects": [good, { "id": "b2", "folder": 7 }] }), 1), (json!({ "version": 1, "tags": [{ "id": 1 }], "projects": [good] }), 1),
+        (json!({ "version": 1, "tags": [], "projects": [good, { "id": "../x", "folder": "X", "title": "X", "tags": [], "on": true }] }), 1), (json!({ "version": 1, "tags": {}, "projects": [] }), 0), (json!([1]), 0)] {
+        let b = bench();
+        fs::write(b.own.join("projects.json"), state.to_string()).unwrap();
+        fs::write(b.own.join("library.bib"), b"@book{a, title = {Gr\xf6\xdfe}}").unwrap();
+        let (mut d, got) = b.open();
+        assert_eq!((got.problem, got.projects.len()), (None, listed), "{state}");
+        d.save(fresh("n1", "Neu", None), &none()).unwrap();
+        assert_eq!(b.aside("projects"), [state.to_string().into_bytes()]);
+        assert_eq!(b.aside("library"), [b"@book{a, title = {Gr\xf6\xdfe}}"]);
+    }
+    // One that is fine is not touched.
+    let b = bench();
+    fs::write(b.own.join("projects.json"), json!({ "version": 1, "tags": [], "projects": [good] }).to_string()).unwrap();
+    b.open();
+    assert!(b.aside("projects").is_empty());
+    for (raw, fine) in [("{\"lang\":\"de\"}", true), ("", false), ("[]", false), ("\u{0}", false)] {
+        let f = b.own.join("settings.json");
+        fs::write(&f, raw).unwrap();
+        assert_eq!((own_file(&f).is_some(), f.exists()), (fine, fine), "{raw:?}");
+    }
+    assert_eq!(own_file(&b.own.join("nothing.json")), None);
 }
 
 /// The lists of file kinds stand in two languages and have to stay the same.

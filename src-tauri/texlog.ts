@@ -1,8 +1,12 @@
 /** Reads what Tectonic, biber and LaTeX say, and finds the place in the project it belongs to. */
 import { closeGroup } from '../src/latex/scan'
 import type { Kind, Sync, TexNote } from '../src/tex'
-import { fold } from './where'
-import { WIN } from './wall'
+
+declare const process: { platform: string }
+/** The build puts the system in here. */
+export const MAC = process.platform === 'darwin', WIN = process.platform === 'win32'
+/** As on most disks, upper and lower case and the two ways to write an umlaut count as the same. */
+const fold = (s: string) => s.normalize('NFC').toLowerCase()
 
 type Texts = Map<string, string>
 /** Everything below counts with the slashes of macOS and Linux. */

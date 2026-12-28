@@ -1,9 +1,10 @@
+# Builds and tests the app on Linux and Windows. The Mac costs ten times as much, so it only runs for a version tag, which also makes a draft of the release.
+# A commit whose message holds [only linux] or [only windows] runs on that system alone.
 name: Build
 
 on:
   push:
-    # The switch to Tauri has a build of its own, see tauri.yml.
-    branches: ['**', '!rust-tauri']
+    branches: ['**']
     tags: ['v*']
     # Texts alone need no build. A version tag always gets one.
     paths-ignore: ['*.md', 'docs/**']
@@ -22,47 +23,27 @@ defaults:
   run:
     shell: bash
 
+env:
+  # npm would otherwise run the scripts with cmd on Windows.
+  npm_config_script_shell: bash
+  RUST: 1.101.0
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_TERM_COLOR: never
+
 jobs:
+  # The quick part comes first: compiling and the tests of the Rust code. A package is only built when all of that was fine.
   build:
     name: ${{ matrix.name }}
     # A pull request from a branch of this repository has already been built by the push.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.runner }}
-    # The steps end before the job does, because after its end nothing would be kept.
     timeout-minutes: 90
     strategy:
+      # One system does not stop the other.
       fail-fast: false
       matrix:
-        # Another system is one more entry here, plus its programs in electron/tools/tools.json, its section in electron-builder.yml and its part in electron/wall.
-        include:
-          - name: macos-arm64
-            runner: macos-26
-            test: npm --prefix electron run check:app
-            files: release/*.dmg
-            caches: |
-              ~/Library/Caches/electron
-              ~/Library/Caches/electron-builder
-          # The older Ubuntu, so that the packages also run there. The next job tries the same files on the newer one.
-          - name: linux-x64
-            runner: ubuntu-22.04
-            test: xvfb-run -a npm --prefix electron run check:install -- release/*.deb
-            files: |
-              release/*.deb
-              release/*.AppImage
-            caches: |
-              ~/.cache/electron
-              ~/.cache/electron-builder
-          - name: windows-x64
-            runner: windows-2022
-            test: npm --prefix electron run check:install -- release/*.exe
-            files: release/*.exe
-            caches: |
-              ~/AppData/Local/npm-cache
-              ~/AppData/Local/electron/Cache
-              ~/AppData/Local/electron-builder/Cache
-    env:
-      # npm would otherwise run the scripts with cmd on Windows.
-      npm_config_script_shell: bash
+        include: ${{ fromJSON(github.ref_type == 'tag' && '[{"name":"linux","runner":"ubuntu-22.04"},{"name":"windows","runner":"windows-2022"},{"name":"macos","runner":"macos-26"}]' || contains(github.event.head_commit.message, '[only linux]') && '[{"name":"linux","runner":"ubuntu-22.04"}]' || contains(github.event.head_commit.message, '[only windows]') && '[{"name":"windows","runner":"windows-2022"}]' || '[{"name":"linux","runner":"ubuntu-22.04"},{"name":"windows","runner":"windows-2022"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,77 +58,148 @@ jobs:
           node-version: 26
           package-manager-cache: false
 
-      # Whatever comes out of the cache is compared with its checksum again by npm, Electron and electron/tools/fetch.mjs.
-      # A version for others is always built without it.
-      - name: Bring back earlier downloads
-        id: cache
+      # Whatever comes out of the caches is compared with its checksum again by npm, cargo and tools/fetch.mjs.
+      # A version for others is always built without them.
+      - name: Bring back LaTeX
+        id: latex
         if: github.ref_type != 'tag'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.npm
-            electron/vendor/downloads
-            electron/vendor/packages
-            ${{ matrix.caches }}
-          key: ${{ matrix.name }}-${{ hashFiles('package-lock.json', 'electron/package-lock.json', 'electron/tools/tools.json', 'electron/tools/packages.sha256', 'electron/tools/samples.mjs', 'electron/tools/fetch.mjs', 'electron/support/**') }}
+            vendor/downloads
+            vendor/packages
+          key: latex-${{ matrix.name }}-${{ hashFiles('tools/tools.json', 'tools/packages.sha256', 'tools/samples.mjs', 'tools/fetch.mjs', 'src-tauri/support/**') }}
 
-      # What the tests say is kept in release/check as well, for the case that one fails.
-      - name: Install packages
-        run: mkdir -p release/check && npm ci && npm --prefix electron ci
+      - name: Bring back Rust
+        if: github.ref_type != 'tag'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            src-tauri/target
+          key: rust-${{ matrix.name }}-${{ env.RUST }}-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: rust-${{ matrix.name }}-${{ env.RUST }}-
 
-      - name: Check types
-        run: npx tsc --noEmit && npx tsc --noEmit -p electron
+      - name: Install what Linux needs
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libwebkit2gtk-4.1-dev bubblewrap xdg-dbus-proxy xvfb dbus openbox wmctrl
+
+      - name: Install Rust and packages
+        run: |
+          mkdir -p release/check
+          rustup toolchain install "$RUST" --profile minimal --no-self-update && rustup default "$RUST"
+          npm ci
 
       - name: Get LaTeX, compared with its checksums
-        id: tools
-        run: npm --prefix electron run tools 2>&1 | tee release/check/tools.txt
+        run: npm run tools 2>&1 | tee release/check/tools.txt
 
-      # Right away, so that the next run also has them when a test below fails.
-      - name: Keep downloads
-        if: github.ref_type != 'tag' && steps.cache.outputs.cache-hit != 'true'
+      - name: Keep LaTeX
+        if: github.ref_type != 'tag' && steps.latex.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.npm
-            electron/vendor/downloads
-            electron/vendor/packages
-            ${{ matrix.caches }}
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+            vendor/downloads
+            vendor/packages
+          key: ${{ steps.latex.outputs.cache-primary-key }}
 
-      # The steps below also run when getting LaTeX worked and one of them fails. The whole job fails all the same.
-      # Starts with the attempts to break out of the wall. They are never skipped: where there is no wall, this fails.
-      - name: Test
-        timeout-minutes: 10
-        run: npm --prefix electron run check 2>&1 | tee release/check/test.txt
+      - name: Compile
+        id: compile
+        run: |
+          npm run build && npm run bridge
+          cd src-tauri
+          cargo test --locked --no-run --message-format=json-render-diagnostics > tests.json
+          mkdir -p ../program && cp "$(jq -r 'select(.executable != null and .profile.test) | .executable' tests.json | tr -d '\r')" ../program/
 
-      - name: Build the app
-        id: build
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-        run: npm run dist 2>&1 | tee release/check/build.txt
+      - name: Test the code of the page
+        run: npm run check 2>&1 | tee release/check/page.txt
 
-      # The packages for Linux are always handed on, because the next job tries them. A release still needs every test to pass.
-      - name: Hand over the files
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.ref_type == 'tag' || runner.os == 'Linux') }}
+      # The attempts to break out of the wall are among them, and so are the tests that need the internet. None is ever skipped.
+      - name: Test the Rust code
+        if: runner.os != 'Windows'
+        timeout-minutes: 15
+        run: cd src-tauri && cargo test --locked -- --include-ignored 2>&1 | tee ../release/check/rust.txt
+
+      # The bash there hands on the right of an administrator to write everywhere, so a protected folder would not be one.
+      - name: Test the Rust code on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          whoami /priv
+          cd src-tauri
+          cargo test --locked -- --include-ignored 2>&1 | Tee-Object ../release/check/rust.txt
+          exit $LASTEXITCODE
+
+      # One with the part for checks, because only so can a script use the window, and the one for people.
+      - name: Build the packages
+        run: |
+          npm run dist:test 2>&1 | tee release/check/package-test.txt
+          npm run tauri 2>&1 | tee release/check/package.txt
+
+      - name: Hand over what Ubuntu 24.04 tests
+        if: runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.name }}
-          path: ${{ matrix.files }}
+          name: linux
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            program
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
 
-      - name: Test the packed app
-        timeout-minutes: 20
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: ${{ matrix.test }} 2>&1 | tee release/check/packed.txt
+      # Only the packages for people. A release still needs every test to pass.
+      - name: Hand over the files of the release
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.name }}
+          path: |
+            src-tauri/target/release/bundle/deb/Blattwerk_*.deb
+            src-tauri/target/release/bundle/nsis/Blattwerk_*.exe
+            src-tauri/target/release/bundle/dmg/Blattwerk_*.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
-      # In a home folder of its own, because a failed test before it leaves its files in the usual one.
-      - name: Test the AppImage
+      - name: Install, use and remove them
+        if: runner.os == 'Linux'
         timeout-minutes: 20
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os == 'Linux' }}
-        run: HOME=$(mktemp -d) xvfb-run -a npm --prefix electron run check:install -- release/*.AppImage 2>&1 | tee release/check/appimage.txt
+        run: |
+          for x in "Blattwerk Test" Blattwerk; do
+            xvfb-run -a dbus-run-session -- node src-tauri/install.check.mjs src-tauri/target/release/bundle/deb/"$x"_*.deb 2>&1 | tee -a release/check/installed.txt
+          done
 
-      - name: Keep pictures and messages of a failure
+      - name: Install, use and remove them on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          foreach ($x in "Blattwerk Test", "Blattwerk") {
+            node src-tauri/install.check.mjs (Get-Item "src-tauri/target/release/bundle/nsis/$($x)_*.exe").FullName 2>&1 | Tee-Object -Append release/check/installed.txt
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Use them on a Mac
+        if: runner.os == 'macOS'
+        timeout-minutes: 20
+        run: |
+          node src-tauri/check.mjs 2>&1 | tee release/check/used.txt
+          node src-tauri/normal.check.mjs 2>&1 | tee -a release/check/used.txt
+
+      # Also after a failure, so that the next run does not compile everything again.
+      - name: Keep Rust
+        if: ${{ !cancelled() && github.ref_type != 'tag' && steps.compile.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            src-tauri/target
+          key: rust-${{ matrix.name }}-${{ env.RUST }}-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Keep the messages of a failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -156,14 +208,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Newer versions of Ubuntu restrict what the sandbox and the wall need. Nothing is built again here.
+  # The very same packages and tests on the newer Ubuntu, which restricts what a sandbox needs. Nothing is built again here.
   ubuntu-24:
-    name: linux-x64 on Ubuntu 24.04
+    name: linux on Ubuntu 24.04
     needs: build
-    # Also when the Mac, Windows or a test on the older Ubuntu had trouble.
-    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    # Also when only Windows had trouble. Without a package from Linux the download fails.
+    if: ${{ !cancelled() && needs.build.result != 'skipped' && (github.ref_type == 'tag' || !contains(github.event.head_commit.message, '[only windows]')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -176,33 +228,34 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: linux-x64
-          path: release
+          name: linux
+          path: files
 
-      - name: Install packages
-        id: packages
-        run: mkdir -p release/check && npm ci --ignore-scripts && npm --prefix electron ci
+      - name: Install what the tests need
+        run: sudo apt-get update -q && sudo apt-get install -y -q libwebkit2gtk-4.1-0 xvfb dbus openbox wmctrl
 
-      # The very programs that are in the package, not new ones.
-      - name: Test the wall of the package
-        timeout-minutes: 10
+      # With the very programs that are in the package.
+      - name: Test the Rust code
+        timeout-minutes: 15
         run: |
-          dpkg-deb -x release/*.deb unpacked
-          mkdir -p electron/vendor
-          cp -a unpacked/opt/Blattwerk/resources/tex/bin electron/vendor/linux-x64
-          npm --prefix electron run check 2>&1 | tee release/check/test.txt
+          mkdir -p release/check vendor src-tauri/target
+          dpkg-deb -x files/src-tauri/target/release/bundle/deb/Blattwerk_*.deb unpacked
+          cp -a unpacked/usr/lib/Blattwerk/tex/bin vendor/linux-x64
+          cp -a unpacked/usr/lib/Blattwerk/tex/packages vendor/packages
+          chmod +x files/program/*
+          cd src-tauri && ../files/program/* --include-ignored 2>&1 | tee ../release/check/rust.txt
 
-      - name: Test the packed app
+      # The check reads the PDFs with the same package as the page.
+      - name: Install, use and remove them
         timeout-minutes: 20
-        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
-        run: xvfb-run -a npm --prefix electron run check:install -- release/*.deb 2>&1 | tee release/check/packed.txt
+        if: ${{ !cancelled() }}
+        run: |
+          npm ci --ignore-scripts
+          for x in "Blattwerk Test" Blattwerk; do
+            xvfb-run -a dbus-run-session -- node src-tauri/install.check.mjs files/src-tauri/target/release/bundle/deb/"$x"_*.deb 2>&1 | tee -a release/check/installed.txt
+          done
 
-      - name: Test the AppImage
-        timeout-minutes: 20
-        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
-        run: HOME=$(mktemp -d) xvfb-run -a npm --prefix electron run check:install -- release/*.AppImage 2>&1 | tee release/check/appimage.txt
-
-      - name: Keep pictures and messages of a failure
+      - name: Keep the messages of a failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -223,7 +276,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: files
-          pattern: '{macos,linux,windows}-*'
+          pattern: release-*
           merge-multiple: true
 
       - name: Checksums

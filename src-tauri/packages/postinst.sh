@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
-from=/usr/share/blattwerk-prototype/apparmor
-to=/etc/apparmor.d/blattwerk-prototype
+from=/usr/share/blattwerk/apparmor
+to=/etc/apparmor.d/blattwerk
 # Older systems do not know this kind of rule and do not need it.
 if [ "$1" = configure ] && [ -d /etc/apparmor.d ] && command -v apparmor_parser >/dev/null && apparmor_parser --skip-kernel-load --skip-cache "$from" >/dev/null 2>&1; then
   cp "$from" "$to"

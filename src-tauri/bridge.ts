@@ -1,6 +1,5 @@
-/** The same door as electron/preload.ts, with Tauri. What needs no rights stays here in TypeScript; Rust only touches files and starts LaTeX. */
-import { failure, positions, warnings } from '../electron/texlog'
-import { MAC, WIN } from '../electron/wall'
+/** The door between the page and the app, see src/mac.ts. What needs no rights stays here in TypeScript; Rust only touches files and starts LaTeX. */
+import { failure, MAC, positions, warnings, WIN } from './texlog'
 import { parseBib } from '../src/latex/bib'
 import { fromCrossref, fromDatacite, fromDnb, fromOpenLibrary, readId, type Looked, type Source } from '../src/latex/lookup'
 import { readAnswer } from '../src/latex/prose'
@@ -48,7 +47,7 @@ async function save(patch: Patch): Promise<Outcome> {
 }
 const placed = async (name: string, args = {}) => take(await call<Told>(name, args))
 
-/** Sources from the app's library can be cited in every project: the ones a text mentions join its .bib file, but only in the copy LaTeX gets. As in electron/tex.ts. */
+/** Sources from the app's library can be cited in every project: the ones a text mentions join its .bib file, but only in the copy LaTeX gets. */
 function more(id: string): FileEntry | null {
   const files = data.projects.find((p) => p.id === id)?.files ?? [], texts = files.filter((f) => f.data === undefined && /\.(tex|sty|cls)$/i.test(f.name)).map((f) => f.content).join('\n')
   const named = /\\(?:addbibresource(?:\[[^\]]*\])?|bibliography)\s*\{\s*([^},]+)/.exec(texts)?.[1].trim()
@@ -74,7 +73,7 @@ async function compile(id: string, main: string): Promise<Compiled> {
   return { state: 'done', notes: warnings(got.said, got.log, got.sources, texts, main), built: await built(id, main, got.src, true) }
 }
 
-/** One after the other: the next catalogue is asked only when the one before did not know the number. As in electron/lookup.ts. */
+/** One after the other: the next catalogue is asked only when the one before did not know the number. */
 async function lookup(typed: string): Promise<Looked> {
   const id = readId(typed)
   if (!id) throw new Error('bad request')
@@ -137,14 +136,14 @@ const bridge: Bridge = {
 }
 Object.defineProperty(window, 'blattwerk', { value: bridge })
 
-// ---- What Electron did by itself
+// ---- What browsers usually do by themselves
 const here = () => void call('here', { hash: location.hash })
 here(); addEventListener('hashchange', here)
 // Without anything to copy, WebKit only offers to load the page again.
 addEventListener('contextmenu', (e) => { if (!getSelection()?.toString() && !(e.target as Element).closest('input, textarea, [contenteditable=true]')) e.preventDefault() })
 // The menu only knows ⌘= or Ctrl+=, which is another key on many keyboards.
 addEventListener('keydown', (e) => { if ((MAC ? e.metaKey : e.ctrlKey) && e.key === '+') { e.preventDefault(); void call('zoom', { step: 1 }) } })
-// On Windows the menu bar does not hear its keys while the page has them. What the page did not use itself goes there, as with Electron. A text field undoes by itself.
+// On Windows the menu bar does not hear its keys while the page has them. What the page did not use itself goes there. A text field undoes by itself.
 if (WIN) addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.altKey || (/^z$/i.test(e.key) && (e.target as Element).closest('input, textarea'))) return
   if (e.key === 'F11' || (e.ctrlKey && e.key.length === 1)) void call('keys', { typed: e.key === 'F11' ? e.key : `${e.shiftKey ? 'Shift+' : ''}CmdOrCtrl+${e.key.toUpperCase()}` })

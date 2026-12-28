@@ -2,14 +2,16 @@
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
     "targets": [
-      "app"
+      "app",
+      "dmg"
     ],
     "resources": {
-      "../electron/vendor/darwin-arm64/tectonic": "tex/bin/tectonic",
-      "../electron/vendor/darwin-arm64/biber": "tex/bin/biber",
-      "../electron/vendor/darwin-arm64/tex-fmt": "tex/bin/tex-fmt"
+      "../vendor/darwin-arm64/tectonic": "tex/bin/tectonic",
+      "../vendor/darwin-arm64/biber": "tex/bin/biber",
+      "../vendor/darwin-arm64/tex-fmt": "tex/bin/tex-fmt"
     },
     "macOS": {
+      "minimumSystemVersion": "13.0",
       "signingIdentity": "-",
       "hardenedRuntime": false
     }
