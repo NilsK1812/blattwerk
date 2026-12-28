@@ -26,13 +26,11 @@ fn plain(p: &str) -> String { match p.strip_prefix(r"\\?\UNC\") { Some(x) => for
 
 /// Another program has the file open. Only Windows refuses then, and mostly only for a moment.
 pub fn busy(e: &io::Error) -> bool { WIN && (matches!(e.kind(), ErrorKind::PermissionDenied | ErrorKind::ResourceBusy) || matches!(e.raw_os_error(), Some(32 | 33))) }
-/// Tries again as long as that is the reason. A program that was just written is held by the virus scanner of Windows for a moment, too.
-pub fn wait<T>(mut job: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-    for _ in 0..20 { match job() { Err(e) if busy(&e) => std::thread::sleep(Duration::from_millis(100)), x => return x } }
-    job()
-}
 /// Moves something to its place in one step.
-pub fn place(from: &Path, to: &Path) -> io::Result<()> { wait(|| fs::rename(from, to)) }
+pub fn place(from: &Path, to: &Path) -> io::Result<()> {
+    for _ in 0..20 { match fs::rename(from, to) { Err(e) if busy(&e) => std::thread::sleep(Duration::from_millis(100)), x => return x } }
+    fs::rename(from, to)
+}
 /// Takes a folder away with everything in it. Windows may need a moment until a program that has just ended lets go of it.
 pub fn clear(dir: &Path) -> io::Result<()> {
     for n in 0.. { match fs::remove_dir_all(dir) { Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()), Err(e) if n < 20 && (busy(&e) || WIN && e.kind() == ErrorKind::DirectoryNotEmpty) => std::thread::sleep(Duration::from_millis(100)), x => return x } }

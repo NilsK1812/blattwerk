@@ -210,7 +210,8 @@ fn new_window(h: &AppHandle) -> tauri::Result<()> {
         .background_color(Color(0x1b, 0x22, 0x2c, 255))
         // macOS draws nothing in a window behind others, and a check would wait for ever.
         .always_on_top(cfg!(feature = "measure")).visible_on_all_workspaces(cfg!(feature = "measure")).focused(!cfg!(feature = "measure")).disable_drag_drop_handler().initialization_script(script)
-        .on_navigation(|u| { let own = (u.scheme(), u.host_str()) == if WIN { ("http", Some("tauri.localhost")) } else { ("tauri", Some("localhost")) }; if !own { outside(u) } own })
+        // On Linux a file the page has made itself comes here too, before it becomes a download.
+        .on_navigation(|u| { let own = (u.scheme(), u.host_str()) == if WIN { ("http", Some("tauri.localhost")) } else { ("tauri", Some("localhost")) }; if !own { outside(u) } own || cfg!(target_os = "linux") && u.scheme() == "blob" })
         .on_new_window(|u, _| { outside(&u); NewWindowResponse::Deny })
         .on_download(|w, e| {
             let h = w.app_handle().clone();

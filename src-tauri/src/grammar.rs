@@ -5,7 +5,7 @@
 use crate::disk::{hash_file, hex};
 use crate::format::{behind, started};
 use crate::net::closed;
-use crate::sys::{bare, clear, place, real, wait, MAC, WIN};
+use crate::sys::{bare, clear, place, real, MAC, WIN};
 use crate::wall::{Doors, Wall};
 use reqwest::Client;
 use serde::Deserialize;
@@ -244,7 +244,7 @@ impl Grammar {
         let ((give, got), me, turn) = (channel(), self.clone(), r.turn);
         std::thread::spawn(move || {
             // Here, because Linux ends the program together with the thread that has started it.
-            let Ok(mut child) = wait(|| run.spawn()) else { return };
+            let Ok(mut child) = run.spawn() else { return };
             let (to, from) = (child.stdin.take().unwrap(), BufReader::new(child.stdout.take().unwrap()));
             if give.send(Running { turn, child, to }).is_err() { return }
             for l in from.lines().map_while(Result::ok) {

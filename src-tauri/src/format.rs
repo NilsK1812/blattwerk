@@ -1,6 +1,6 @@
 //! Runs tex-fmt, like electron/format.ts: text in, text out, and a wall that leaves nothing but the program itself.
 //! What of the answer is used is decided in src/latex/format.ts.
-use crate::sys::{bare, real, wait, EXE, MAC, WIN};
+use crate::sys::{bare, real, EXE, MAC, WIN};
 use crate::wall::{Doors, Wall};
 use serde_json::Value;
 use std::io::{self, Error, Read, Write};
@@ -39,8 +39,7 @@ pub fn format(wall: &Wall, text: String, args: &[String]) -> io::Result<String> 
     if text.len() > LARGEST { return Err(Error::other("too large")) }
     let tool = real(&wall.bin.join(format!("tex-fmt{EXE}")))?;
     let mut run = if MAC { behind(WALL, &[("TOOL".into(), &tool)], &tool) } else { started(&wall.line(Doors { run: vec![tool.clone(), wall.bin.join("vcruntime140.dll")], ..Doors::default() }, &tool, [])?) };
-    run.args(args).current_dir(if WIN { &wall.bin } else { Path::new("/") }).stdin(Stdio::piped()).stdout(Stdio::piped());
-    let mut child = wait(|| run.spawn())?;
+    let mut child = run.args(args).current_dir(if WIN { &wall.bin } else { Path::new("/") }).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
     let (mut to, from, (tell, heard), end) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), channel(), Instant::now() + LONGEST);
     // A program that ends early closes its input; the exit code then says so.
     std::thread::spawn(move || { let _ = to.write_all(text.as_bytes()); });
@@ -110,7 +109,7 @@ pub mod tests {
         p.closed("tex-fmt", &format(&wall, p.tries.clone(), &[]).unwrap(), false);
         assert_eq!(p.calls(), 0);
         assert!(format(&wall, "sleep 60\n".into(), &[]).is_err());
-        fs::remove_dir_all(p.top).unwrap();
+        crate::sys::clear(&p.top).unwrap();
     }
     #[test]
     fn tidies() {

@@ -1,7 +1,6 @@
 //! What only Windows needs: clicks for the page, and the windows of the system.
 use super::*;
 use std::os::windows::{ffi::OsStrExt, process::CommandExt};
-use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogResult};
 use webview2_com::{CoTaskMemPWSTR, ProcessFailedEventHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2};
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::*};
@@ -49,9 +48,9 @@ pub fn alert(title: &str, text: &str) {
     // SAFETY: both texts end with a zero.
     unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONERROR | MB_OK) };
 }
-/// Only a click on the risky button is a yes. The first button is the one of the return key, and closing the dialog has an answer of its own.
+/// Only a click on the risky button is a yes. The first button is the one of the return key. The dialog plugin can not tell: it reports a dialog that was closed as its second button.
 pub fn confirm(w: &WebviewWindow, [title, text, safe, risky]: [&str; 4]) -> bool {
-    w.dialog().message(text).title(title).kind(MessageDialogKind::Warning).parent(w).buttons(MessageDialogButtons::OkCancelCustom(safe.into(), risky.into())).blocking_show_with_result() == MessageDialogResult::Custom(risky.into())
+    rfd::MessageDialog::new().set_description(text).set_title(title).set_level(rfd::MessageLevel::Warning).set_parent(w).set_buttons(rfd::MessageButtons::OkCancelCustom(safe.into(), risky.into())).show() == rfd::MessageDialogResult::Custom(risky.into())
 }
 /// For checks: ends an open dialog without a click.
 pub fn dismiss(w: &WebviewWindow) {

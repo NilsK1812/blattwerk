@@ -61,13 +61,13 @@ if (WIN) {
   }
   run('sudo', 'chmod', '-x', '/usr/bin/bwrap')
   try { step(() => refuses(program, /protection/)) } finally { run('sudo', 'chmod', '+x', '/usr/bin/bwrap') }
-  // One that lets everything through: all looks right, and only a look at the running page can tell.
+  // One that lets everything through: all looks right, and only a look at the running process can tell. Its page never comes up, so that takes a minute.
   const open = join(mkdtempSync(join(tmpdir(), 'open-')), 'bwrap'); writeFileSync(open, '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n', { mode: 0o755 })
   run('sudo', 'mv', '/usr/bin/bwrap', '/usr/bin/bwrap.kept'); run('sudo', 'install', '-m', '755', open, '/usr/bin/bwrap')
-  try { step(() => refuses(program, /The page is not shielded: (mnt|pid) of/)) } finally { run('sudo', 'mv', '/usr/bin/bwrap.kept', '/usr/bin/bwrap') }
+  try { step(() => refuses(program, /The page is not shielded: .*(mnt|pid) of \d+ is the usual one/)) } finally { run('sudo', 'mv', '/usr/bin/bwrap.kept', '/usr/bin/bwrap') }
   // With this file WebKitGTK takes the computer for a Flatpak and leaves its sandbox out without a word.
   run('sudo', 'touch', '/.flatpak-info')
-  try { step(() => refuses(program, /The page is not shielded/)) } finally { run('sudo', 'rm', '/.flatpak-info') }
+  try { step(() => refuses(program, /The page is not shielded: (mnt|pid) of \d+ is the usual one/)) } finally { run('sudo', 'rm', '/.flatpak-info') }
   step(() => use(program))
   run('sudo', 'apt-get', 'purge', '-y', 'blattwerk-prototype')
   for (const p of [...parts, profile]) assert.ok(!existsSync(p), `${p} was left behind`)
