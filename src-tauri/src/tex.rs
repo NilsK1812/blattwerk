@@ -37,7 +37,7 @@ const ONLINE: &[&str] = if WIN { &[] } else { &["/etc/resolv.conf", "/etc/hosts"
 const BIBER: &str = "biber-2.17";
 /// What LaTeX notes for its next run: with the notes of the last one it needs fewer. Nothing else, or a file that a document writes itself would never change again.
 const NOTES: &[&str] = &[".aux", ".toc", ".lof", ".lot", ".lol", ".out", ".bbl", ".run.xml", ".nav", ".snm"];
-const QUIET: Duration = Duration::from_secs(180);
+pub const QUIET: Duration = Duration::from_secs(180);
 const LONGEST: Duration = Duration::from_secs(1200);
 
 /// Whoever lets go of it ends the run with everything it has started, so biber too.
@@ -75,6 +75,8 @@ pub struct Tex {
     /// Counts up with every run and every stop, so a run knows when it is no longer wanted.
     pub turn: AtomicU64,
     pub leash: Mutex<Option<Leash>>,
+    /// So long LaTeX may say nothing.
+    pub quiet: Duration,
 }
 #[derive(Default, Serialize)]
 pub struct Made { pub state: &'static str, kind: Option<&'static str>, pub said: String, log: String, sources: String, src: PathBuf }
@@ -249,7 +251,7 @@ impl Tex {
         drop(tell);
         let (began, mut said) = (Instant::now(), String::new());
         let late = loop {
-            match all.recv_timeout(QUIET) {
+            match all.recv_timeout(self.quiet) {
                 Ok(_) if began.elapsed() > LONGEST => break true,
                 Ok(l) => { heard(l.trim_end()); if said.len() < 20_000_000 { said += &l } }
                 Err(e) => break e == mpsc::RecvTimeoutError::Timeout,
@@ -270,22 +272,25 @@ impl Tex {
         let mut fresh = HashSet::new();
         step("prepare", None);
         let made = self.wall.held().and_then(|held| { self.room()?; if *seeded {} else { self.seed()? } *seeded = true;
-            let made = self.make(mine, id, job, held, &step, &mut fresh)?;
+            let made = self.make(mine, id, job, held, true, &step, &mut fresh)?;
             // Old notes can be the mistake themselves, for example when a package is gone that they need. So only a run without them counts.
+            // If that one fails too, it was not the notes: they stay for when the text is right again.
             if made.state != "failed" || made.kind.is_some() || !self.dir(id).join("notes").exists() { return Ok(made) }
-            for x in ["out", "notes"] { clear(&self.dir(id).join(x))? }
-            self.make(mine, id, job, held, &step, &mut fresh)
+            clear(&self.dir(id).join("out"))?;
+            self.make(mine, id, job, held, false, &step, &mut fresh)
         });
         let stopped = self.turn.load(SeqCst) != mine;
         let _ = self.settle((!stopped).then_some(&fresh));
         let _ = clear(&self.dir(id).join("tmp"));
         // The notes of a run that was stopped are not whole; those from before it still are.
         if stopped || !made.as_ref().is_ok_and(|m| m.state == "done") { let _ = clear(&self.dir(id).join("out")); }
+        // Too long or too much: that may come from the notes, so the next run starts afresh.
+        if made.as_ref().is_ok_and(|m| matches!(m.kind, Some("time" | "big"))) { let _ = clear(&self.dir(id).join("notes")); }
         made.unwrap_or_else(|e| if stopped { Made { state: "cancelled", ..Made::default() } } else {
             Made { state: "failed", kind: Some(if e.to_string() == wall::NONE { "nowall" } else if e.kind() == ErrorKind::StorageFull { "full" } else { "start" }), said: e.to_string(), ..Made::default() }
         })
     }
-    fn make(&self, mine: u64, id: &str, job: &Job, held: bool, step: &impl Fn(&str, Option<&str>), fresh: &mut HashSet<String>) -> io::Result<Made> {
+    fn make(&self, mine: u64, id: &str, job: &Job, held: bool, old: bool, step: &impl Fn(&str, Option<&str>), fresh: &mut HashSet<String>) -> io::Result<Made> {
         let (main, files) = (job.main.as_str(), &job.files);
         let (dir, mark) = (self.dir(id), job.mark());
         let [src, out, tmp, notes] = ["src", "out", "tmp", "notes"].map(|x| dir.join(x));
@@ -306,7 +311,7 @@ impl Tex {
         // The app's own support for Unicode text lies next to the main file, unless the project has a file of that name.
         let beside = src.join(main).parent().unwrap().to_path_buf();
         for n in walk(&self.support)? { if !beside.join(&n).exists() { fs::copy(self.support.join(&n), beside.join(&n))?; } }
-        if notes.exists() {
+        if old && notes.exists() {
             let notes = real(&notes)?;
             for n in walk(&notes)?.iter().filter(|n| NOTES.iter().any(|x| n.ends_with(x))) {
                 let to = beside.join(n);
@@ -381,7 +386,7 @@ mod tests {
     /// Two of the tests start programs of the same names, and one of them counts what is running.
     static ALONE: Mutex<()> = Mutex::new(());
     fn tex(wall: Arc<Wall>, top: &Path, offline: bool) -> Tex {
-        Tex { wall, packages: top.join("none"), support: top.join("none"), work: top.join("work"), hide: sys::home().unwrap(), offline, busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None) }
+        Tex { wall, packages: top.join("none"), support: top.join("none"), work: top.join("work"), hide: sys::home().unwrap(), offline, busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None), quiet: QUIET }
     }
     fn job(dir: &Path) -> Job { Job { dir: dir.into(), files: walk(dir).unwrap().into_iter().map(|f| (f, [0; 32])).collect(), main: "main.tex".into(), more: None } }
     /// Everything is swapped after the app has read the project, just before LaTeX gets its copy.
@@ -470,6 +475,27 @@ mod tests {
         assert_eq!(alive(), 0, "something is still running");
         clear(&p.top).unwrap();
     }
+    /// When LaTeX fails with the notes of the run before.
+    #[test]
+    fn old_notes() {
+        let _alone = ALONE.lock();
+        let p = probe("notes-check");
+        let project = p.top.join("Balkon");
+        for d in [&project, &p.top.join("none")] { fs::create_dir(d).unwrap() }
+        fs::write(project.join("main.tex"), "x").unwrap();
+        let t = Tex { quiet: Duration::from_secs(2), ..tex(Wall::test(p.bin.clone(), false, false), &p.top, true) };
+        let (kept, used) = (t.dir("one").join("notes/main.aux"), t.dir("one").join("src/main.aux"));
+        // What LaTeX does, what the app says, how often it tries, and whether the notes stay.
+        for (does, kind, tries, stay) in [("sleep 60", Some("time"), 1, false), ("crash now", if WIN { None } else { Some("big") }, if WIN { 2 } else { 1 }, WIN), ("read main.tex", None, 2, true)] {
+            fs::create_dir_all(kept.parent().unwrap()).unwrap();
+            fs::write(&kept, "old").unwrap();
+            fs::write(project.join("tectonic.txt"), format!("{does}\n")).unwrap();
+            let seen = Mutex::new(vec![]);
+            let made = t.compile("one", &job(&project), |s, _| if s == "tex" { seen.lock().unwrap().push(used.exists()) });
+            assert_eq!((made.state, made.kind, seen.into_inner().unwrap(), kept.exists()), ("failed", kind, [true, false][..tries].to_vec(), stay), "{does}: {}", made.said);
+        }
+        clear(&p.top).unwrap();
+    }
     /// Loads a package, so it only runs when asked for: cargo test -- --ignored
     #[test]
     #[ignore]
@@ -508,6 +534,25 @@ mod tests {
         fs::write(project.join("main.tex"), "\\documentclass{article}\n\\begin{document}\n\\nichtda\n\\end{document}\n").unwrap();
         assert_eq!(t.compile("two", &job(&project), |_, _| {}).state, "failed");
         assert!(!t.dir("two").join("out").exists());
+        // The notes from before it still are there: with the mistake gone it is as fast as without it.
+        fs::write(project.join("main.tex"), page).unwrap();
+        runs("four");
+        fs::write(project.join("main.tex"), page.replace("Eins", "\\nichtda")).unwrap();
+        assert_eq!(t.compile("four", &job(&project), |_, _| {}).state, "failed");
+        fs::write(project.join("main.tex"), page).unwrap();
+        assert_eq!(runs("four"), again);
+        // Only the sources change, with biber and with BibTeX.
+        let old = page.replace("[backend=biber]{biblatex}\\addbibresource{q.bib}", "{url}").replace("\\printbibliography", "\\bibliographystyle{plain}\\bibliography{q}");
+        for (page, id, new) in [(page, "four", "five"), (&old, "six", "seven")] {
+            fs::write(project.join("main.tex"), page).unwrap();
+            let book = |x: &str| fs::write(project.join("q.bib"), format!("@book{{a, author = {{Muster, Mia}}, title = {{{x}}}, publisher = {{Verlag}}, year = {{2024}}}}\n")).unwrap();
+            book("Balkon");
+            runs(id);
+            book("Garten");
+            runs(id);
+            runs(new);
+            assert!(notes(id) == notes(new) && notes(id)[3].contains("Garten"), "{id}: {}", notes(id)[3]);
+        }
         for f in walk(&t.work.join("packages")).unwrap().iter().filter(|f| !open(f)) { protect(&t.work.join("packages").join(f), false).unwrap() }
         clear(&top).unwrap();
     }

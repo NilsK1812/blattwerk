@@ -1,7 +1,7 @@
 /*
  * Only for tests, see tools/wall.check.mjs: takes the place of LaTeX, biber, tex-fmt or Java and tries to get out of the wall. It is never part of the app.
  * What to try stands in a file with its own name and .txt in the current folder, or comes over the input. One try per line:
- *   read FILE, list FOLDER, write FILE, run PROGRAM, net PORT, sleep SECONDS, child NAME (starts another program the way LaTeX starts biber)
+ *   read FILE, list FOLDER, write FILE, run PROGRAM, net PORT, sleep SECONDS, crash NOW, child NAME (starts another program the way LaTeX starts biber)
  * It answers each one with "yes" when it worked and "no" when it was stopped.
  */
 #include <stdio.h>
@@ -14,6 +14,7 @@
 #else
 #include <dirent.h>
 #include <netinet/in.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -85,6 +86,13 @@ int main(int n, char **arg) {
       sleep((unsigned)atoi(x));
 #endif
       continue;
+    }
+    if (!strcmp(line, "crash")) {
+#ifdef _WIN32
+      TerminateProcess(GetCurrentProcess(), 3);
+#else
+      kill(getpid(), SIGKILL);
+#endif
     }
     if (!strcmp(line, "child")) {
 #ifdef _WIN32

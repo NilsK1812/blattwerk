@@ -293,7 +293,7 @@ fn main() {
                 keeper: disk.keeper.clone(), asking: AtomicBool::new(false), halt: disk.halt.clone(), disk: Mutex::new(disk), spots: Mutex::default(), choosing: Mutex::default(),
                 prefs: Mutex::new(prefs), own,
                 tex: Tex { wall, packages: tools.join("packages"), support: tools.join("support"), work, hide: home.clone(),
-                    offline, busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None) },
+                    offline, busy: Mutex::new(false), turn: AtomicU64::new(0), leash: Mutex::new(None), quiet: tex::QUIET },
                 home,
             });
             let h = app.handle().clone();
