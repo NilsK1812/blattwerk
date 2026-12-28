@@ -28,7 +28,7 @@ export function useFind(on: boolean, open: () => void) {
 }
 /** The field at the top that opens it. */
 export function FindButton({ hint, onClick }: { hint: string; onClick: () => void }) {
-  return <button type="button" className="top-find" title={hint} onClick={onClick}><Icon name="search" /><span>{hint}</span><kbd>{keyName('K')}</kbd></button>
+  return <button type="button" className="top-find" title={hint} onClick={onClick}><Icon name="search" /><span>{hint}</span><kbd>{keyName(useT(), 'palette')}</kbd></button>
 }
 const FEW = 30
 

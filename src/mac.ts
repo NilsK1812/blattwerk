@@ -92,8 +92,13 @@ export const mac: Bridge | undefined = (globalThis as { blattwerk?: Bridge }).bl
 /** Outside of the Mac the new interface has all menus in the page. */
 export const barless = !!mac && !/^mac/i.test(navigator.platform)
 
-/** A key together with the one for commands. */
-export const keyName = (k: string) => (/Mac|iP/.test(navigator.platform) ? `⌘${k}` : `${mac || document.documentElement.lang !== 'de' ? 'Ctrl' : 'Strg'}+${k}`)
+/** The keys of the menus, by the names of their commands. A check in window.rs compares them with the real ones; bold and italic belong to the text itself. */
+const KEYS = { settings: ',', new: 'N', newFile: 'Shift+N', upload: 'O', openFolder: 'Shift+O', pdf: 'P', finder: 'Shift+R', undo: 'Z', redo: 'Shift+Z', find: 'F', searchAll: 'Shift+F', palette: 'K', format: 'Shift+I', compile: 'S', zoomReset: '0', zoomIn: '=', zoomOut: '-', bold: 'B', italic: 'I' }
+/** The same as it is written on the keyboard. */
+export const keyName = (t: (s: string) => string, name: keyof typeof KEYS) => {
+  const k = KEYS[name].replace('=', '+')
+  return /Mac|iP/.test(navigator.platform) ? `⌘${k}` : `${t('Ctrl')}+${k.replace('Shift', t('Shift'))}`
+}
 
 // ---- Commands from the menu bar
 /** Does the same as the menu bar. */

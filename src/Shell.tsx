@@ -6,7 +6,7 @@ import {
 import { setPrefs, uid, update, useData, useNew, usePrefs, useStorageFailed, type Project, type Theme } from './store'
 import { useT } from './i18n'
 import { useBackup } from './Backup'
-import { barless, command, mac, useCommand } from './mac'
+import { barless, command, keyName, mac, useCommand } from './mac'
 import { useNewProject } from './NewProject'
 import { asCommands, FindButton, Finder, linesWith, useFind, type Row } from './Finder'
 import { version } from '../package.json'
@@ -152,8 +152,8 @@ export function About({ onClose }: { onClose: () => void }) {
 }
 /** What stands only in the menu bar elsewhere. Outside of the Mac the new interface has none. */
 export const appMenus = (t: (s: string) => string, about: () => void): [string, Item[]][] => (barless ? [
-  ['File', [{ label: t('New project'), onPick: () => command('new') }, { label: t('Open folder…'), onPick: () => command('openFolder') }, { label: t('Export backup (.zip)'), onPick: () => command('export') }, { label: t('Import backup (.zip)'), onPick: () => command('restore') }, { kind: 'line' }, { label: t('Exit'), onPick: () => void mac!.menu('quit') }]],
-  ['View', [{ label: t('Everything larger'), onPick: () => void mac!.menu('zoomIn') }, { label: t('Everything smaller'), onPick: () => void mac!.menu('zoomOut') }, { label: t('Usual size'), onPick: () => void mac!.menu('zoomReset') }, { kind: 'line' }, { label: t('Full screen on or off'), onPick: () => void mac!.menu('fullscreen') }, { label: t('Minimize'), onPick: () => void mac!.menu('minimize') }]],
+  ['File', [{ label: t('New project'), keys: keyName(t, 'new'), onPick: () => command('new') }, { label: t('Open folder…'), keys: keyName(t, 'openFolder'), onPick: () => command('openFolder') }, { label: t('Export backup (.zip)'), onPick: () => command('export') }, { label: t('Import backup (.zip)'), onPick: () => command('restore') }, { kind: 'line' }, { label: t('Exit'), onPick: () => void mac!.menu('quit') }]],
+  ['View', [{ label: t('Everything larger'), keys: keyName(t, 'zoomIn'), onPick: () => void mac!.menu('zoomIn') }, { label: t('Everything smaller'), keys: keyName(t, 'zoomOut'), onPick: () => void mac!.menu('zoomOut') }, { label: t('Usual size'), keys: keyName(t, 'zoomReset'), onPick: () => void mac!.menu('zoomReset') }, { kind: 'line' }, { label: t('Full screen on or off'), keys: 'F11', onPick: () => void mac!.menu('fullscreen') }, { label: t('Minimize'), onPick: () => void mac!.menu('minimize') }]],
   ['Help', [{ label: t('Licenses'), onPick: () => void mac!.menu('licenses') }, { label: t('About Blattwerk'), onPick: about }]],
 ] : [])
 

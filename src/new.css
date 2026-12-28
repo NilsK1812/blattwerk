@@ -26,6 +26,7 @@
 [data-look="new"] .dialog h2 { font-size: 18px }
 [data-look="new"] .setting, [data-look="new"] .field { font-weight: 500 }
 [data-look="new"] input[type="checkbox"] { border-radius: 4px } [data-look="new"] input[type="checkbox"]:is(:checked, :indeterminate) { background-repeat: no-repeat } [data-look="new"] input[type="checkbox"]:checked { background-color: #0b7a3b; border-color: #0b7a3b }
+[data-look="new"] .menu-list:has(kbd) { width: 320px } .menu-item kbd { flex: none; margin-left: 16px; color: var(--soft); font-variant-numeric: tabular-nums }
 [data-look="new"] .menu-list button:hover, [data-look="new"] .hits button:hover { background: var(--hover) }
 
 /* The top: project, search, PDF */

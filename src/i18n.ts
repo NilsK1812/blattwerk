@@ -222,7 +222,7 @@ const de: Record<string, string> = {
   'Pick a file on the left to write.': 'Wähle links eine Datei zum Schreiben.', 'Show this place in the preview': 'Diese Stelle in der Vorschau zeigen',
   'Show this place in the code': 'Diese Stelle im Code zeigen', Recompile: 'Neu erstellen', 'Compile options': 'Optionen zum Erstellen', 'Auto compile': 'Automatisch erstellen', On: 'An',
   Off: 'Aus', 'Invert colors': 'Farben umkehren', Zoom: 'Zoom', 'Zoom in': 'Vergrößern', 'Zoom out': 'Verkleinern', 'Fit to width': 'An Breite anpassen', 'Fit to height': 'An Höhe anpassen',
-  More: 'Mehr', Ctrl: 'Strg',
+  More: 'Mehr', Ctrl: 'Strg', Shift: 'Umschalt',
   'Shown on the right': 'Rechts zeigen', 'PDF from LaTeX': 'PDF aus LaTeX', 'Quick preview': 'Schnelle Vorschau', 'No PDF could be made from this text': 'Aus diesem Text ließ sich kein PDF erstellen',
   'Below is the last PDF that worked.': 'Darunter siehst du das letzte funktionierende PDF.',
   'There is no PDF yet. Click “Recompile”, or look under “Notes” if there was a mistake.': 'Es gibt noch kein PDF. Klicke auf „Neu erstellen“, oder sieh unter „Hinweise“ nach, falls ein Fehler aufgetreten ist.',
@@ -337,3 +337,5 @@ export function ago(then: number, lang: 'en' | 'de') {
   if (d < 320) return say(d / 30.4, 'month')
   return say(d / 365, 'year')
 }
+/** 70 as it is written: with a narrow space in German. */
+export const percent = (n: number, lang: string) => `${n}${lang === 'de' ? '\u202f' : ''}%`

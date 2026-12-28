@@ -8,6 +8,7 @@
 - A double click anywhere in the row of a project opens it
 - PDFs with a bibliography are made faster: LaTeX gets its notes from the last time, and biber is unpacked when the app starts for the first time
 - A second interface for the editor, "New" in the settings, with a search for projects, files, commands and text (⌘K or Ctrl+K) and an overview that shows the first page of every project; the classic one stays as it is
+- In German a percentage has a narrow space before its sign, and on Windows and Linux the menus of the new interface show their keys
 - For Linux (.deb, x64) and Windows 10 and 11 (installer without administrator, x64), with the same functions as on the Mac
 - A wall around LaTeX, biber, tex-fmt and LanguageTool on Linux (Landlock and seccomp) and Windows (AppContainer); without it the app asks before anything runs
 - Folders, keys, menus and words as usual on each system; file names that every system can hold

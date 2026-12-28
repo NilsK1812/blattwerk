@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
-import { useT } from './i18n'
+import { usePrefs } from './store'
+import { percent, useT } from './i18n'
 import { Icon, Menu, type Item } from './ui'
 import { paginate } from './latex/pages'
 import type { Result } from './latex/render'
@@ -40,7 +41,7 @@ export function Preview({ result, real, notes, wrong, busy, auto, api, grow, fre
   result: Result; real?: Real; notes: number; busy: boolean; auto: boolean; api: Ref<PreviewApi>; grow: number; children?: ReactNode
   onAuto: (v: boolean) => void; onCompile: () => void; onNotes: () => void; onPdf: () => void; onZip: () => void; onGoto: (file: string, line: number) => void
 }) {
-  const t = useT()
+  const t = useT(), { lang } = usePrefs()
   const bench = useRef<HTMLDivElement>(null)
   const paper = useRef<HTMLElement>(null)
   const desk = useRef<HTMLDivElement>(null)
@@ -158,12 +159,12 @@ export function Preview({ result, real, notes, wrong, busy, auto, api, grow, fre
   }))
 
   const step = (by: number) => { const next = by > 0 ? STEPS.find((x) => x > scale + 0.01) : [...STEPS].reverse().find((x) => x < scale - 0.01); setZoom(next ?? (by > 0 ? 4 : 0.25)) }
-  const pct = `${Math.round(scale * 100)}%`
+  const pct = percent(Math.round(scale * 100), lang)
   const zooms: Item[] = [
     { label: t('Zoom in'), onPick: () => step(1) }, { label: t('Zoom out'), onPick: () => step(-1) },
     ...(fresh ? [{ label: t('Automatic'), selected: zoom === 'auto', onPick: () => setZoom('auto') }] : []),
     { label: t('Fit to width'), selected: zoom === 'width' || (!fresh && zoom === 'auto'), onPick: () => setZoom('width') }, { label: t('Fit to height'), selected: zoom === 'height', onPick: () => setZoom('height') },
-    { kind: 'line' }, ...STEPS.map((z): Item => ({ label: `${z * 100}%`, selected: zoom === z, onPick: () => setZoom(z) })),
+    { kind: 'line' }, ...STEPS.map((z): Item => ({ label: percent(z * 100, lang), selected: zoom === z, onPick: () => setZoom(z) })),
   ]
 
   const shown: Item[] = [

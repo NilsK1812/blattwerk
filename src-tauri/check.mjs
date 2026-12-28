@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getDocument } from '../node_modules/pdfjs-dist/legacy/build/pdf.mjs'
+import JSZip from '../node_modules/jszip/lib/index.js'
 
 const MAC = process.platform === 'darwin', WIN = process.platform === 'win32'
 const bundle = join(dirname(fileURLToPath(import.meta.url)), 'target/release/bundle/macos/Blattwerk Test.app'), program = process.argv[2] ?? join(bundle, 'Contents/MacOS/blattwerk')
@@ -135,6 +136,26 @@ const open = async (report, { text }, { idle, write, enter }) => {
     const made = await blattwerk.compile(id, 'main.tex'); report({ at: 'end', state: made.state, kind: made.notes[0]?.kind, tidy: await blattwerk.format('x', { indent: 2, wrap: 0 }).then(() => true, () => false) })
   } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 800) }) }
 }
+/** Runs in the page, in the new interface: files of other programs, and a backup of everything. */
+const bring = async (report, { files, backup }, { until, view, menu, idle, click }) => {
+  const shut = () => until('the dialog is closed', () => !document.querySelector('dialog')), send = () => click('the dialog can be confirmed', () => [...document.querySelectorAll('dialog[open] footer button')].at(-1))
+  const give = async (where, name, raw) => { const input = await until('files can be given', () => document.querySelector(where)), all = new DataTransfer(); all.items.add(new File([Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))], name)); input.files = all.files; input.dispatchEvent(new Event('change', { bubbles: true })) }
+  try {
+    await until('the new overview', () => document.querySelector('.shelf li')); const out = {}
+    if (backup) {
+      await give('input[data-backup]', 'backup.zip', backup); await until('the backup is back', () => document.querySelector('dialog[open]')); out.said = document.querySelector('dialog[open]').innerText; await send(); await shut()
+      await until('everything is saved', async () => { const x = (await window.__TAURI_INTERNALS__.invoke('load'))[0].projects.map((p) => p.title); return ['Brief', 'Notizen'].every((n) => x.filter((y) => y.startsWith(n)).length === 2) })
+    } else {
+      for (const [name, raw] of Object.entries(files)) {
+        location.hash = '#/'; await until('the overview', () => document.querySelector('.shelf li')); await give('.top input[type=file]', name, raw); await send(); await shut()
+        const id = await until(`${name} is open`, () => view() && location.hash.startsWith('#/project/') && decodeURIComponent(location.hash.split('/')[2])); await idle()
+        out[name] = { text: view().state.doc.toString(), state: (await until(`${name} is typeset`, async () => { const x = await blattwerk.compile(id, 'main.tex'); return x.state !== 'cancelled' && x })).state }
+      }
+      menu('export')
+    }
+    report({ at: 'end', out })
+  } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 800) }) }
+}
 /** LaTeX, biber and the wall of this app. */
 const tools = () => (WIN ? execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ExecutablePath)" }'], { encoding: 'utf8' }) : execFileSync('ps', ['-axo', 'pid,args'], { encoding: 'utf8', maxBuffer: 1e8 }))
   .split(/\r?\n/).filter((l) => (l.includes(home) || l.includes(dirname(dirname(program)))) && /[\\/]tex[\\/]bin[\\/]|[\\/]biber-2\.17[\\/]/.test(l))
@@ -167,6 +188,31 @@ async function hard() {
   const text = await words(did.cited.pdf)
   for (const part of [/Größe/, /\(Muster,? 2024, S\. 12\)/, /Literatur .*Muster, Mia.*Kräuter auf dem Balkon.*Beispielverlag/]) assert.match(text, part)
   assert.equal(readFileSync(main, 'utf8'), ENDLESS, 'The crash has lost a text.')
+
+  // Word, Markdown and .zip come in, a backup goes out and comes back: nothing that is here is overwritten, and what is missing returns.
+  const look = (x) => { const f = join(own, 'settings.json'); writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, 'utf8')), look: x })) }, zipped = (files) => { const z = new JSZip(); for (const [n, x] of Object.entries(files)) z.file(n, x); return z.generateAsync({ type: 'base64' }) }
+  const all = join(home, 'Documents/Blattwerk'), downloads = join(home, 'Downloads'), saved = () => readdirSync(downloads).find((f) => /^Blattwerk-Backup-.*\.zip$/.test(f)), PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  // Without this the app would ask where to save the backup.
+  writeFileSync(join(home, 'pick.json'), JSON.stringify({ folder: all })); look('new')
+  const office = 'http://schemas.openxmlformats.org', files = {
+    'Brief.docx': await zipped({
+      '[Content_Types].xml': `<?xml version="1.0"?><Types xmlns="${office}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+      '_rels/.rels': `<?xml version="1.0"?><Relationships xmlns="${office}/package/2006/relationships"><Relationship Id="r1" Type="${office}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+      'word/document.xml': `<?xml version="1.0"?><w:document xmlns:w="${office}/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t xml:space="preserve">Grüße, 50 % und </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>fett</w:t></w:r></w:p></w:body></w:document>`,
+    }),
+    'Notizen für Ä.md': Buffer.from('# Überschrift\n\n- eins\n- **zwei**\n').toString('base64'),
+    'Projekt.zip': await zipped({ 'Mein Projekt/main.tex': tex('Aus dem Zip \\input{kapitel/größe}'), 'Mein Projekt/kapitel/größe.tex': 'Kapitel', 'Mein Projekt/bild.png': Buffer.from(PNG, 'base64') }),
+  }
+  const { end: { out } } = await visit(bring, { files }, { BLATTWERK_OFFLINE: '1' }, { end: async () => assert.ok(await until(saved), 'There is no backup.') })
+  assert.match(out['Brief.docx'].text, /Grüße, 50\s*\\% und \\textbf\{fett\}/); assert.match(out['Notizen für Ä.md'].text, /section\*?\{Überschrift\}[^]*\\item eins[^]*\\textbf\{zwei\}/); assert.match(out['Projekt.zip'].text, /Aus dem Zip/)
+  assert.deepEqual(Object.values(out).map((x) => x.state), ['done', 'done', 'done']); assert.equal(readFileSync(join(all, 'Projekt/kapitel/größe.tex'), 'utf8'), 'Kapitel'); assert.equal(readFileSync(join(all, 'Projekt/bild.png')).toString('base64'), PNG)
+  const changed = tex('Seitdem geändert'); writeFileSync(join(all, 'Brief/main.tex'), changed); rmSync(join(all, 'Notizen für Ä'), { recursive: true })
+  const { end: { out: back } } = await visit(bring, { backup: readFileSync(join(downloads, saved())).toString('base64') }, { BLATTWERK_OFFLINE: '1' })
+  assert.equal(readFileSync(join(all, 'Brief/main.tex'), 'utf8'), changed, 'The backup has overwritten a text.'); assert.equal(back.said.match(/\d+/g).join(), '0,0,0,2')
+  // A folder that has vanished may come back, so its project stays listed and the text from the backup lies next to it.
+  for (const [start, part] of [['Brief', 'Grüße'], ['Notizen für Ä', 'Überschrift']]) assert.ok(readdirSync(all).some((d) => d !== start && d.startsWith(start) && readFileSync(join(all, d, 'main.tex'), 'utf8').includes(part)), `${start} is missing: ${readdirSync(all)}`)
+  console.log('brought in and back:', back.said)
+  look('classic'); rmSync(join(home, 'pick.json'))
 
   // With the internet, so that the wall is the only thing in the way.
   let calls = 0

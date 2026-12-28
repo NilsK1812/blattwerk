@@ -382,6 +382,13 @@ fn names_and_menu() {
     // Every command of the menu is one the page knows.
     let (own, page) = (include_str!("window.rs"), [include_str!("../../src/Editor.tsx"), include_str!("../../src/Projects.tsx"), include_str!("../../src/NewProject.tsx"), include_str!("../../src/Finder.tsx"), include_str!("../../src/Places.tsx"), include_str!("../../src/Backup.tsx"), include_str!("../../src/Pages.tsx"), include_str!("../../src/Shell.tsx")].concat());
     let names: Vec<&str> = own.split(" go(\"").flat_map(|x| x.split("&go(\"")).skip(1).filter_map(|x| match x.split('"').collect::<Vec<_>>()[..] { [_, ", ", _, ", ", name, ..] => Some(name), _ => None }).collect();
+    // The keys the page shows are the ones that work.
+    let shown = include_str!("../../src/mac.ts").split("const KEYS = {").nth(1).unwrap().split('}').next().unwrap();
+    let mut real: Vec<(&str, String)> = own.split("go(").skip(1).filter_map(|x| { let x: Vec<_> = x.split(")?").next()?.split('"').collect(); match x[..] { [.., name, ", ", key, _] if key.contains("CmdOrCtrl") => Some((name, key.replace("CmdOrCtrl+", ""))), _ => None } }).collect();
+    real.sort();
+    let mut said: Vec<(&str, String)> = shown.split(", ").filter_map(|x| x.trim().split_once(": ")).map(|(n, k)| (n, k.trim_matches('\'').into())).filter(|(n, _)| !["bold", "italic"].contains(n)).collect();
+    said.sort();
+    assert!(real.len() > 12); assert_eq!(said, real);
     assert!(names.len() > 25, "{names:?}");
     for n in names { assert!(page.contains(&format!("useCommand('{n}'")) || ["finder", "licenses", "help", "zoomIn", "zoomOut", "zoomReset", "quit", "minimize", "fullscreen"].contains(&n), "{n}") }
 }

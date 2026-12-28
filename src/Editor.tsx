@@ -11,7 +11,7 @@ import { Preview, type Here, type PreviewApi } from './Preview'
 import { render, type Note } from './latex/render'
 import { explain, progress, type Built, type Step, type TexNote } from './tex'
 import { downloadZip, readFile } from './latex/convert'
-import { mac, useCommand } from './mac'
+import { barless, keyName, mac, useCommand } from './mac'
 import { DefaultPlace, MoveProject, useReveal } from './Places'
 import { goodName, sameName } from './names'
 import { rootOf } from './latex/project'
@@ -337,20 +337,22 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
     { label: t('Citation'), onPick: wrap('\\cite{') }, { label: t('Link'), onPick: type('\\href{${url}}{${text}}') }, { label: t('Cross-reference'), onPick: wrap('\\ref{') }, { label: t('Footnote'), onPick: wrap('\\footnote{') },
     ...(mac ? [{ kind: 'line' as const }, { label: `${t('Source by DOI or ISBN')}…`, onPick: () => setAsk({ kind: 'lookup' }) }] : []),
   ]
+  /** Shown only where no menu bar of the system tells them. */
+  const key = (name: Parameters<typeof keyName>[1]) => (fresh && barless ? keyName(t, name) : undefined)
   const layouts: Item[] = ([['both', 'Code and preview'], ['code', 'Code only'], ['preview', 'Preview only']] as [View, string][]).map(([id, label]) => ({ label: t(label), selected: mode === id, onPick: () => setView(id) }))
-  const projectItems: Item[] = [{ label: t('Rename'), onPick: () => setAsk({ kind: 'title' }) }, { label: t('Download PDF'), onPick: () => void print() }, { label: t('Download .zip file'), onPick: zip }, ...(mac ? [{ label: t('Show in Finder'), onPick: () => reveal.show(project.id) }, { label: t('Move project…'), onPick: () => setAsk({ kind: 'move' }) }] : [])]
+  const projectItems: Item[] = [{ label: t('Rename'), onPick: () => setAsk({ kind: 'title' }) }, { label: t('Download PDF'), keys: key('pdf'), onPick: () => void print() }, { label: t('Download .zip file'), onPick: zip }, ...(mac ? [{ label: t('Show in Finder'), keys: key('finder'), onPick: () => reveal.show(project.id) }, { label: t('Move project…'), onPick: () => setAsk({ kind: 'move' }) }] : [])]
   const menus: [string, Item[]][] = [
     ['File', [
-      { label: t('New file'), onPick: () => setAsk({ kind: 'new' }) }, { label: t('Upload files'), onPick: () => upload.current?.click() }, { kind: 'line' },
+      { label: t('New file'), keys: key('newFile'), onPick: () => setAsk({ kind: 'new' }) }, { label: t('Upload files'), keys: key('upload'), onPick: () => upload.current?.click() }, { kind: 'line' },
       ...projectItems, ...(mac ? [{ label: t('Version history'), onPick: () => setAsk({ kind: 'history' }) }] : []), { kind: 'line' }, { label: t('Back to your projects'), href: '#/' },
     ]],
-    ['Edit', [{ label: t('Undo'), onPick: () => code.current?.undo() }, { label: t('Redo'), onPick: () => code.current?.redo() }, { kind: 'line' }, { label: t('Find and replace'), onPick: () => code.current?.search() }, { label: t('Search all files'), onPick: searchAll }, { kind: 'line' }, { label: t('Count words'), onPick: () => setAsk({ kind: 'words' }) }, ...(mac ? [{ label: t('Grammar check'), onPick: openGrammar }] : [])]],
+    ['Edit', [{ label: t('Undo'), keys: key('undo'), onPick: () => code.current?.undo() }, { label: t('Redo'), keys: key('redo'), onPick: () => code.current?.redo() }, { kind: 'line' }, { label: t('Find and replace'), keys: key('find'), onPick: () => code.current?.search() }, { label: t('Search all files'), keys: key('searchAll'), onPick: searchAll }, { kind: 'line' }, { label: t('Count words'), onPick: () => setAsk({ kind: 'words' }) }, ...(mac ? [{ label: t('Grammar check'), onPick: openGrammar }] : [])]],
     ['Insert', inserts],
     ['View', [...layouts, { kind: 'line' }, { label: t('File tree'), selected: side === 'files', onPick: () => setSide(side === 'files' ? null : 'files') }]],
     ['Format', [
-      { label: t('Bold'), onPick: wrap('\\textbf{') }, { label: t('Italic'), onPick: wrap('\\textit{') }, { label: t('Underlined'), onPick: wrap('\\underline{') }, { kind: 'line' },
+      { label: t('Bold'), keys: key('bold'), onPick: wrap('\\textbf{') }, { label: t('Italic'), keys: key('italic'), onPick: wrap('\\textit{') }, { label: t('Underlined'), onPick: wrap('\\underline{') }, { kind: 'line' },
       { label: t('Section'), onPick: wrap('\\section{') }, { label: t('Subsection'), onPick: wrap('\\subsection{') }, { kind: 'line' }, ...lists,
-      ...(mac ? [{ kind: 'line' as const }, { label: t('Format code'), disabled: !can, onPick: () => void tidy() }] : []),
+      ...(mac ? [{ kind: 'line' as const }, { label: t('Format code'), keys: key('format'), disabled: !can, onPick: () => void tidy() }] : []),
     ]],
     ['Help', [{ label: t('Keyboard shortcuts'), onPick: () => setAsk({ kind: 'keys' }) }, { label: t('How it works'), href: '#/help' }]],
   ]
@@ -360,7 +362,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
     more('View', { label: t('Notes'), onPick: () => setShowNotes(!showNotes) })
     for (const [name, items] of appMenus(t, () => setAsk({ kind: 'about' }))) more(name, ...items)
   }
-  const settings: Item = { label: t('Settings'), onPick: () => setAsk({ kind: 'settings' }) }
+  const settings: Item = { label: t('Settings'), keys: key('settings'), onPick: () => setAsk({ kind: 'settings' }) }
   const allMenus: Item[] = [...projectItems, { kind: 'line' }, ...menus.map(([label, items]): Item => ({ label: t(label), sub: items })), { kind: 'line' }, settings]
   const commands = (): Row[] => asCommands([[t('View'), [{ label: t('Create PDF'), onPick: () => void compile() }, ...(step ? [{ label: t('Cancel'), onPick: stop }] : [])]], [t('File'), [settings]], ...menus.map(([group, items]): [string, Item[]] => [t(group), items])])
   const views: [View, string, ReactNode][] = [['files', t('Files'), <FolderIcon size={18} />], ['code', t('Code'), <CodeIcon size={18} />], ['preview', t('Preview'), <FileTextIcon size={18} />]]
@@ -598,7 +600,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
       {ask?.kind === 'keys' && (
         <Dialog title={t('Keyboard shortcuts')} onClose={() => setAsk(null)} actions={<button className="button" autoFocus>OK</button>}>
           <dl className="keys">
-            {[['Recompile', 'S'], ['Bold', 'B'], ['Italic', 'I'], ['Undo', 'Z'], ['Find and replace', 'F'], ...(mac ? [['Format code', '⇧ I']] : []), ...(fresh ? [['Find a file, command or text', 'K']] : [])].map(([l, key]) => <div key={key}><dt>{t(l)}</dt><dd><kbd>{/Mac|iP/.test(navigator.platform) ? '⌘' : mac ? 'Ctrl' : t('Ctrl')}</kbd> <kbd>{key}</kbd></dd></div>)}
+            {[['Recompile', 'S'], ['Bold', 'B'], ['Italic', 'I'], ['Undo', 'Z'], ['Find and replace', 'F'], ...(mac ? [['Format code', '⇧ I']] : []), ...(fresh ? [['Find a file, command or text', 'K']] : [])].map(([l, key]) => <div key={key}><dt>{t(l)}</dt><dd><kbd>{/Mac|iP/.test(navigator.platform) ? '⌘' : mac && !fresh ? 'Ctrl' : t('Ctrl')}</kbd> <kbd>{key}</kbd></dd></div>)}
           </dl>
           <p className="hint">{t('Double-click a paragraph in the preview to jump to its place in the code.')}</p>
         </Dialog>

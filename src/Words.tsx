@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { usePrefs } from './store'
-import { useT } from './i18n'
+import { percent, useT } from './i18n'
 import { Dialog } from './ui'
 import type { Count } from './latex/words'
 
@@ -28,7 +28,7 @@ export function Words({ count, goal, onGoal, onGoto, onClose }: { count: Count; 
       {goal > 0 && (
         <>
           <progress className="words-bar" max={goal} value={Math.min(goal, count.total)} aria-label={t('Goal')} />
-          <p className="hint" role="status">{Math.floor((count.total / goal) * 100)} % · {open > 0 ? (lang === 'de' ? `noch ${say(open)} bis zum Ziel` : `${say(open)} to go`) : (lang === 'de' ? `Ziel erreicht${open ? `, ${say(-open)} darüber` : ''}` : `Goal reached${open ? `, ${say(-open)} over` : ''}`)}</p>
+          <p className="hint" role="status">{percent(Math.floor((count.total / goal) * 100), lang)} · {open > 0 ? (lang === 'de' ? `noch ${say(open)} bis zum Ziel` : `${say(open)} to go`) : (lang === 'de' ? `Ziel erreicht${open ? `, ${say(-open)} darüber` : ''}` : `Goal reached${open ? `, ${say(-open)} over` : ''}`)}</p>
         </>
       )}
       {count.parts.length > 0 && count.by !== '' && (
