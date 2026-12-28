@@ -211,10 +211,9 @@ fn new_window(h: &AppHandle) -> tauri::Result<()> {
         // macOS draws nothing in a window behind others, and a check would wait for ever.
         .always_on_top(cfg!(feature = "measure")).visible_on_all_workspaces(cfg!(feature = "measure")).focused(!cfg!(feature = "measure")).disable_drag_drop_handler().initialization_script(script)
         // On Linux a file the page has made itself comes here too, before it becomes a download.
-        .on_navigation(|u| { if cfg!(feature = "measure") { eprintln!("probe goes to {u}") } let own = (u.scheme(), u.host_str()) == if WIN { ("http", Some("tauri.localhost")) } else { ("tauri", Some("localhost")) }; if !own { outside(u) } own || cfg!(target_os = "linux") && u.scheme() == "blob" })
+        .on_navigation(|u| { let own = (u.scheme(), u.host_str()) == if WIN { ("http", Some("tauri.localhost")) } else { ("tauri", Some("localhost")) }; if !own { outside(u) } own || cfg!(target_os = "linux") && u.scheme() == "blob" })
         .on_new_window(|u, _| { outside(&u); NewWindowResponse::Deny })
         .on_download(|w, e| {
-            if cfg!(feature = "measure") { match &e { DownloadEvent::Requested { url, destination } => eprintln!("probe requested {url} {destination:?}"), DownloadEvent::Finished { url, path, success } => eprintln!("probe finished {url} {path:?} {success}"), _ => {} } }
             let h = w.app_handle().clone();
             match e {
                 // Only what the page has made itself. It waits in the app's own folder until the person has said where to put it.

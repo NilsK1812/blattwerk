@@ -1,7 +1,8 @@
 /** Shows the real PDF page by page. Only pages near the window are drawn, and an old page stays until the new one is ready. */
+// The form for older browsers: with Tauri the page runs in the one of the system, and that can be some years behind.
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react'
-import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy, type RenderTask } from 'pdfjs-dist'
-import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import worker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import type { PreviewApi } from './Preview'
 import type { Built, Sync } from './tex'
 
