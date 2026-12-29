@@ -8,7 +8,7 @@ import { nameOf } from './Comments'
 import { renaming, standOn, waiting } from './remarks'
 
 const git = mac?.git!
-type Step = { kind: 'new' } | { kind: 'rename'; name: string } | { kind: 'save'; to: string; how: 'go' | 'get' | 'merge' } | { kind: 'merge'; from: string; news: GitNews } | { kind: 'drop'; name: string; lost: GitLost } | null
+type Step = { kind: 'new' } | { kind: 'rename'; name: string } | { kind: 'save'; to: string; how: 'go' | 'get' | 'merge'; saved?: true } | { kind: 'merge'; from: string; news: GitNews } | { kind: 'drop'; name: string; lost: GitLost } | null
 /** Spaces do not work in the name of a branch. */
 const goodBranch = (x: string) => x.trim().normalize('NFC').replace(/\s+/g, '-')
 
@@ -65,8 +65,8 @@ export function Branches({ project, state, refresh, note, setNote, onSay, onWho,
     await stored()
     // Someone else can have saved in the meantime; then there is nothing left to do here.
     await git.save(id, note).then(() => setNote(''), (e: GitNo) => { if (e.kind !== 'nothing') throw e })
-    await refresh()
-    try { await (how === 'merge' ? compare(name) : go(name, how === 'get')) } catch (e) {
+    setStep({ kind: 'save', how, to: name, saved: true })
+    try { await refresh(); await (how === 'merge' ? compare(name) : go(name, how === 'get')) } catch (e) {
       // The state stays, so only the rest is left to do.
       to(null); void load().catch(() => {}); throw e
     }
@@ -120,9 +120,12 @@ export function Branches({ project, state, refresh, note, setNote, onSay, onWho,
       <Dialog key="save" busy={!!busy} title={step.how === 'merge' ? (de ? `„${step.to}“ in „${now}“ übernehmen` : `Take “${step.to}” into “${now}”`) : de ? `Zu „${step.to}“ wechseln` : `Go to “${step.to}”`} onClose={shut} onSubmit={() => { if (note.trim()) void saveFirst(step.how, step.to) }}
         actions={<>{wait || back}<button className="button" disabled={!note.trim() || !!busy}>{t(step.how === 'merge' ? 'Save and go on' : 'Save and switch')}</button></>}>
         <div className="branch-ask">
+          {/* The panel looks by itself as well and can know it before the answer to saving is here. */}
+          {step.saved || (busy && !n) ? <p role="status">{t('The state is saved. Now it goes on…')}</p> : <>
           <p>{de ? `${what} noch in keinem Stand. Sichere sie zuerst in „${now}“, damit nichts verloren geht.` : `${what} not in any state yet. Save ${n === 1 ? 'it' : 'them'} in “${now}” first, so that nothing gets lost.`}</p>
           <Rows all={state.changes.map((c) => ({ key: c.name, text: nameOf(t, c.name), end: c.state === 'gone' ? t('deleted') : c.plus === undefined ? t(c.state === 'new' ? 'new' : 'changed') : `${c.plus || !c.minus ? `+${c.plus}` : ''}${c.minus ? ` −${c.minus}` : ''}` }))} />
           <label className="field">{t('What have you changed?')}<input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} /></label>
+          </>}
           {error}
         </div>
       </Dialog>

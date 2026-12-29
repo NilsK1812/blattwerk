@@ -171,6 +171,7 @@ const de: Record<string, string> = {
   'This project lies in a larger folder that uses Git. You can save states here, but only of this project. Uploading does not work here.': 'Dieses Projekt liegt in einem größeren Ordner, der Git nutzt. Du kannst hier Stände sichern, aber nur von diesem Projekt. Hochladen geht hier nicht.',
   'With Git you keep states of your project under a short note, can look at them later and get files back. If you like, you also upload them to GitHub.': 'Mit Git sicherst du Stände deines Projekts mit einer kurzen Notiz, siehst sie später an und holst Dateien zurück. Wenn du magst, lädst du sie auch zu GitHub hoch.',
   'The version history stays as it is and works without Git, too.': 'Der Versionsverlauf bleibt, wie er ist, und geht auch ohne Git.',
+  'The state is saved. Now it goes on…': 'Der Stand ist gesichert. Jetzt geht es weiter…',
   'Turn on Git': 'Git einschalten',
   'Use Git here': 'Git hier benutzen',
   'Connect to GitHub…': 'Mit GitHub verbinden…',
