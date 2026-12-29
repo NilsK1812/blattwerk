@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 
-const { outputFiles: [{ text }] } = await build({ stdin: { contents: "export * from './src/collections.ts'; export * from './src/archive.ts'; export { getData, update, addProject } from './src/store.ts'; export { apply, diff, isEmpty, share, follow } from './src/sync.ts'; export { accept, handOver, needed, paste, takeOver } from './src/latex/shelf.ts'; export { completion } from './src/complete.ts'; export { readBib, join, remove } from './src/latex/sources.ts'", resolveDir: process.cwd() }, loader: { '.svg': 'text' }, bundle: true, format: 'esm', write: false, logLevel: 'error' })
-delete globalThis.BroadcastChannel; globalThis.window = globalThis; globalThis.addEventListener ??= () => {}; globalThis.document ??= { addEventListener() {}, documentElement: { dataset: {}, style: {} } }; globalThis.location ??= { hash: '' }
+const { outputFiles: [{ text }] } = await build({ stdin: { contents: "export * from './src/collections.ts'; export * from './src/archive.ts'; export { getData, update, addProject, setPrefs } from './src/store.ts'; export { apply, diff, isEmpty, share, follow } from './src/sync.ts'; export { accept, bibCall, handOver, needed, paste, takeOver } from './src/latex/shelf.ts'; export { completion } from './src/complete.ts'; export { readBib, join, remove } from './src/latex/sources.ts'; export { default as React } from 'react'; export { renderToStaticMarkup as html } from 'react-dom/server.browser'; export { Outside } from './src/Shelves.tsx'", resolveDir: process.cwd() }, loader: { '.svg': 'text' }, bundle: true, format: 'esm', write: false, logLevel: 'error' })
+// Open channels would keep Node running.
+delete globalThis.BroadcastChannel; globalThis.MessageChannel = class { port1 = {}; port2 = { postMessage() {} } }; globalThis.window = globalThis; globalThis.addEventListener ??= () => {}; globalThis.document ??= { addEventListener() {}, documentElement: { dataset: {}, style: {} } }; globalThis.location ??= { hash: '' }
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {}, key: () => null, length: 0 }
 const C = await import(`data:text/javascript;base64,${Buffer.from(text).toString('base64')}`), eq = assert.deepEqual
 const book = (key, title, more = '', who = 'Muster, Mia') => `@book{${key},\n  title = {${title}},\n  author = {${who}},\n  year = {2024}${more && `,\n  ${more}`}\n}`
@@ -77,6 +78,21 @@ eq(all.toSorted(), ['band', 'daten', 'drei', 'eins', 'zwei']); assert(!/Sammlung
   // Kept for good means: through what is written down, too, and under a new key as well. Another source with the old key is told again.
   eq(C.apply(data(L, S, [pick]), JSON.parse(JSON.stringify(C.diff(data(L, S, [pick]), data(L, S, [p]))))).projects[0].quiet, p.quiet)
   eq(C.withLibrary(data(L, S, [p]), L.replace('{drei,', '{vier,')).data.projects[0].quiet.toSorted(), ['vier', 'zwei']); eq(C.withLibrary(data(L, S, [p]), L.replace(book('drei', 'Drei'), book('drei', 'Vulkane', '', 'Adler, Tom'))).data.projects[0].quiet, ['zwei'])
+}
+// It only says that a source is in the PDF when the text names a .bib file. Otherwise it says what is missing.
+{
+  C.React.useSyncExternalStore = (_, get) => get()
+  const bib = files[1], start = (head) => [{ name: 'main.tex', content: `${head}\\cite{zwei,drei}` }, bib], lib = data(L, S), list = (n) => C.readBib(L).entries.filter((e) => ['zwei', 'drei'].slice(0, n).includes(e.key))
+  const say = (files, n, shelves = ['x']) => C.html(C.React.createElement(C.Outside, { project: { id: 'p', title: 'P', created: 1, modified: 1, tags: [], files, shelves }, list: list(n), onChoose() {} })).replace(/<[^>]+>/g, '')
+  C.update(() => lib)
+  for (const [lang, there, gone, how] of [['de', /Im PDF steh(t die Quelle|en sie) trotzdem\./, /Ins PDF komm(t die Quelle|en sie) noch nicht\. Dafür muss der Text eine \.bib-Datei nennen/, 'zum Beispiel mit '], ['en', /in the PDF all the same\./, /not get into the PDF yet\. For that, the text has to name a \.bib file/, 'for example with ']]) {
+    C.setPrefs({ lang })
+    for (const [head, own, call] of [['\\addbibresource{q.bib}', true, null], ['\\bibliography{q}', true, null], ['', false, '\\addbibresource{q.bib}'], ['% \\addbibresource{q.bib}\n', false, '\\addbibresource{q.bib}']]) {
+      eq(C.bibCall(start(head)), call)
+      for (const n of [1, 2]) { const text = say(start(head), n); assert.equal(there.test(text), own, text); assert.equal(gone.test(text), !own, text); if (!own) assert(text.includes(how + call), text) }
+    }
+    assert.match(say([{ name: 'main.tex', content: '\\cite{drei}' }], 1), /addbibresource\{quellen\.bib\}/)
+  }
 }
 // ---- Nothing ticked is the whole library; none only when it was chosen
 eq([C.choiceOf('some', []), C.choiceOf('all', ['x']), C.choiceOf('none', ['x']), C.choiceOf('some', new Set(['x']))], [undefined, undefined, [], ['x']])

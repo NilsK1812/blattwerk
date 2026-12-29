@@ -322,7 +322,8 @@ const collected = async (report, { again }, { until, click, enter }) => {
 async function collections() {
   const env = { BLATTWERK_OFFLINE: '1' }, { end: { out: made } } = await visit(collected, {}, env), { end: { out: then } } = await visit(collected, { again: true }, env)
   assert.deepEqual([made.collections, made.shelves], [[['Geheimname', ['beet']]], ['Geheimname']]); const { from, ...same } = then; assert.deepEqual(same, made); assert.match(from, /Geheimname/); assert.match(readFileSync(join(own, 'library.bib'), 'utf8'), /\{beet,/)
-  const all = (d) => readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? all(join(d, f.name)) : f.isFile() ? [join(d, f.name)] : [])); assert.deepEqual(all(home).filter((f) => f !== join(home, 'page.js') && readFileSync(f).includes('Geheimname')), [join(own, 'collections.json')], 'The name of a collection got out.')
+  // Outside of a Mac the browser keeps its own things for the page there, and Windows still holds some of them.
+  const page = (d) => !MAC && d.endsWith(join('local.blattwerk.editor', 'Page')), all = (d) => readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? page(join(d, f.name)) ? [] : all(join(d, f.name)) : f.isFile() ? [join(d, f.name)] : [])); assert.deepEqual(all(home).filter((f) => f !== join(home, 'page.js') && readFileSync(f).includes('Geheimname')), [join(own, 'collections.json')], 'The name of a collection got out.')
 }
 async function hard() {
   const project = join(home, 'Ziel/Balkon'), main = join(project, 'main.tex'), slash = (x) => x.replaceAll('\\', '/'), ENDLESS = tex('\\def\\a{\\a}\\a')

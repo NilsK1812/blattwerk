@@ -7,11 +7,12 @@ import { Dialog, Icon } from './ui'
 import { begun, choiceOf, hushed, named, neat, offered, outside, shelvesOf, sorted, sortedInto, type Choice } from './collections'
 import { plain } from './latex/bib'
 import { field, usesIn, type Entry } from './latex/sources'
-import { shelfOf, takeOver, targetOf } from './latex/shelf'
+import { bibCall, shelfOf, takeOver, targetOf } from './latex/shelf'
 
 export const titleOf = (e: Entry) => plain(field(e, 'title')) || e.key
 const listed = (names: string[], de: boolean) => new Intl.ListFormat(de ? 'de' : 'en').format(names)
 const quoted = (names: string[], de: boolean) => listed(names.map((n) => (de ? `„${n}“` : `“${n}”`)), de)
+const needsBib = (files: FileEntry[], de: boolean) => (de ? 'Dafür muss der Text eine .bib-Datei nennen, zum Beispiel mit $.' : 'For that, the text has to name a .bib file, for example with $.').replace('$', () => bibCall(files)!)
 /** Its sources that are really there. */
 export const countsOf = (library: string, all: Collection[]) => { const here = new Set(shelfOf(library).entries.map((e) => e.key)); return new Map(all.map((c) => [c.id, c.keys.filter((k) => here.has(k)).length])) }
 
@@ -128,7 +129,7 @@ export function ChooseShelves({ project, files, onFile, onClose }: { project: Pr
       <div role="status">{how === 'some' && !on.size && <p className="warning">{t('Nothing is ticked. When you save, “Whole library” applies.')}</p>}
         {out.length > 0 && <p className="coll-say">{de ? `Auch zitiert: ${many(out.length, 'Quelle', 'Quellen')} von außerhalb deiner Auswahl.` : `Also cited: ${many(out.length, 'source', 'sources')} from outside your choice.`}</p>}</div>
       <p className="hint">{t('Whatever you cite always gets into the PDF, also from other collections.')}</p>
-      {!target?.named && bib.length > 0 && <p className="hint">{(de ? 'Dafür muss der Text eine .bib-Datei nennen, zum Beispiel mit $.' : 'For that, the text has to name a .bib file, for example with $.').replace('$', () => `\\addbibresource{${target?.name ?? 'quellen.bib'}}`)}</p>}
+      {bib.length > 0 && bibCall(project.files) && <p className="hint">{needsBib(project.files, de)}</p>}
     </Dialog>
   )
 }
@@ -154,10 +155,13 @@ export function Outside({ project, list, onChoose }: { project: Project; list: E
   if (!fresh.length) return null
   const one = fresh.length === 1 ? fresh[0] : null, homes = one ? collections.filter((c) => c.keys.includes(one.key)) : [], lost = fresh.filter((e) => !collections.some((c) => c.keys.includes(e.key))).length, loose = lost === fresh.length, title = one && (de ? `„${titleOf(one)}“` : `“${titleOf(one)}”`)
   const connect = () => { if (homes.length === 1) patchProjects([project.id], (p) => ({ shelves: [...(shelvesOf(p, getData().collections) ?? []).map((c) => c.id), homes[0].id] })); else onChoose() }
+  // Without a .bib file in the text the library does not get into the PDF.
+  const pdf = bibCall(project.files) ? `${de ? (one ? 'Ins PDF kommt die Quelle noch nicht.' : 'Ins PDF kommen sie noch nicht.') : one ? 'The source does not get into the PDF yet.' : 'They do not get into the PDF yet.'} ${needsBib(project.files, de)}`
+    : de ? (one ? 'Im PDF steht die Quelle trotzdem.' : 'Im PDF stehen sie trotzdem.') : one ? 'The source is in the PDF all the same.' : 'They are in the PDF all the same.'
   let say: ReactNode
-  if (one && homes.length === 1) say = de ? <>{title} ({one.key}) ist in der Sammlung <b>{homes[0].name}</b>. Dieses Projekt nutzt sie nicht. Im PDF steht die Quelle trotzdem.</> : <>{title} ({one.key}) is in the collection <b>{homes[0].name}</b>, which this project does not use. The source is in the PDF all the same.</>
-  else if (one) say = homes.length ? (de ? `${title} (${one.key}) ist in Sammlungen, die dieses Projekt nicht nutzt. Im PDF steht die Quelle trotzdem.` : `${title} (${one.key}) is in collections this project does not use. The source is in the PDF all the same.`) : de ? `${title} (${one.key}) ist in keiner Sammlung. Im PDF steht die Quelle trotzdem.` : `${title} (${one.key}) is in no collection. The source is in the PDF all the same.`
-  else say = loose ? (de ? `${fresh.length} zitierte Quellen sind in keiner Sammlung. Im PDF stehen sie trotzdem.` : `${fresh.length} cited sources are in no collection. They are in the PDF all the same.`) : de ? `${fresh.length} zitierte Quellen sind in anderen Sammlungen${lost ? ' oder in keiner' : ''}. Im PDF stehen sie trotzdem.` : `${fresh.length} cited sources are in other collections${lost ? ' or in none' : ''}. They are in the PDF all the same.`
+  if (one && homes.length === 1) say = de ? <>{title} ({one.key}) ist in der Sammlung <b>{homes[0].name}</b>. Dieses Projekt nutzt sie nicht. {pdf}</> : <>{title} ({one.key}) is in the collection <b>{homes[0].name}</b>, which this project does not use. {pdf}</>
+  else if (one) say = homes.length ? (de ? `${title} (${one.key}) ist in Sammlungen, die dieses Projekt nicht nutzt. ${pdf}` : `${title} (${one.key}) is in collections this project does not use. ${pdf}`) : de ? `${title} (${one.key}) ist in keiner Sammlung. ${pdf}` : `${title} (${one.key}) is in no collection. ${pdf}`
+  else say = loose ? (de ? `${fresh.length} zitierte Quellen sind in keiner Sammlung. ${pdf}` : `${fresh.length} cited sources are in no collection. ${pdf}`) : de ? `${fresh.length} zitierte Quellen sind in anderen Sammlungen${lost ? ' oder in keiner' : ''}. ${pdf}` : `${fresh.length} cited sources are in other collections${lost ? ' or in none' : ''}. ${pdf}`
   return (
     <div className="tell" role="status"><p>{say}</p><div>
       <button type="button" className="text-button" onClick={connect}>{homes.length === 1 ? t('Connect collection') : `${t(loose ? 'Put into a collection' : 'Choose collections')}…`}</button>

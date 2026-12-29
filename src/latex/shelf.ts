@@ -67,6 +67,8 @@ export function targetOf(files: FileEntry[]): { name: string; there: boolean; na
   for (let n = 2; files.some((f) => f.name.toLowerCase() === free); n++) free = `quellen-${n}.bib`
   return { name: free, there: false, named: false }
 }
+/** What the text still has to say before the library gets into the PDF, or null when it names a .bib file already. */
+export const bibCall = (files: FileEntry[]) => { const to = targetOf(files); return to?.named ? null : `\\addbibresource{${to?.name ?? 'quellen.bib'}}` }
 
 // ---- From one text into another
 /** A source on its way. `key`: its new key. `over`: the source whose place it takes. */
