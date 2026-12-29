@@ -9,6 +9,7 @@ import { getData, isPending, settled, usePrefs, type FileEntry, type Project } f
 import { here, useT } from './i18n'
 import { mac, type History as Kept, type OldFile, type Version } from './mac'
 import { Dialog, Icon } from './ui'
+import { legible } from './links'
 import { COMMENTS, readable } from './remarks'
 import { nameOf } from './Comments'
 
@@ -48,7 +49,7 @@ const text = (f?: FileEntry | null) => !f || f.data === undefined
 /** The same file in two states, as text or as pictures. */
 export function Pair({ a, b, name }: { a?: FileEntry | null; b?: FileEntry | null; name: string }) {
   const t = useT()
-  if (text(a) && text(b)) return <Compare before={readable(a)?.content ?? ''} after={readable(b)?.content ?? ''} name={name} label={nameOf(t, name)} />
+  if (text(a) && text(b)) return <Compare before={readable(legible(a))?.content ?? ''} after={readable(legible(b))?.content ?? ''} name={name} label={nameOf(t, name)} />
   const picture = (f?: FileEntry | null) => (f?.data?.startsWith('data:image/') ? <img src={f.data} alt="" /> : <span>{f ? t('This file can’t be shown here.') : '–'}</span>)
   return <div className="history-pictures"><figure>{picture(a)}<figcaption>{t('before')}</figcaption></figure><figure>{picture(b)}<figcaption>{t('after')}</figcaption></figure></div>
 }

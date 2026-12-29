@@ -3,6 +3,7 @@
  * A place is kept as its words with a little text around them. It is only ever set where those stand exactly once; otherwise the comment is shown as lost.
  */
 import type { FileEntry } from './store'
+import { LINKS } from './links'
 import { textChanges, type TextChange } from './sync'
 
 export const COMMENTS = 'blattwerk-comments.jsonl'
@@ -56,9 +57,10 @@ export function write(files: FileEntry[], list: Comment[]): FileEntry[] {
   return out
 }
 export const ASIDE = /^blattwerk-comments-damaged(-\d+)?\.txt$/
-function aside(f: FileEntry, files: FileEntry[]): FileEntry {
-  let name = 'blattwerk-comments-damaged.txt'
-  for (let n = 2; files.some((x) => x.name.toLowerCase() === name); n++) name = `blattwerk-comments-damaged-${n}.txt`
+export function aside(f: FileEntry, files: FileEntry[]): FileEntry {
+  const stem = `${f.name.replace(/\.jsonl$/, '')}-damaged`
+  let name = `${stem}.txt`
+  for (let n = 2; files.some((x) => x.name.toLowerCase() === name); n++) name = `${stem}-${n}.txt`
   return { ...f, name }
 }
 
@@ -281,9 +283,10 @@ export function carry(id: string, before: FileEntry[], after: FileEntry[], loose
 /** Comments that are new or have changed since. What only follows the text does not count. */
 export const fresher = (now: Read, then: Read) => now.list.filter((c) => { const o = then.list.find((x) => x.id === c.id); return !o || !same(fields(o).rest, fields(c).rest) }).length
 
-/** Files without the comments: what LaTeX, the search and the list of files deal with. */
+/** Files without the comments and the marks of Zotero: what LaTeX, the search and the list of files deal with. */
+const own = (f: FileEntry) => f.name === COMMENTS || f.name === LINKS
 const visible = new WeakMap<FileEntry[], FileEntry[]>()
-export const papers = (files: FileEntry[]) => { let x = visible.get(files); if (!x) visible.set(files, x = files.some((f) => f.name === COMMENTS) ? files.filter((f) => f.name !== COMMENTS) : files); return x }
+export const papers = (files: FileEntry[]) => { let x = visible.get(files); if (!x) visible.set(files, x = files.some(own) ? files.filter((f) => !own(f)) : files); return x }
 export const samePapers = (a: FileEntry[], b: FileEntry[]) => { const x = papers(a), y = papers(b); return x === y || (x.length === y.length && x.every((f, i) => f === y[i])) }
 
 /** The file as a person would write it down, for looking at what has changed. */

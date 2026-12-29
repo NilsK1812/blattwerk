@@ -66,6 +66,7 @@ impl App {
     fn job(&self, id: &str, main: String, more: Option<Entry>) -> Answer<Job> {
         let (dir, mut files) = self.disk.lock().unwrap().files(id).ok_or(BAD)?;
         files.remove(place::COMMENTS);
+        files.remove(place::LINKS);
         let fine = files.contains_key(&main) && main.to_lowercase().ends_with(".tex") && more.as_ref().is_none_or(|m| place::good(&m.name) && m.name.to_lowercase().ends_with(".bib") && m.data.is_none());
         if fine { Ok(Job { dir, files, main, more }) } else { Err(BAD) }
     }
@@ -254,6 +255,10 @@ async fn ask(app: Here<'_>, catalogue: String, value: String) -> Answer<Option<S
     got
 }
 
+/// Reads from the Zotero on this computer. Only a build for the checks may look at another port, where a stand-in answers.
+#[tauri::command]
+async fn zotero(wish: net::Wish) -> Answer<net::Said> { net::zotero(sys::switch("BLATTWERK_ZOTERO").and_then(|p| p.to_str()?.parse().ok()).unwrap_or(23119), &wish).await }
+
 // ---- The window
 /// The page has stored everything, or could not.
 #[tauri::command(async)]
@@ -324,7 +329,7 @@ fn main() {
     let builder = builder.on_web_content_process_terminate(|w| { let _ = w.reload(); });
     let app = builder
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, git_show, git_counts, git_on, git_name, git_save, git_rows, git_past, git_file, git_connect, git_plan, git_upload, git_fetch, git_take, git_stop, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, flushed, here, formattable, zoom, keys, menu, save_pdf, report])
+        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, git_show, git_counts, git_on, git_name, git_save, git_rows, git_past, git_file, git_connect, git_plan, git_upload, git_fetch, git_take, git_stop, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, zotero, flushed, here, formattable, zoom, keys, menu, save_pdf, report])
         .on_menu_event(|h, e| window::picked(h, e.id().as_ref()))
         .setup(move |app| {
             let (own, parts, work) = (sys::below(&home, sys::PLACES[0]), real(&app.path().resource_dir()?)?, sys::below(&home, sys::PLACES[1]));

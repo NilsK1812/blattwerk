@@ -144,6 +144,7 @@ const bridge: Bridge = {
   nameVersion: (id, version, name) => call('name_version', { id, version, name }),
   dropVersion: (id, version) => call('drop_version', { id, version }),
   lookup: (id) => lookup(id.value),
+  zotero: (wish) => call('zotero', { wish }),
   git: {
     show: (id) => call('git_show', { id }),
     counts: () => call('git_counts'),

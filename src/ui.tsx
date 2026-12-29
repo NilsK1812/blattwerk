@@ -61,7 +61,7 @@ export function useMedia(query: string) {
 export type Item =
   | { kind: 'line' }
   | { kind: 'head'; label: string; muted?: boolean }
-  | { kind?: 'item'; label: string; icon?: ReactNode; end?: ReactNode; keys?: string; selected?: boolean; indent?: boolean; danger?: boolean; disabled?: boolean; href?: string; onPick?: () => void; sub?: Item[] }
+  | { kind?: 'item'; label: string; /** One line below that says what it does. */ note?: string; icon?: ReactNode; end?: ReactNode; keys?: string; selected?: boolean; indent?: boolean; danger?: boolean; disabled?: boolean; href?: string; onPick?: () => void; sub?: Item[] }
 
 interface MenuProps {
   items: Item[]
@@ -131,7 +131,7 @@ export function Menu({ items, label, className = '', place = 'left', children }:
             const inner = (
               <>
                 {(it.icon || it.indent) && <span className="menu-icon">{it.icon}</span>}
-                <span className="menu-text">{it.label}</span>
+                <span className="menu-text">{it.label}{it.note && <small>{it.note}</small>}</span>
                 {it.selected && !it.end && <CheckIcon size={14} weight="bold" />}
                 {it.end}
                 {it.keys && <kbd>{it.keys}</kbd>}

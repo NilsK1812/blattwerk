@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getDocument } from '../node_modules/pdfjs-dist/legacy/build/pdf.mjs'
 import JSZip from '../node_modules/jszip/lib/index.js'
+import { book, mark, zotero } from '../tools/zotero.mjs'
 
 const MAC = process.platform === 'darwin', WIN = process.platform === 'win32'
 const bundle = join(dirname(fileURLToPath(import.meta.url)), 'target/release/bundle/macos/Blattwerk Test.app'), program = process.argv[2] ?? join(bundle, 'Contents/MacOS/blattwerk')
@@ -243,6 +244,35 @@ async function visit(script, x, env, on = {}) {
     throw new Error(`The app ended early: ${Object.keys(got)}`)
   } finally { clearTimeout(late); app.kill('SIGKILL'); await ended; assert.ok(await until(() => !tools().length), `Something is still running: ${tools()}`) }
 }
+/** Runs in the page: takes sources from a stand-in for Zotero, typesets them, and compares after something has changed there. */
+const library = async (report, _, { until, click, enter, typeset, idle }) => {
+  try {
+    const id = await enter('Zotero Probe'), out = {}, menu = async (n) => { await click('the menu opens', () => document.querySelector('.bib-bar .menu > button')); await click('it can be picked', () => document.querySelectorAll('.menu-list button')[n]) }, send = () => click('it can be taken', () => [...document.querySelectorAll('dialog[open] footer button')].at(-1)), shut = () => until('the window is closed', () => !document.querySelector('dialog[open]'))
+    await click('the sources can be opened', () => [...document.querySelectorAll('.tree-file')].find((b) => b.textContent.includes('quellen.bib')))
+    await menu(2); out.off = await until('the help is shown', () => document.querySelector('.zot-steps li:last-child')?.textContent); report({ at: 'allow' })
+    await until('Zotero lets it in', async () => { await send(); return until('an answer', () => document.querySelector('.zot nav button, .zot-steps')).then(() => document.querySelector('.zot nav button')) })
+    await click('the collection is there', () => [...document.querySelectorAll('.zot nav button')].find((b) => b.textContent.includes('Balkon'))); await until('its sources are there', () => document.querySelectorAll('.zot-row').length === 2); await click('all of it', () => document.querySelector('.zot-all input')); await send(); await shut()
+    await until('they are in the table', () => document.querySelectorAll('.bib-row').length === 2); await idle(); const made = await typeset(id); let s = ''; if (made.built) for (const c of made.built.pdf) s += String.fromCharCode(c); out.made = { state: made.state, notes: made.notes, pdf: btoa(s) }
+    out.files = [...document.querySelectorAll('.tree-file')].map((b) => b.textContent).filter((x) => x.includes('zotero')).length; report({ at: 'taken' })
+    await menu(3); await until('the change is shown', () => document.querySelector('.zot-sync dl')); out.change = document.querySelector('.zot-sync dl').textContent; await send(); await shut(); await until('it is in the table', () => document.querySelector('.bib-list').textContent.includes('Minze & Mehr')); report({ at: 'end', out })
+  } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 1500) }) }
+}
+async function fromZotero() {
+  const dir = join(home, 'Documents/Blattwerk/Zotero Probe'), bib = join(dir, 'quellen.bib'), marks = join(dir, 'blattwerk-zotero.jsonl')
+  mkdirSync(dir, { recursive: true }); writeFileSync(bib, '% Meine Quellen\n'); writeFileSync(join(dir, 'main.tex'), tex('Siehe \\parencite{minze2024,institut2020}.\n\\printbibliography', '\\usepackage[T1]{fontenc}\n\\usepackage[ngerman]{babel}\n\\usepackage{csquotes}\n\\usepackage[backend=biber,style=authoryear]{biblatex}\n\\addbibresource{quellen.bib}\n'))
+  const s = await zotero({ user: 4711, off: true, groups: [], collections: [{ key: 'CCCCCCC2', name: 'Balkon', items: [mark(1), mark(2)] }], items: [book(1, { title: 'Minze & 5 % von #1 in a_b', citationKey: 'minze2024', path: '/Users/jemand/GEHEIM.pdf', abstractNote: 'GEHEIM', tags: [{ tag: 'GEHEIM' }], extra: 'GEHEIM' }), book(2, { creators: [{ creatorType: 'author', name: 'Institut für Beete und Balkone' }], extra: 'Citation Key: institut2020' })] })
+  let before
+  try {
+    // A proxy that leads nowhere: Zotero is asked without one.
+    const { end: { out } } = await visit(library, {}, { BLATTWERK_OFFLINE: '1', BLATTWERK_ZOTERO: String(s.port), http_proxy: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9' }, {
+      allow: () => { s.z.off = false }, taken: async () => { assert.ok(await until(() => existsSync(marks))); before = readFileSync(bib, 'utf8'); s.z.items[0].title = 'Minze & Mehr' }, end: async () => assert.ok(await until(() => readFileSync(bib, 'utf8').includes('Mehr'))) })
+    assert.match(out.off, /Zotero/); assert.deepEqual([out.made.state, out.made.notes, out.files], ['done', [], 0]); const text = await words(out.made.pdf)
+    for (const part of [/Beispiel1,? 19\d\d/, /Minze & 5 ?% von #1 in a ?_ ?b/, /Institut für Beete und Balkone/]) assert.match(text, part)
+    assert.ok(before.startsWith('% Meine Quellen\n')); assert.equal(readFileSync(bib, 'utf8'), before.replace('Minze \\& 5 \\% von \\#1 in a\\_b', 'Minze \\& Mehr')); assert.match(out.change, /Minze & Mehr/)
+    assert.ok(!/GEHEIM|jemand|4711/.test(readFileSync(bib, 'utf8') + readFileSync(marks, 'utf8'))); assert.ok(s.asked.every((x) => x.startsWith('GET /api/')))
+    const all = (d) => readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? all(join(d, f.name)) : [join(d, f.name)])); assert.deepEqual(all(home).filter((f) => /blattwerk-zotero/.test(f)), [marks], 'LaTeX got the marks of Zotero.')
+  } finally { await s.end() }
+}
 async function hard() {
   const project = join(home, 'Ziel/Balkon'), main = join(project, 'main.tex'), slash = (x) => x.replaceAll('\\', '/'), ENDLESS = tex('\\def\\a{\\a}\\a')
   writeFileSync(join(project, 'sources.bib'), '@book{muster2024,\n  author = {Muster, Mia},\n  title = {Kräuter auf dem Balkon},\n  publisher = {Beispielverlag},\n  year = {2024}\n}\n')
@@ -406,6 +436,7 @@ try {
   assert.deepEqual(old.map((f) => readFileSync(f, 'utf8')), old, 'The files of an earlier app were touched.')
   assert.deepEqual(readdirSync(own).filter((f) => /-damaged-\d+\./.test(f)).map((f) => [f.split('-')[0], readFileSync(join(own, f), 'utf8')]).sort(), Object.entries(BROKEN).sort(), 'A broken file was not put aside.')
   await hard()
+  await fromZotero()
   await shared()
   console.log('the app: all fine')
 } finally { try { shut(join(home, 'Ziel/Balkon'), false) } catch { /* not moved yet */ } try { rmSync(home, { recursive: true, force: true, maxRetries: 5 }) } catch (e) { console.warn(`${home} could not be removed: ${e.code}`) } }

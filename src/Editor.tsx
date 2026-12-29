@@ -14,6 +14,7 @@ import { downloadZip, readFile } from './latex/convert'
 import { barless, keyName, mac, useCommand } from './mac'
 import { GitPanel, useGit } from './Git'
 import { CommentsPanel, howMany, useComments, ZipDialog } from './Comments'
+import { LINKS, took } from './links'
 import { addMissing, COMMENTS, draftsOf, papers, place as placeOf, samePapers, type Comment, type Span } from './remarks'
 import { DefaultPlace, MoveProject, useReveal } from './Places'
 import { goodName, sameName } from './names'
@@ -34,10 +35,11 @@ import { figures, onlyPictures, packageAt, placePictures, takePicture, type Pict
 
 /** Only the app keeps earlier versions, so a browser never loads this part. */
 const History = lazy(() => import('./History'))
+const FromZotero = lazy(() => import('./Zotero').then((m) => ({ default: m.FromZotero }))), WithZotero = lazy(() => import('./Zotero').then((m) => ({ default: m.WithZotero })))
 
 type View = 'both' | 'code' | 'preview' | 'files'
 type Side = 'files' | 'search' | 'grammar' | 'git' | 'comments' | null
-type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'git' | 'comments' | 'zip' | 'find' | 'about' } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | { kind: 'source'; file: string; entry: Entry | null; before: Entry[] } | null
+type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'git' | 'comments' | 'zip' | 'find' | 'about' } | { kind: 'zotero' | 'compare'; file: string } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | { kind: 'source'; file: string; entry: Entry | null; before: Entry[] } | null
 const KEEP = 'blattwerk-editor'
 /** `room` and `share`: like `side` and `split`, for the new interface. */
 interface Kept extends Style { side: number; split: number; room: number; share: number; outline: number; auto: boolean; real: boolean; tidy: boolean; table: boolean }
@@ -246,7 +248,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
     if (pdf) void print()
   }, [])
 
-  const taken = (name: string, own = '') => (name !== own && (sameName(name, COMMENTS) || project.files.some((f) => f.name !== own && sameName(f.name, goodName(name)))) ? t('A file with this name already exists.') : '')
+  const taken = (name: string, own = '') => (name !== own && (sameName(name, COMMENTS) || sameName(name, LINKS) || project.files.some((f) => f.name !== own && sameName(f.name, goodName(name)))) ? t('A file with this name already exists.') : '')
   const files = useRef(project.files)
   files.current = project.files
   const put = (fresh: FileEntry[]) => {
@@ -292,6 +294,12 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
     if (past.has(to)) trace(to).replaced = true
     setFiles((all) => all.map((f) => (f.name === to ? { ...f, content: join(f.content, entry) } : f)))
   }
+  /** Sources and the marks of Zotero change together, and one step takes both back. */
+  const zotero = (name: string) => ({ files: project.files, library, name, now: () => latest().files, onClose: () => setAsk(null), onChange: (next: FileEntry[]) => {
+    const now = latest().files, text = (all: FileEntry[]) => all.find((f) => f.name === name)?.content
+    if (past.has(name) && text(now) !== text(next)) trace(name).replaced = true
+    took(project.id, name, now, next); setFiles(() => next)
+  } })
   const saveSource = (name: string, was: string, next: string) => {
     if (latest().files.find((f) => f.name === name)?.content !== was) return false
     if (past.has(name)) trace(name).replaced = true
@@ -585,7 +593,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
           ))}
           {bare && <p className="said" role="alert"><span>{t('Select the text you want to comment on first.')}</span><button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setBare(false)}><Icon name="close" size={18} /></button></p>}
           {said?.file === current && <p className="said" role={said.bad ? 'alert' : 'status'}><span>{said.text}</span><button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setSaid(null)}><Icon name="close" size={18} /></button></p>}
-          {table && <Sources key={`table ${file.name}`} files={project.files} library={library} name={file.name} onOpen={(entry, before) => setAsk({ kind: 'source', file: file.name, entry, before })} onNew={() => setAsk({ kind: 'source', file: file.name, entry: null, before: [] })} onAdd={mac && (() => setAsk({ kind: 'lookup' }))}
+          {table && <Sources key={`table ${file.name}`} files={project.files} library={library} name={file.name} onOpen={(entry, before) => setAsk({ kind: 'source', file: file.name, entry, before })} onNew={() => setAsk({ kind: 'source', file: file.name, entry: null, before: [] })} onAdd={mac && (() => setAsk({ kind: 'lookup' }))} onZotero={(kind) => setAsk({ kind, file: file.name })}
             onText={(line) => goto(file.name, line)} onUndo={() => code.current?.undo()} onRedo={() => code.current?.redo()} />}
           {file && !file.data
             ? <CodeArea hidden={table} key={file.name} value={file.content} name={file.name} trace={trace(file.name)} notes={notes} jump={jump} label={file.name} api={code} grammar={check} look={fresh ? 'new' : 'classic'} onPlace={setSpot} onPictures={pictures} around={() => ({ files: files.current, library, name: file.name, root: rootOf(files.current, file.name)?.name, t })} onCompile={() => void compile()}
@@ -668,6 +676,8 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
       {ask?.kind === 'zip' && <ZipDialog list={[project]} onClose={() => setAsk(null)} onOk={(along) => void downloadZip(project.title, [project], along)} />}
       {ask?.kind === 'source' && <EditSource files={project.files} library={library} name={ask.file} entry={ask.entry} before={ask.before} onClose={() => setAsk(null)} onSave={(was, next) => saveSource(ask.file, was, next)}
         onNew={(source) => { if (project.files.some((f) => f.name === ask.file)) addSource(ask.file, source); else put([{ name: ask.file, content: `${source}\n` }]) }} />}
+      {ask?.kind === 'zotero' && mac && <Suspense><FromZotero {...zotero(ask.file)} /></Suspense>}
+      {ask?.kind === 'compare' && mac && <Suspense><WithZotero {...zotero(ask.file)} /></Suspense>}
       {ask?.kind === 'lookup' && mac && <Lookup targets={targets()} onAdd={addSource} onClose={() => setAsk(null)} />}
       {ask?.kind === 'settings' && (
         <Dialog title={t('Settings')} onClose={() => setAsk(null)} actions={<button className="button">OK</button>}>

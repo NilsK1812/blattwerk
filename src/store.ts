@@ -4,6 +4,7 @@ import { seed } from './seed'
 import { apply, diff, follow, freeName, isEmpty, share, type Patch } from './sync'
 import { mac, type Outcome, type Placed, type Problem } from './mac'
 import { tidy } from './names'
+import { followUndo } from './links'
 import { carry, forgetDrafts } from './remarks'
 
 export interface FileEntry {
@@ -64,7 +65,7 @@ const subscribe = (f: () => void) => {
 const keep = (from: Data, to: Data, loose = false): Data => {
   const old = new Map(from.projects.map((p) => [p.id, p]))
   let same = true
-  const projects = to.projects.map((p) => { const o = old.get(p.id), files = o && o !== p ? carry(p.id, o.files, p.files, loose) : p.files; if (files === p.files) return p; same = false; return { ...p, files } })
+  const projects = to.projects.map((p) => { const o = old.get(p.id), files = o && o !== p ? carry(p.id, o.files, followUndo(p.id, o.files, p.files), loose) : p.files; if (files === p.files) return p; same = false; return { ...p, files } })
   return same ? to : { ...to, projects }
 }
 

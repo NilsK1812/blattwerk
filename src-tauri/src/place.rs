@@ -43,6 +43,8 @@ pub fn forbidden(dir: &Path, home: &Path, own: &Path) -> Option<&'static str> {
 
 /// The comments of a project, see src/remarks.ts. They are no part of the document.
 pub const COMMENTS: &str = "blattwerk-comments.jsonl";
+/// Which sources come from Zotero, see src/links.ts. No part of the document either.
+pub const LINKS: &str = "blattwerk-zotero.jsonl";
 /// Files the app never shows: they belong to the system or to Git, or are its own unfinished ones.
 pub fn hidden(n: &str) -> bool {
     let low = n.to_lowercase();

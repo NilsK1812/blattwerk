@@ -12,7 +12,7 @@
     "build": "tsc --noEmit && vite build",
     "tools": "node tools/fetch.mjs",
     "bridge": "tsc --noEmit -p src-tauri && esbuild src-tauri/bridge.ts --bundle --minify --target=safari16 --define:process.platform=\"$(node -p 'JSON.stringify(process.platform)')\" --outfile=dist-tauri/bridge.js && node src-tauri/bridge.check.mjs",
-    "check": "node tools/format.check.mjs && node tools/prose.check.mjs && node tools/names.check.mjs && node tools/sync.check.mjs && node tools/comments.check.mjs && node tools/lanes.check.mjs && node tools/sources.check.mjs && node tools/place.check.mjs",
+    "check": "node tools/format.check.mjs && node tools/prose.check.mjs && node tools/names.check.mjs && node tools/sync.check.mjs && node tools/comments.check.mjs && node tools/lanes.check.mjs && node tools/sources.check.mjs && node tools/zotero.check.mjs && node tools/place.check.mjs",
     "tauri": "npx --yes @tauri-apps/cli@2.13.1 build --ci",
     "dist": "npm run tools && npm run tauri",
     "dist:test": "npm run tools && npm run tauri -- --features testing --config src-tauri/tauri.test.json"

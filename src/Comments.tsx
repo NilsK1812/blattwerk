@@ -3,6 +3,7 @@ import { patchProjects, uid, usePrefs, type Project } from './store'
 import { useT } from './i18n'
 import { Dialog, Icon, Menu } from './ui'
 import { anchor, ASIDE, COMMENTS, commentsIn, draftsOf, forgetPlace, keepDrafts, place, write, type Comment, type Draft, type Span } from './remarks'
+import { LINKS } from './links'
 import { many, when } from './Git'
 
 type Picked = { text: string; from: number; to: number } | null
@@ -103,5 +104,5 @@ export function ZipDialog({ list, onOk, onClose }: { list: Project[]; onOk: (com
 }
 /** A damaged file counts too: there may be words in it. */
 export const howMany = (list: Project[]) => list.reduce((n, p) => { const { list, other, broken } = commentsIn(p.files); return n + (list.length || (other.length || broken || p.files.some((f) => ASIDE.test(f.name)) ? 1 : 0)) }, 0)
-export const nameOf = (t: (s: string) => string, file: string) => (file === COMMENTS ? t('Comments') : file)
+export const nameOf = (t: (s: string) => string, file: string) => (file === COMMENTS ? t('Comments') : file === LINKS ? t('Marks of Zotero') : file)
 export const howManySay = (n: number, de: boolean) => many(n, de ? 'neuer oder geänderter Kommentar geht' : 'new or changed comment goes', de ? 'neue oder geänderte Kommentare gehen' : 'new or changed comments go') + (de ? ' beim Hochladen mit.' : ' along with the upload.')

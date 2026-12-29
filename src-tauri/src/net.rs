@@ -1,5 +1,5 @@
 //! The only ways out to the internet besides LaTeX's own: each reaches nothing but the servers it names, only over https,
-//! and says nothing about the project, the person or this computer.
+//! and says nothing about the project, the person or this computer. The way to Zotero, below, never leaves this computer.
 use reqwest::{header::{HeaderMap, HeaderValue, ACCEPT, ACCEPT_LANGUAGE}, redirect::Policy, Client, Url};
 use std::time::Duration;
 
@@ -48,6 +48,80 @@ pub async fn ask(catalogue: &str, value: &str) -> Result<Option<String>, &'stati
         return Ok(Some(String::from_utf8_lossy(&out).into_owned()));
     }
     Err("busy")
+}
+
+// ---- Zotero, only on this computer and only to read
+/// How many entries one answer holds. Zotero itself would send everything at once.
+const PAGE: u32 = 500;
+const BIG: usize = 48 << 20;
+#[derive(serde::Deserialize)]
+pub struct Wish { what: String, group: Option<u32>, collection: Option<String>, #[serde(default)] keys: Vec<String>, form: Option<String>, #[serde(default)] start: u32 }
+#[derive(serde::Serialize, Debug)]
+pub struct Said { body: String, total: Option<u64> }
+
+/// The way to one of the few lists Blattwerk needs. Nothing the page says gets in without being looked at.
+fn way(w: &Wish) -> Option<String> {
+    let mark = |k: &String| k.len() == 8 && k.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+    let form = match w.form.as_deref() { None => "", Some("biblatex") => ",biblatex", Some("bibtex") => ",bibtex", _ => return None };
+    if !w.keys.iter().chain(&w.collection).all(mark) || w.keys.len() > 50 || (w.what != "items" && !(w.keys.is_empty() && w.collection.is_none() && form.is_empty())) { return None }
+    let whose = w.group.map_or("users/0".into(), |g| format!("groups/{g}"));
+    let from = format!("limit={PAGE}&start={}", w.start);
+    Some(match (w.what.as_str(), &w.collection) {
+        ("groups", _) if w.group.is_none() => format!("/api/users/0/groups?{from}"),
+        ("collections", _) => format!("/api/{whose}/collections?{from}"),
+        // Only the first one, to see whose library this is.
+        ("one", _) => format!("/api/{whose}/items/top?limit=1&include=data"),
+        // In the order they were added, so that a new one never moves the others to another page.
+        ("items", None) if !w.keys.is_empty() => format!("/api/{whose}/items?{from}&sort=dateAdded&direction=asc&include=data{form}&itemKey={}", w.keys.join(",")),
+        ("items", None) => format!("/api/{whose}/items/top?{from}&sort=dateAdded&direction=asc&include=data"),
+        ("items", Some(c)) => format!("/api/{whose}/collections/{c}/items/top?{from}&sort=dateAdded&direction=asc&include=data"),
+        _ => return None,
+    })
+}
+/// Whether Zotero stands where it usually does. On Linux it has no such place.
+fn installed() -> bool {
+    let at = |root: Option<std::ffi::OsString>, name: &str| root.is_some_and(|r| std::path::Path::new(&r).join(name).exists());
+    if cfg!(target_os = "macos") { at(Some("/Applications".into()), "Zotero.app") || at(std::env::var_os("HOME"), "Applications/Zotero.app") }
+    else if cfg!(windows) { at(std::env::var_os("ProgramFiles"), "Zotero") || at(std::env::var_os("ProgramFiles(x86)"), "Zotero") } else { true }
+}
+/// Asks the Zotero on this computer. Always GET, never through a proxy, never sent on to another address.
+pub async fn zotero(port: u16, w: &Wish) -> Result<Said, &'static str> {
+    let url = format!("http://127.0.0.1:{port}{}", way(w).ok_or("bad request")?);
+    let client = Client::builder().no_proxy().redirect(Policy::none()).referer(false).user_agent("Blattwerk").connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(60)).build().map_err(|_| "strange")?;
+    let why = |e: reqwest::Error| if e.is_timeout() { "slow" } else if e.is_connect() { if installed() { "closed" } else { "none" } } else { "cut" };
+    let mut r = client.get(&url).header("Zotero-API-Version", "3").header(ACCEPT, "application/json").send().await.map_err(why)?;
+    let head = |n: &str| r.headers().get(n).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    // Any program can sit at this port. Zotero names its version with every answer.
+    let (Some(version), api) = (head("X-Zotero-Version"), head("Zotero-API-Version")) else { return Err("strange") };
+    let total = head("Total-Results").and_then(|n| n.parse().ok());
+    if api.is_none() { return Err(if version.split('.').next().and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n < 7) { "old" } else { "strange" }) }
+    match r.status().as_u16() { 200 => {} 403 => return Err("off"), 404 => return Err("missing"), _ => return Err("bad") }
+    let mut out = vec![];
+    while let Some(part) = r.chunk().await.map_err(|e| if e.is_timeout() { "slow" } else { "cut" })? { out.extend_from_slice(&part); if out.len() > BIG { return Err("big") } }
+    Ok(Said { body: String::from_utf8(out).map_err(|_| "bad")?, total })
+}
+
+#[test]
+fn zotero_is_only_read_and_only_here() {
+    use std::{io::{Read, Write}, net::TcpListener};
+    let wish = |x: serde_json::Value| serde_json::from_value::<Wish>(x).unwrap();
+    let items = serde_json::json!({ "what": "items" });
+    for bad in [serde_json::json!({ "what": "../x" }), serde_json::json!({ "what": "items", "keys": ["../../x"] }), serde_json::json!({ "what": "items", "collection": "a?b=cdef" }), serde_json::json!({ "what": "items", "keys": ["ABCDEFGH"], "form": "bib&x=1" }), serde_json::json!({ "what": "items", "keys": vec!["ABCDEFGH"; 51] }), serde_json::json!({ "what": "groups", "group": 5 })] { assert_eq!(way(&wish(bad.clone())), None, "{bad}") }
+    assert_eq!(way(&wish(serde_json::json!({ "what": "items", "group": 7, "keys": ["ABCDEFGH", "ABCD2345"], "form": "bibtex", "start": 500 }))).unwrap(), "/api/groups/7/items?limit=500&start=500&sort=dateAdded&direction=asc&include=data,bibtex&itemKey=ABCDEFGH,ABCD2345");
+    // One answer for each case, from a program that takes the place of Zotero.
+    let ask = |answer: Vec<u8>, w: Wish| {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap(); let port = l.local_addr().unwrap().port();
+        let heard = std::thread::spawn(move || { let (mut s, _) = l.accept().unwrap(); let mut b = [0; 4096]; let n = s.read(&mut b).unwrap(); let _ = s.write_all(&answer); drop(s); l.set_nonblocking(true).unwrap(); std::thread::sleep(Duration::from_millis(100)); (String::from_utf8_lossy(&b[..n]).into_owned(), l.accept().is_ok()) });
+        let got = tauri::async_runtime::block_on(zotero(port, &w)); let (said, again) = heard.join().unwrap(); (got, said, again)
+    };
+    let http = |status: &str, more: &str, body: &str| format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n{more}\r\n{body}", body.len()).into_bytes();
+    let own = "X-Zotero-Version: 8.0.1\r\nZotero-API-Version: 3\r\nTotal-Results: 2\r\n";
+    let (got, said, _) = ask(http("200 OK", own, "[]"), wish(items.clone())); let got = got.unwrap(); assert_eq!((got.body.as_str(), got.total), ("[]", Some(2)));
+    assert!(said.starts_with("GET /api/users/0/items/top?") && said.to_lowercase().contains("host: 127.0.0.1:") && !said.contains("Mozilla"), "{said}");
+    let (got, _, again) = ask(http("302 Found", &format!("{own}Location: /api/users/0/items\r\n"), ""), wish(items.clone())); assert_eq!((got.unwrap_err(), again), ("bad", false));
+    for (answer, why) in [(http("403 Forbidden", own, ""), "off"), (http("404 Not Found", own, ""), "missing"), (http("404 Not Found", "X-Zotero-Version: 6.0.37\r\n", ""), "old"), (http("200 OK", "", "[]"), "strange"), (http("500 X", own, ""), "bad"), (b"hello\r\n\r\n".to_vec(), "cut"),
+        (format!("HTTP/1.1 200 OK\r\nContent-Length: 500\r\n{own}\r\n[{{").into_bytes(), "cut"), (format!("HTTP/1.1 200 OK\r\n{own}\r\n{}", " ".repeat(BIG + 9)).into_bytes(), "big")] { assert_eq!(ask(answer, wish(items.clone())).0.unwrap_err(), why) }
+    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(); assert!(matches!(tauri::async_runtime::block_on(zotero(free, &wish(items))).unwrap_err(), "closed" | "none"));
 }
 
 #[test]

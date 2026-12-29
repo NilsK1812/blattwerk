@@ -2,7 +2,9 @@ import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { usePrefs, type FileEntry } from './store'
 import { useT } from './i18n'
 import { mac } from './mac'
-import { Dialog, Hit, Icon, useRows } from './ui'
+import { many } from './Git'
+import { linked } from './links'
+import { Dialog, Hit, Icon, Menu, useRows } from './ui'
 import { KINDS } from './Lookup'
 import { plain } from './latex/bib'
 import { goodKey, makeKey } from './latex/lookup'
@@ -10,7 +12,7 @@ import { again, bibIn, blank, change, field, finds, goodValue, hay, lineAt, miss
 
 /** As high as the rows are in styles.css. */
 const HIGH = 56
-const LABELS: Record<string, string> = { title: 'Title', author: 'Author', editor: 'Editor', year: 'Year', date: 'Date', journal: 'Journal', journaltitle: 'Journal', booktitle: 'Book title', publisher: 'Publisher', school: 'University', institution: 'Institution', volume: 'Volume', number: 'Issue', pages: 'Pages', edition: 'Edition', doi: 'DOI', isbn: 'ISBN', url: 'URL', urldate: 'Accessed on' }
+export const LABELS: Record<string, string> = { title: 'Title', author: 'Author', editor: 'Editor', year: 'Year', date: 'Date', journal: 'Journal', journaltitle: 'Journal', booktitle: 'Book title', publisher: 'Publisher', school: 'University', institution: 'Institution', volume: 'Volume', number: 'Issue', pages: 'Pages', edition: 'Edition', doi: 'DOI', isbn: 'ISBN', url: 'URL', urldate: 'Accessed on' }
 /** The kinds a new source can have, and the fields that are asked for. */
 const NEW: Record<string, string[]> = {
   book: ['title', 'author', 'editor', 'year', 'publisher', 'edition', 'isbn', 'doi'], article: ['title', 'author', 'year', 'journal', 'volume', 'number', 'pages', 'doi'], online: ['title', 'author', 'year', 'url', 'urldate'],
@@ -41,8 +43,8 @@ type By = 'who' | 'title' | 'year'
 type Line = { e: Entry; why?: undefined } | { why: string; e?: undefined }
 
 /** The sources of a .bib file. It only shows them in another order; a click opens one. */
-export function Sources({ files, library, name, onOpen, onNew, onAdd, onText, onUndo, onRedo }: {
-  files: FileEntry[]; library: string; name: string; onOpen: (e: Entry, before: Entry[]) => void; onNew: () => void; onAdd?: () => void
+export function Sources({ files, library, name, onOpen, onNew, onAdd, onZotero, onText, onUndo, onRedo }: {
+  files: FileEntry[]; library: string; name: string; onOpen: (e: Entry, before: Entry[]) => void; onNew: () => void; onAdd?: () => void; onZotero: (what: 'zotero' | 'compare') => void
   /** Goes to a line of the text. */
   onText: (line: number) => void; onUndo: () => void; onRedo: () => void
 }) {
@@ -72,7 +74,7 @@ export function Sources({ files, library, name, onOpen, onNew, onAdd, onText, on
   useEffect(reset, [want, show, sort])
   const count = (f: (r: ReturnType<typeof row>) => unknown) => bib.entries.filter((e) => f(row(e))).length, num = (n: number) => n.toLocaleString(lang)
   const chips: [Show, string][] = [['all', `${t('All')} ${num(bib.entries.length)}`], ['twice', `${t('Duplicate')} ${num(count((r) => r.twice))}`], ['lack', `${t('Incomplete')} ${num(count((r) => r.lack.length))}`], ['loose', uses.doubt ? t('Not cited') : `${t('Not cited')} ${num(count((r) => r.loose))}`]]
-  const active = lines[sel] ? `source-${sel}` : undefined
+  const active = lines[sel] ? `source-${sel}` : undefined, zotero = linked(files), create = () => { setTyped(''); setShow('all'); onNew() }
   return (
     <div className="code bib" onKeyDown={(e) => {
       // In the app the menu does this.
@@ -82,8 +84,9 @@ export function Sources({ files, library, name, onOpen, onNew, onAdd, onText, on
         <label className="past-find"><Icon name="search" size={18} />
           <input value={typed} spellCheck={false} autoComplete="off" role="combobox" aria-expanded aria-controls="bib-list" aria-activedescendant={active} aria-label={t('Search sources')} placeholder={t('Search sources')} onChange={(e) => setTyped(e.target.value)} />
           {typed && <button type="button" className="icon-button" aria-label={t('Clear search')} onClick={(e) => { setTyped(''); e.currentTarget.closest('label')!.querySelector('input')!.focus() }}><Icon name="close" size={18} /></button>}</label>
-        <button type="button" className="button plain" onClick={() => { setTyped(''); setShow('all'); onNew() }}>{t('New source')}</button>
-        {onAdd && <button type="button" className="button plain" onClick={onAdd}>{t('By DOI or ISBN')}</button>}
+        {!onAdd ? <button type="button" className="button plain" onClick={create}>{t('New source')}</button> : (
+          <Menu className="button plain" place="right" items={[{ label: t('By hand'), note: t('Fill in yourself'), onPick: create }, { label: t('By DOI or ISBN'), note: t('The details come from a catalogue'), onPick: onAdd }, { label: `${t('From Zotero')}…`, note: t('Single sources or a whole collection'), onPick: () => onZotero('zotero') },
+            ...(zotero.any || zotero.broken ? [{ kind: 'line' as const }, { label: `${t('Compare with Zotero')}…`, note: (lang === 'de' ? `${many(zotero.count, 'Quelle kommt', 'Quellen kommen')} aus Zotero` : `${many(zotero.count, 'source comes', 'sources come')} from Zotero`), onPick: () => onZotero('compare') }] : [])]}>{t('Add')}<Icon name="chevron" size={14} /></Menu>)}
         <div className="bib-chips" role="group" aria-label={t('Show')}>{chips.map(([id, name]) => <button key={id} type="button" aria-pressed={show === id} onClick={() => setShow(id)}>{name}</button>)}</div>
       </div>
       {text !== null && bib.broken.length > 0 && <p className="bib-broken" role="status">{t('Blattwerk can’t read these places for certain and leaves them alone:')} {bib.broken.slice(0, 5).map((at) => lineAt(text, at)).map((n) => <button key={n} type="button" className="text-button" onClick={() => onText(n)}>{t('Line')} {n}</button>)}{bib.broken.length > 5 && ' …'}</p>}

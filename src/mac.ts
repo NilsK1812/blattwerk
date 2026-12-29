@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react'
 import type { Data, FileEntry, Prefs } from './store'
 import type { Id, Looked } from './latex/lookup'
+import type { Said, Wish } from './latex/zotero'
 import type { Patch } from './sync'
 import type { Style } from './latex/format'
 import type { Found, Lang } from './latex/prose'
@@ -107,6 +108,8 @@ export interface Bridge {
   dropVersion(id: string, version: string): Promise<void>
   /** Asks public catalogues about one DOI or ISBN. Nothing but the number leaves this Mac. */
   lookup(id: Id): Promise<Looked>
+  /** Reads from the Zotero on this computer. What went wrong comes as one word, see src/Zotero.tsx. */
+  zotero(wish: Wish): Promise<Said>
   /** Asks for a folder. `null`: the person has changed their mind. */
   pick(what: 'project' | 'place', id?: string): Promise<Spot | null>
   /** Where new projects go. `own`: chosen by the person. `away`: that one is not there, so the usual one is taken. */

@@ -14,7 +14,7 @@ const MAC = process.platform === 'darwin', WIN = process.platform === 'win32', H
 const program = process.argv[2] ?? join(HERE, 'target/release/bundle/macos/Blattwerk.app/Contents/MacOS/blattwerk')
 // It does not even hold the names. The check of the other build uses them all, so they are the right ones.
 const raw = readFileSync(program).toString('latin1'), switches = [...new Set(readFileSync(join(HERE, 'src/main.rs'), 'utf8').concat(readFileSync(join(HERE, 'src/window.rs'), 'utf8')).match(/(?<=switch\(")BLATTWERK_\w+/g))]
-assert.equal(switches.length, 6, `${switches}`)
+assert.equal(switches.length, 7, `${switches}`)
 for (const x of [...switches, 'pick.json']) assert.ok(!raw.includes(x), `The normal app knows ${x}.`)
 const at = raw.indexOf(homedir()); assert.equal(at, -1, `The program names the home folder of whoever has built it: ${raw.slice(at, at + 200)}`)
 

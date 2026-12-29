@@ -26,6 +26,7 @@ Blattwerk is an independent project. It is not affiliated with, endorsed by or c
 - **Comments** on places in the text, for yourself. They stay in the project and never appear in the PDF.
 - **Suggestions** for commands, labels and sources, search in all files, word count, code formatting.
 - **Sources by DOI or ISBN**, and a library that all projects can use. A .bib file can be read, checked and edited as a table or as text.
+- **Sources from Zotero** (7 or newer) on the same computer: single ones or a whole collection, and later only what has changed. You decide about every change, your own ones stay, and nothing is ever changed in Zotero. It needs no account, no key and no internet.
 - **A grammar and spelling check** for German and English with LanguageTool, on your computer. It is set up only if you want it.
 - Import from .zip, Word and Markdown, export as .zip, a backup of everything, two interfaces, light and dark, German and English.
 
@@ -134,6 +135,8 @@ Blattwerk has no account, no statistics, no advertising and no automatic updates
 | You click to set up the grammar check | `repo1.maven.org` (Maven Central) and `github.com` (Java by Adoptium) | Nothing but the request for the files |
 | You click to upload or to get new states with Git | The address you have entered for this project, for example `github.com` | Uploading: the saved states with their files, notes, names and e-mail addresses. Before the first time the app shows you all of that. Getting: only the request |
 | You look up a DOI or ISBN | `api.crossref.org` and `api.datacite.org`, or `services.dnb.de` (German National Library) and `openlibrary.org` | Only the number |
+
+Zotero is not in this list: Blattwerk only asks the Zotero that is running on your computer, and only when you click.
 
 As with every connection, these servers see your internet address. Links that you click open in your browser. The browser version makes no connections of its own.
 

@@ -1,4 +1,5 @@
 import type { FileEntry } from '../store'
+import { LINKED } from '../links'
 import { ASIDE, COMMENTS } from '../remarks'
 import { ending, mime, TEXT } from './kinds'
 
@@ -94,7 +95,7 @@ export async function importFile(f: File): Promise<{ title: string; files: FileE
   throw new Error('unknown type')
 }
 
-/** Comments only go along when the person wants that. */
+/** Comments only go along when the person wants that, and what belongs to Zotero never. */
 export async function downloadZip(title: string, projects: { title: string; files: FileEntry[] }[], comments = false) {
   const zip = new (await import('jszip')).default()
   const seen = new Map<string, number>()
@@ -102,7 +103,7 @@ export async function downloadZip(title: string, projects: { title: string; file
     const n = (seen.get(p.title) ?? 0) + 1
     seen.set(p.title, n)
     const dir = projects.length > 1 ? `${safe(p.title)}${n > 1 ? ` (${n})` : ''}/` : ''
-    for (const f of p.files) if (comments || (f.name !== COMMENTS && !ASIDE.test(f.name))) zip.file(dir + f.name, f.data ? f.data.slice(f.data.indexOf(',') + 1) : f.content, { base64: !!f.data })
+    for (const f of p.files) if (!LINKED.test(f.name) && (comments || (f.name !== COMMENTS && !ASIDE.test(f.name)))) zip.file(dir + f.name, f.data ? f.data.slice(f.data.indexOf(',') + 1) : f.content, { base64: !!f.data })
   }
   saveAs(await zip.generateAsync({ type: 'blob' }), `${safe(title)}.zip`)
 }

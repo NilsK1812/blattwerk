@@ -4,6 +4,7 @@ import { isPending, onDisk, settled, usePrefs, type FileEntry, type Project } fr
 import { ago, here, useT } from './i18n'
 import { mac, type GitAnswer, type GitAsk, type GitNews, type GitNo, type GitSaved, type GitState, type GitUpload } from './mac'
 import { Dialog, Icon, Menu, type Item } from './ui'
+import { joined as joinedLinks, LINKS, read as readLinks } from './links'
 import { COMMENTS, fresher, joined, read } from './remarks'
 import { howManySay, nameOf } from './Comments'
 
@@ -94,6 +95,8 @@ type Ask = { kind: 'look'; file: string } | { kind: 'state'; saved: GitSaved } |
 /** If one side can not be read, it stays in its own state. Mine is saved there as well, because nothing is fetched before that. */
 const together = ({ name, base, mine, theirs }: GitAsk): GitAnswer => {
   const bad = (f: FileEntry | null) => !f || f.data !== undefined
+  // Both stay if one of them is damaged, so that nothing in it is lost.
+  if (name === LINKS && mine && theirs) return readLinks(mine).broken || readLinks(theirs).broken ? { name, pick: 'both' } : { name, pick: 'text', text: joinedLinks(base, mine, theirs) }
   return bad(theirs) ? { name, pick: 'mine' } : bad(mine) ? { name, pick: mine ? 'both' : 'theirs' } : { name, pick: 'text', text: joined(base, mine!, theirs!) }
 }
 
@@ -110,10 +113,10 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
   useEffect(() => { const wait = setTimeout(() => setLate(true), 1500); return () => clearTimeout(wait) }, [])
   useEffect(() => { alive.current = true; void refresh(); return () => { alive.current = false } }, [])
   // How many comments an upload would send that are not there yet, and whether they go there for the first time.
-  const [going, setGoing] = useState(0), news = useRef(false), head = state?.states[0]?.id, there = state?.there ?? null, ahead = state?.remote != null && !!state.ahead
+  const [going, setGoing] = useState(0), news = useRef<string[]>([]), head = state?.states[0]?.id, there = state?.there ?? null, ahead = state?.remote != null && !!state.ahead
   const sent = async () => {
-    const at = (x: string | null | undefined) => (x ? git!.file(id, x, false, COMMENTS).then((f) => f, () => null) : null), [mine, theirs] = await Promise.all([at(head), at(there)])
-    news.current = !theirs
+    const at = (x: string | null | undefined, name = COMMENTS) => (x ? git!.file(id, x, false, name).then((f) => f, () => null) : null), [mine, theirs, links] = await Promise.all([at(head), at(there), at(there, LINKS)])
+    news.current = [...(theirs ? [] : [COMMENTS]), ...(links ? [] : [LINKS])]
     return fresher(read(mine), read(theirs))
   }
   useEffect(() => {
@@ -144,7 +147,7 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
     let plan: GitUpload | undefined
     await run('work', async () => { plan = await git.plan(id); setGoing(await sent()) })
     // The first time the person sees everything before it goes out.
-    if (plan && (plan.first || (news.current && [...plan.files, ...plan.old].includes(COMMENTS)))) setAsk({ kind: 'upload', plan })
+    if (plan && (plan.first || [...plan.files, ...plan.old].some((f) => news.current.includes(f)))) setAsk({ kind: 'upload', plan })
     else if (plan) await send(plan)
   }
   const take = (news: GitNews, answers: GitAnswer[]) => run('work', async () => {
@@ -158,8 +161,8 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
     let news: GitNews | undefined
     await run('down', async () => { await stored(); news = await git.fetch(id) })
     if (!news) return
-    // Comments are brought together one by one. Nobody has to look at their file.
-    const notes = news.asks.filter((a) => a.name === COMMENTS).map(together), asks = news.asks.filter((a) => a.name !== COMMENTS)
+    // Comments and the marks of Zotero are brought together one by one. Nobody has to look at their files.
+    const own = (a: GitAsk) => a.name === COMMENTS || a.name === LINKS, notes = news.asks.filter(own).map(together), asks = news.asks.filter((a) => !own(a))
     if (asks.length) setAsk({ kind: 'decide', news: { ...news, asks }, notes })
     else await take(news, notes)
   }
@@ -268,13 +271,14 @@ function Connect({ onClose, onOk }: { onClose: () => void; onOk: (url: string) =
 
 /** Everything that goes out the first time. */
 function First({ plan, going, again, onClose, onOk }: { plan: GitUpload; going: number; again: boolean; onClose: () => void; onOk: () => void }) {
-  const t = useT(), { lang } = usePrefs(), notes = [...plan.files, ...plan.old].includes(COMMENTS)
+  const t = useT(), { lang } = usePrefs(), all = [...plan.files, ...plan.old], notes = all.includes(COMMENTS), links = all.includes(LINKS)
   return (
-    <Dialog title={t(again ? 'Comments go along for the first time' : 'First upload')} onClose={onClose} onSubmit={onOk} actions={<><button type="button" className="button plain" autoFocus onClick={onClose}>{t('Cancel')}</button><button className="button">{t('Upload now')}</button></>}>
+    <Dialog title={t(again ? 'This goes along for the first time' : 'First upload')} onClose={onClose} onSubmit={onOk} actions={<><button type="button" className="button plain" autoFocus onClick={onClose}>{t('Cancel')}</button><button className="button">{t('Upload now')}</button></>}>
       <dl className="git-first">
         <dt>{t('Goes to')}</dt><dd>{plan.to}</dd>
         <dt>{t('Name and e-mail in the states')}</dt><dd>{plan.who.map((x) => <span key={x}>{x}</span>)}</dd>
         {notes && <><dt>{t('Comments')}{going > 0 && ` (${going})`}</dt><dd>{lang === 'de' ? 'Wer das Projekt auf GitHub sehen darf, kann sie lesen. Auch gelöschte bleiben in früheren Ständen stehen.' : 'Whoever may see the project on GitHub can read them. Deleted ones stay in earlier states, too.'}</dd></>}
+        {links && <><dt>{t('Marks of Zotero')}</dt><dd>{t('A small file says which sources come from Zotero: the marks of the entries and the values that were taken. No files, notes or tags. Whoever may see the project on GitHub can read it.')}</dd></>}
         <dt>{t('Files')} ({plan.files.length})</dt><dd className="git-list" tabIndex={0}>{plan.files.map((x) => <span key={x}>{nameOf(t, x)}</span>)}</dd>
         {plan.old.length > 0 && <><dt>{t('Only in earlier states, but sent along')} ({plan.old.length})</dt><dd className="git-list" tabIndex={0}>{plan.old.map((x) => <span key={x}>{nameOf(t, x)}</span>)}</dd></>}
       </dl>
