@@ -221,12 +221,36 @@ export const tell = (from: string, to: string, changes: TextChange[]) => { typed
 
 /** A comment that is still being written. `fresh`: it is a new one, not a change to an old one. */
 export interface Draft { c: Comment; fresh: boolean }
-/** They live as long as the app is open, whatever is shown. */
+/** Those that are open now. Each one is also kept on this computer until it is saved or given up, but never in the project. */
 export const drafts = new Map<string, Draft[]>()
+const DRAFT = 'blattwerk-draft '
+const kept = (id: string) => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter((k) => k.startsWith(`${DRAFT}${id}/`))
+/** The unsaved comments of a project, also those from before the app was started. */
+export function draftsOf(id: string): Draft[] {
+  let list = drafts.get(id)
+  if (!list) {
+    list = []
+    try { for (const k of kept(id)) try { const d = JSON.parse(localStorage.getItem(k)!) as Draft; if (good(d.c)) list.push({ c: d.c, fresh: !!d.fresh }) } catch { /* damaged, the others still count */ } } catch { /* storage is off */ }
+    drafts.set(id, list)
+  }
+  return list
+}
+/** The answer says whether they would still be there after a start. */
+export function keepDrafts(id: string, list: Draft[]): boolean {
+  const old = draftsOf(id), key = (d: Draft) => `${DRAFT}${id}/${d.c.id}`
+  drafts.set(id, list)
+  try {
+    for (const d of old) if (!list.some((x) => x.c.id === d.c.id)) localStorage.removeItem(key(d))
+    for (const d of list) if (d.c.text.trim()) localStorage.setItem(key(d), JSON.stringify(d)); else localStorage.removeItem(key(d))
+    return true
+  } catch { return !list.some((d) => d.c.text.trim()) }
+}
+/** For projects that are deleted for good. */
+export function forgetDrafts(ids: string[]) { for (const id of ids) { drafts.delete(id); try { kept(id).forEach((k) => localStorage.removeItem(k)) } catch { /* storage is off */ } } }
 
 /** Keeps the comments of a project at their places after its files have changed, however that happened. */
 export function carry(id: string, before: FileEntry[], after: FileEntry[], loose = false): FileEntry[] {
-  const open = drafts.get(id) ?? []
+  const open = draftsOf(id)
   if (before === after || (!open.length && !after.some((f) => f.name === COMMENTS))) return after
   const old = new Map(before.map((f) => [f.name, f])), now = new Map(after.map((f) => [f.name, f]))
   const gone = before.filter((f) => !now.has(f.name) && f.data === undefined), come = after.filter((f) => !old.has(f.name) && f.data === undefined)
@@ -250,8 +274,8 @@ export function carry(id: string, before: FileEntry[], after: FileEntry[], loose
     return got === o ? c : { ...c, twin: undefined, ...only(got) }
   }
   const next = list.map((c) => { const o = was.get(c.id); return move(c, !!o && o.file === c.file && same(only(o), only(c))) })
-  if (open.length) drafts.set(id, open.map((d) => { const c = move(d.c, true); return c === d.c ? d : { ...d, c } }))
-  for (const [file, w] of work) remember(w.text, [...next, ...(drafts.get(id) ?? []).map((d) => d.c)].filter((c) => c.file === file))
+  if (open.length) keepDrafts(id, open.map((d) => { const c = move(d.c, true); return c === d.c ? d : { ...d, c } }))
+  for (const [file, w] of work) remember(w.text, [...next, ...draftsOf(id).map((d) => d.c)].filter((c) => c.file === file))
   return next.every((c, i) => c === list[i]) ? after : write(after, next)
 }
 /** Comments that are new or have changed since. What only follows the text does not count. */

@@ -2,18 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { patchProjects, uid, usePrefs, type Project } from './store'
 import { useT } from './i18n'
 import { Dialog, Icon, Menu } from './ui'
-import { anchor, ASIDE, COMMENTS, commentsIn, drafts, forgetPlace, place, write, type Comment, type Draft, type Span } from './remarks'
+import { anchor, ASIDE, COMMENTS, commentsIn, draftsOf, forgetPlace, keepDrafts, place, write, type Comment, type Draft, type Span } from './remarks'
 import { many, when } from './Git'
 
 type Picked = { text: string; from: number; to: number } | null
 /** Everything that has to stay while another panel is shown. */
 export function useComments(project: Project) {
   const now = commentsIn(project.files), [on, setOn] = useState(''), [done, setDone] = useState(false), [gone, setGone] = useState<Comment | null>(null), [, again] = useState(0)
-  const open = drafts.get(project.id) ?? []
-  const setDrafts = (list: Draft[]) => { drafts.set(project.id, list); again((n) => n + 1) }
+  const open = draftsOf(project.id), [risk, setRisk] = useState(false)
+  const setDrafts = (list: Draft[]) => { setRisk(!keepDrafts(project.id, list)); again((n) => n + 1) }
   const change = (f: (list: Comment[]) => Comment[]) => patchProjects([project.id], (p) => ({ files: write(p.files, f(commentsIn(p.files).list)), modified: Date.now() }))
   return {
-    ...now, on, setOn, done, setDone, gone, open,
+    ...now, on, setOn, done, setDone, gone, open, risk,
     /** Begins a comment on what is selected. One that has no words yet makes room. */
     start(file: string, at: NonNullable<Picked>) {
       const c: Comment = { id: uid(), file, ...anchor(at.text, [at.from, at.to]), text: '', made: Date.now(), changed: Date.now() }
@@ -27,7 +27,7 @@ export function useComments(project: Project) {
       if (!text) return
       // One that went in the meantime is written anew, so that the words do not get lost.
       change((all) => (all.some((x) => x.id === c.id) ? all.map((x) => (x.id === c.id ? { ...x, text, changed } : x)) : [...all, { ...c, text, changed }]))
-      setDrafts((drafts.get(project.id) ?? []).filter((d) => d.c.id !== c.id))
+      setDrafts(draftsOf(project.id).filter((d) => d.c.id !== c.id))
     },
     tick: (c: Comment) => change((all) => all.map((x) => (x.id === c.id ? { ...x, done: !c.done, changed: Date.now() } : x))),
     remove(c: Comment) { change((all) => all.filter((x) => x.id !== c.id)); setDrafts(open.filter((d) => d.c.id !== c.id)); setGone(c) },
@@ -80,6 +80,7 @@ export function CommentsPanel({ k, project, onGoto, onStart, picked }: { k: Comm
         <button type="button" className="icon-button" aria-label={t('Comment on the selected text')} title={t('Comment on the selected text')} onClick={onStart}><Icon name="add" size={20} /></button>
       </div>
       {k.gone && <p className="remarks-say" role="status">{t('Comment deleted.')} <button type="button" className="text-button" onClick={k.back}>{t('Undo')}</button></p>}
+      {k.risk && <p className="remarks-say error" role="alert">{t('Unsaved comments can’t be kept on this computer at the moment. Please save yours before you close Blattwerk.')}</p>}
       {hint && <p className="remarks-say error" role="alert">{hint}</p>}
       {k.broken !== 0 && <p className="remarks-say error" role="alert">{de ? 'Die Datei mit den Kommentaren ist beschädigt. Was lesbar ist, steht hier. Bei der nächsten Änderung wird sie unverändert beiseitegelegt und nicht überschrieben.' : 'The file with the comments is damaged. What can be read is shown here. With the next change it is laid aside as it is and not overwritten.'}</p>}
       {aside.length > 0 && <p className="remarks-say">{de ? `Eine beschädigte Kommentardatei liegt unverändert im Projekt: ${aside.join(', ')}` : `A damaged file with comments lies in the project as it was: ${aside.join(', ')}`}</p>}

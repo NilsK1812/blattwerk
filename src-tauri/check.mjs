@@ -129,15 +129,19 @@ const again = async (report, { more, text }) => {
   const view = await until(() => { const c = document.querySelector('.cm-content'); return c?.cmTile?.view ?? c?.cmView?.view })
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms))
   await until(() => document.body.innerText.includes('los.txt'))
+  // A comment nobody has saved yet is there again after quitting, see `work`
+  const half = async (words) => { view.dispatch({ selection: { anchor: 0, head: 14 } }); dispatchEvent(new CustomEvent('menu-command', { detail: 'comment' })); const box = await until(() => document.querySelector('.remark textarea')); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, words); box.dispatchEvent(new Event('input', { bubbles: true })) }
   // Quitting while the folder can not be written, with the real dialog, which ends without a click and has to be a no, and once more when it can
   report({ at: 'lock' }); await wait(500); view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); report({ at: 'quit' })
   // The dialog only comes once saving has failed.
-  await wait(1500 * more); report({ at: 'dismiss' }); await wait(1000); report({ at: 'unlock' }); await wait(500); report({ at: 'quit' })
+  await wait(1500 * more); report({ at: 'dismiss' }); await wait(1000); report({ at: 'unlock' }); await wait(500); await half('Halb fertig'); report({ at: 'quit' })
 }
 /** Runs in the page: a bibliography, an endless document that is stopped, and one the app is killed with. */
-const work = async (report, { cited, endless }, { until, view, menu, idle, write, enter, typeset }) => {
+const work = async (report, { cited, endless }, { until, view, click, menu, idle, write, enter, typeset }) => {
   try {
-    const id = await enter('Balkon'), made = (await write(cited), await typeset(id)); report({ at: 'cited', state: made.state, notes: made.notes, pdf: made.built && btoa(String.fromCharCode(...made.built.pdf)) })
+    const id = await enter('Balkon'), box = await until('the unsaved comment is back', () => document.querySelector('.remark textarea')); if (box.value !== 'Halb fertig' || JSON.stringify((await window.__TAURI_INTERNALS__.invoke('load'))[0]).includes('Halb fertig')) throw new Error(`The unsaved comment: ${box.value}`)
+    await click('it can be given up', () => box.closest('li').querySelector('.remark-do .plain')); await until('it is gone', () => !document.querySelector('.remark textarea')); await click('the files can be shown again', () => document.querySelector('.rail button')); await until('the files are listed', () => document.querySelector('.tree-file'))
+    const made = (await write(cited), await typeset(id)); report({ at: 'cited', state: made.state, notes: made.notes, pdf: made.built && btoa(String.fromCharCode(...made.built.pdf)) })
     await idle(); await write(endless); menu('compile'); report({ at: 'busy' }); await until('LaTeX was seen', () => document.body.innerText.includes('laeuft.txt'))
     menu('cancel'); await idle(); report({ at: 'stopped' }); await until('LaTeX was seen to end', () => document.body.innerText.includes('steht.txt'))
     menu('compile'); report({ at: 'end' })
@@ -206,8 +210,11 @@ const states = async (report, { far, fresh, missing, peek }, { wait, until, view
     // A file comes back from an earlier state.
     await click('the state is listed', () => [...document.querySelectorAll('.git-states button')].find((b) => b.innerText.includes('Meins'))); await until('its files are listed', () => document.querySelector('.git-look .history-files button')); await button(['Restore this file*', 'Diese Datei *']); await wait(100); await button(['Restore this file*', 'Diese Datei *']); await until('the text is back', () => view().state.doc.toString() === mine); await until('it is on the disk', () => saved(mine)); await button(['Close', 'Schließen'], document.querySelector('dialog[open]'))
     // All states of both sides, and one of them opened from there
-    await button(['Show all states', 'Alle Stände zeigen']); await until('all states are listed', () => document.querySelectorAll('.past-row').length > 2); const shown = await blattwerk.git.past(id, [], 0, '')
-    out.past = [shown.all === shown.states.length && shown.all === document.querySelectorAll('.past-row').length, shown.states.some((s) => s.from.length === 2), shown.states.every((s) => s.there), shown.tips.map((x) => x.there).sort().join()]
+    // Whoever types before the first page is there still gets the number of all states.
+    const past = blattwerk.git.past; let slow = 700; blattwerk.git.past = async (...x) => { const got = await past(...x), ms = slow; slow = 0; await wait(ms); return got }
+    await button(['Show all states', 'Alle Stände zeigen']); give(await field('.past-find input'), 'MEINS'); await until('the early search has an answer', () => document.querySelector('.past-list[data-found] .past-row')); await wait(900); out.early = document.querySelector('.past-all').innerText.match(/\d+/g).at(-1); blattwerk.git.past = past
+    give(await field('.past-find input'), ''); await until('all states are listed', () => document.querySelectorAll('.past-row').length > 2); const shown = await blattwerk.git.past(id, [], 0, '')
+    out.past = [shown.all === shown.states.length && shown.all === document.querySelectorAll('.past-row').length, shown.states.some((s) => s.from.length === 2), shown.states.every((s) => s.there), shown.tips.map((x) => x.there).sort().join(), Number(out.early) === shown.all]
     give(await field('.past-find input'), 'MEINS'); await until('only those are found', () => document.querySelectorAll('.past-list[data-found] .past-row').length === shown.states.filter((s) => s.name === 'Meins').length); document.querySelector('.past-row').click(); await until('its files are listed', () => document.querySelector('.git-look .history-files button')); await button(['Close', 'Schließen'], document.querySelector('dialog[open]:has(.git-look)')); await until('the list is still there', () => !document.querySelector('.git-look') && document.querySelector('.past-row')); await button(['Close', 'Schließen'], document.querySelector('dialog[open]:has(.past)')); await until('it is closed', () => !document.querySelector('dialog'))
     // The folder of Git is no part of the project.
     out.files = Object.keys((await known()).files[id]).filter((n) => /git/i.test(n)); await write(peek); await idle(); const made = await typeset(id); out.latex = [made.state, JSON.stringify(made.notes).includes('OFFEN')]
@@ -314,7 +321,7 @@ async function shared() {
       end: async () => { if (kind === 'new') assert.ok(await until(() => existsSync(join(downloads, 'Kräuter & Git.zip')))) },
     })
     assert.ok(out.kept, 'Cancelling has changed something.'); assert.equal(out.places, 1); assert.equal(out.merged, text.replace('Licht', 'viel Licht').replace('jeden Morgen', 'jeden Abend').replace('warm', 'warm und hell')); assert.equal(readFileSync(join(dir, 'von Ben.tex'), 'utf8'), kind)
-    assert.ok(out.before > 0); assert.deepEqual(out.past, [true, true, true, 'false,true']); assert.deepEqual(out.files, []); assert.deepEqual(out.latex, ['done', false], 'LaTeX sees the folder of Git.')
+    assert.ok(out.before > 0); assert.deepEqual(out.past, [true, true, true, 'false,true', true]); assert.deepEqual(out.files, []); assert.deepEqual(out.latex, ['done', false], 'LaTeX sees the folder of Git.')
     if (kind === 'classic') { assert.deepEqual(out.names, ['Bilder/Größe 1.txt', 'main.tex']); assert.ok(!out.secret.includes('streng-geheim')); for (const x of ['fern & weit.git', 'main.tex', 'Bilder/Größe 1.txt', 'Mia Muster', 'mia@example.com']) assert.ok(out.first.includes(x), `${x} is missing before the first upload: ${out.first}`) }
   }
   assert.ok(!Object.keys((await JSZip.loadAsync(readFileSync(join(downloads, 'Kräuter & Git.zip')))).files).some((n) => n.includes('.git')), 'The .zip holds the folder of Git.')

@@ -4,7 +4,7 @@ import { seed } from './seed'
 import { apply, diff, follow, freeName, isEmpty, share, type Patch } from './sync'
 import { mac, type Outcome, type Placed, type Problem } from './mac'
 import { tidy } from './names'
-import { carry } from './remarks'
+import { carry, forgetDrafts } from './remarks'
 
 export interface FileEntry {
   name: string
@@ -317,8 +317,10 @@ export const usePending = () => useSyncExternalStore(subscribe, () => pending)
 
 export const patchProjects = (ids: string[], p: (x: Project) => Partial<Project>, loose = false) =>
   update((d) => ({ ...d, projects: d.projects.map((x) => (ids.includes(x.id) ? { ...x, ...p(x) } : x)) }), loose)
-export const dropProjects = (ids: string[]) =>
+export const dropProjects = (ids: string[]) => {
   update((d) => ({ ...d, projects: d.projects.filter((x) => !ids.includes(x.id)) }))
+  forgetDrafts(ids)
+}
 export function addProject(title: string, files: FileEntry[], into?: string) {
   const now = Date.now()
   const p: Project = { id: uid(), title, created: now, modified: now, tags: [], files, ...(into ? { into } : {}) }

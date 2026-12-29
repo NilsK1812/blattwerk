@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 
 const { outputFiles: [{ text }] } = await build({ stdin: { contents: "export * from './remarks'; export { diff, apply, follow } from './sync'", resolveDir: fileURLToPath(new URL('../src', import.meta.url)) }, bundle: true, format: 'esm', write: false, logLevel: 'error' })
-const { COMMENTS, addMissing, anchor, apply, carry, commentsIn, diff, drafts, find, follow, forgetPlace, fresher, merge, mergeFiles, papers, place, read, readable, samePapers, tell, write } = await import(`data:text/javascript,${encodeURIComponent(text)}`)
+const { draftsOf, forgetDrafts, keepDrafts, COMMENTS, addMissing, anchor, apply, carry, commentsIn, diff, drafts, find, follow, forgetPlace, fresher, merge, mergeFiles, papers, place, read, readable, samePapers, tell, write } = await import(`data:text/javascript,${encodeURIComponent(text)}`)
 
 const base = '\\section{Einleitung}\nKräuter wachsen auch auf wenig Platz. Dieser Text vergleicht drei Sorten.\n\n\\section{Gießen}\nDie Wassermenge hängt von der Topfgröße ab.\nGieße sie jeden Morgen.\n'
 let n = 0
@@ -94,6 +94,20 @@ assert.equal(papers(start).length, 1); assert(samePapers(start, set(start, [d]))
 assert(readable(start[1]).content.includes('auf wenig Platz'))
 drafts.set('p', [{ c: { ...d, text: 'halb' }, fresh: true }]); to([tex(base)], 'x' + base.replace('Wassermenge', 'Wassermengen')); assert.equal(drafts.get('p')[0].c.text, 'halb'); assert(Array.isArray(find('x' + base.replace('Wassermenge', 'Wassermengen'), drafts.get('p')[0].c)))
 // Fast enough to type: 200 comments in 300 pages
+
+// ---- One that is not saved yet lasts beyond the end of the app, on this computer only
+{
+  const kept = new Map(), storage = { get length() { return kept.size }, key: (i) => [...kept.keys()][i], getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { if (full) throw new Error('full'); kept.set(k, String(v)) }, removeItem: (k) => kept.delete(k) }
+  let full = false; Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true }); drafts.clear()
+  const x = { c: { ...on(base, 'von der Topfgröße'), text: 'halb' }, fresh: true }, y = { c: { ...x.c, id: 'leer', text: ' ' }, fresh: true }
+  assert(keepDrafts('p', [x, y])); drafts.clear(); assert.deepEqual(draftsOf('p'), [x], 'the draft is back after a start'); assert.deepEqual(draftsOf('q'), [])
+  // It moves along with the text, also before anybody has opened the project
+  drafts.clear(); const files = to([tex(base)], base.replace('von der Topf', 'von der ganzen Topf')); drafts.clear(); assert.equal(draftsOf('p')[0].c.quote, 'von der ganzen Topfgröße'); assert(Array.isArray(place(files, draftsOf('p')[0].c))); assert(!files.some((f) => f.name === COMMENTS), 'nothing of it lies in the project')
+  // What is damaged is left out, and does no harm
+  kept.set('blattwerk-draft p/kaputt', '{'); kept.set('blattwerk-draft p/fremd', '{"c":{"id":"../x"}}'); drafts.clear(); assert.equal(draftsOf('p').length, 1)
+  full = true; assert(!keepDrafts('p', [{ ...x, c: { ...x.c, text: 'mehr' } }]), 'it says so when nothing can be kept'); full = false
+  keepDrafts('p', []); drafts.clear(); assert.deepEqual(draftsOf('p'), []); keepDrafts('p', [x]); forgetDrafts(['p']); drafts.clear(); assert.deepEqual(draftsOf('p'), []); delete globalThis.localStorage
+}
 drafts.clear(); const big = Array.from({ length: 12000 }, (_, i) => `Zeile ${i} mit etwas Text über Kräuter auf dem Balkon.\n`).join(''), many = Array.from({ length: 200 }, (_, i) => on(big, `Zeile ${i * 60 + 7} mit`)); let h = set([tex(big)], many)
 const t = performance.now(); for (let i = 0; i < 20; i++) h = to(h, 'x' + h[0].content); const took = (performance.now() - t) / 20
 assert.equal(words(h, many[199].id), many[199].quote)

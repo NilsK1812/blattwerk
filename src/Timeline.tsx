@@ -36,20 +36,22 @@ export function Timeline({ id, onOpen, onClose }: { id: string; onOpen: (s: GitP
   const turn = useRef(0), busy = useRef(false)
 
   const load = async (more: GitPast[], ends: string[]) => {
-    const mine = ++turn.current
+    // The search waits for the first page: only that one knows all states and branches.
+    const mine = ++turn.current, what = first ? find : ''
     busy.current = true; setBad('')
     try {
-      const page = await mac!.git.past(id, ends, more.length, find)
+      const page = await mac!.git.past(id, ends, more.length, what)
       if (mine !== turn.current) return
       if (!first) setFirst(page)
       // The next page of the first one never comes back empty. Should it still, nothing asks for it forever.
-      setGot({ find, all: page.states.length ? page.all : more.length, states: [...more, ...page.states] })
+      setGot({ find: what, all: page.states.length ? page.all : more.length, states: [...more, ...page.states] })
     } catch (e) { if (mine === turn.current) setBad(why(e)) }
     if (mine === turn.current) busy.current = false
   }
   useEffect(() => { const wait = setTimeout(() => setFind(typed.trim()), 200); return () => clearTimeout(wait) }, [typed])
-  useEffect(() => { reset(); void load([], first?.ends ?? []) }, [find])
-  useEffect(() => () => { turn.current++ }, [])
+  useEffect(() => { reset(); if (first || !busy.current) void load([], first?.ends ?? []) }, [find])
+  useEffect(() => { if (first && find) void load([], first.ends) }, [first])
+  useEffect(() => () => { turn.current++; busy.current = false }, [])
 
   const states = got?.states ?? [], plain = !got?.find, high = plain ? HIGH : TWO
   const { box, sel, setSel, from, to, keys, reset, onScroll } = useRows(states.length, high, () => open())

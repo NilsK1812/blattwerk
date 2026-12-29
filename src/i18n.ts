@@ -15,6 +15,7 @@ const de: Record<string, string> = {
   'Take the comments along': 'Kommentare mitnehmen', 'Comments go along for the first time': 'Kommentare gehen zum ersten Mal mit', 'Bring back deleted comments': 'Gelöschte Kommentare zurückholen',
   'Deleted comments come back. Today’s comments stay as they are.': 'Gelöschte Kommentare kommen zurück. Die heutigen bleiben, wie sie sind.', 'Today’s comments stay as they are.': 'Die heutigen Kommentare bleiben, wie sie sind.',
   'Figure': 'Abbildung',
+  'Unsaved comments can’t be kept on this computer at the moment. Please save yours before you close Blattwerk.': 'Angefangene Kommentare lassen sich gerade nicht auf diesem Computer aufheben. Speichere deine bitte, bevor du Blattwerk schließt.',
   'All': 'Alle',
   'Duplicate': 'Doppelt',
   'duplicate': 'doppelt',

@@ -14,7 +14,7 @@ import { downloadZip, readFile } from './latex/convert'
 import { barless, keyName, mac, useCommand } from './mac'
 import { GitPanel, useGit } from './Git'
 import { CommentsPanel, howMany, useComments, ZipDialog } from './Comments'
-import { addMissing, COMMENTS, papers, place as placeOf, samePapers, type Comment, type Span } from './remarks'
+import { addMissing, COMMENTS, draftsOf, papers, place as placeOf, samePapers, type Comment, type Span } from './remarks'
 import { DefaultPlace, MoveProject, useReveal } from './Places'
 import { goodName, sameName } from './names'
 import { rootOf } from './latex/project'
@@ -79,7 +79,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const [current, setCurrent] = useState(() => project.files.find((f) => f.name === at?.file)?.name ?? mainFile(project.files)?.name ?? papers(project.files)[0]?.name ?? '')
   const [tabs, setTabs] = useState<string[]>([current])
   const [view, setView] = useState<View>('both')
-  const [side, setSide] = useState<Side>('files')
+  const [side, setSide] = useState<Side>(() => (draftsOf(project.id).length ? 'comments' : 'files'))
   const [dims, setDims] = useState(kept)
   const [folded, setFolded] = useState({ files: false, outline: false })
   const [query, setQuery] = useState('')
