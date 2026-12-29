@@ -847,6 +847,8 @@ impl Disk {
             return Ok(true);
         };
         let path = steps(dir, name, true)?;
+        // Empty folders of this name make room for the file.
+        if stat(&path)?.is_some_and(|m| m.is_dir()) { bare_folder(&path)? }
         let old = stat(&path)?;
         if !done {
             if old.as_ref().is_some_and(|m| m.permissions().readonly()) { return Err(io::Error::from(ErrorKind::PermissionDenied).into()) }
@@ -983,13 +985,18 @@ fn steps(dir: &Path, name: &str, make: bool) -> Done<PathBuf> {
     }
     Ok(at.join(last))
 }
-/// What a file inside a folder holds, or nothing if there is none.
+/// Takes away folders that hold nothing but folders. One with a file in it stays.
+fn bare_folder(dir: &Path) -> io::Result<()> { for x in fs::read_dir(dir)? { let x = x?; if x.file_type()?.is_dir() { bare_folder(&x.path())? } } wait(|| fs::remove_dir(dir)) }
+/// What a file inside a folder holds, or nothing if there is none. Neither is there one where a folder has its name, or a file that of a folder on the way.
 pub fn inner(dir: &Path, name: &str) -> Done<Option<Vec<u8>>> {
     match steps(dir, name, false) {
         Err(e) if e.gone() => Ok(None),
-        Err(Trouble::Why(_)) => Err(Trouble::Why("names")),
+        Err(Trouble::Why(_)) => {
+            let stop = name.match_indices('/').map(|(i, _)| stat(&dir.join(&name[..i]))).find(|m| !matches!(m, Ok(Some(m)) if m.is_dir()));
+            if matches!(stop, Some(Ok(Some(m))) if m.is_file()) { Ok(None) } else { Err(Trouble::Why("names")) }
+        }
         Err(e) => Err(e),
-        Ok(p) => match stat(&p)? { None => Ok(None), Some(m) if m.is_file() => Ok(Some(read(&p)?.0)), _ => Err(Trouble::Why("link")) },
+        Ok(p) => match stat(&p)? { None => Ok(None), Some(m) if m.is_dir() => Ok(None), Some(m) if m.is_file() => Ok(Some(read(&p)?.0)), _ => Err(Trouble::Why("link")) },
     }
 }
 /// The mark of a file that was just moved to its place. If another program was quicker and put its own there, there is no mark, and the next look reads that file.

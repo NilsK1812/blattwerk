@@ -190,7 +190,9 @@ struct Job { id: String, branch: String, old: Option<String>, new: String, moves
 
 /// Mode and name of a file in a state.
 type Item = (String, String);
-struct Plan { head: Option<String>, theirs: String, ahead: bool, moves: Vec<(String, Option<Vec<u8>>, Option<Item>)>, asks: Vec<(Ask, Option<Vec<u8>>, Option<Item>)>, files: Vec<Change>, gone: Vec<String>, count: usize, token: String }
+struct Plan { head: Option<String>, theirs: String, ahead: bool, moves: Vec<(String, Option<Vec<u8>>, Option<Item>)>, asks: Vec<(Ask, Option<Vec<u8>>, Option<Item>)>, files: Vec<Change>, gone: Vec<String>, fit: HashMap<String, String>, count: usize, token: String }
+/// The files with rules for the ends of lines, by their way.
+type Rules = Vec<(String, Vec<u8>)>;
 /// Way, how it was and how it is.
 type Row = (String, Option<Item>, Option<Item>);
 /// `gone`: files that only change upper and lower case, by the name both share. `all`: the exact contents.
@@ -662,7 +664,8 @@ impl Git {
         let Some(who) = self.who(&r)? else { return no("who") };
         self.with_index(|index| {
             self.fresh(&r, index, s.head.as_deref())?;
-            for (gone, how) in [(false, "--add"), (true, "--force-remove")] {
+            // What goes makes room first: a file can take the place of a folder, and the other way round.
+            for (gone, how) in [(true, "--force-remove"), (false, "--add")] {
                 let input: Vec<u8> = s.changes.iter().filter(|c| (c.state == "gone") == gone).flat_map(|c| format!("{}{}\0", r.before, c.name).into_bytes()).collect();
                 if input.is_empty() { continue }
                 self.call(&r, &["update-index", how, "-z", "--stdin"], Call { input, index: Some(index), ..Call::default() })?;
@@ -728,7 +731,9 @@ impl Git {
     }
     /// Turns all files into how they shall be, or back. `trash`: what goes is not surely in a state, so it goes to the trash.
     fn write(&self, disk: &mut Disk, r: &Repo, moves: &[Move], all: &HashMap<String, Vec<u8>>, forth: bool, trash: bool) -> Done {
-        for m in moves {
+        // Back in the opposite order, because what went had made room.
+        let order: Vec<&Move> = if forth { moves.iter().collect() } else { moves.iter().rev().collect() };
+        for m in order {
             self.step()?;
             let [was, now] = [&m.was, &m.now].map(|x| x.as_ref().map(|x| all[x].as_slice()));
             let (was, now) = if forth { (was, now) } else { (now, was) };
@@ -742,8 +747,84 @@ impl Git {
         let nothing = self.nothing(r)?;
         let changed = raw(&self.git(r, &["diff-tree", "-r", "-z", "--no-renames", old.unwrap_or(&nothing), new])?);
         let now = self.listed(r)?;
-        let input: Vec<u8> = changed.iter().filter(|(n, a, _)| now.get(n) == a.as_ref()).flat_map(|(n, _, b)| match b { Some((mode, id)) => format!("{mode} {id}\t{n}\0"), None => format!("0 {}\t{n}\0", "0".repeat(new.len())) }.into_bytes()).collect();
-        if input.is_empty() { Ok(()) } else { self.call(r, &["update-index", "-z", "--index-info"], Call { input, ..Call::default() }).map(|_| ()) }
+        self.enter(r, None, new.len(), changed.iter().filter(|(n, a, _)| now.get(n) == a.as_ref()).map(|(n, _, b)| (n.as_str(), b.as_ref())))
+    }
+    /// Changes a list of files. Git takes out by itself what a new one has no room beside. `long`: the length of the names of states here.
+    fn enter<'a>(&self, r: &Repo, index: Option<&Path>, long: usize, items: impl Iterator<Item = (&'a str, Option<&'a Item>)>) -> Done {
+        let input: String = items.map(|(n, x)| match x { Some((mode, id)) => format!("{mode} {id}\t{n}\0"), None => format!("0 {}\t{n}\0", "0".repeat(long)) }).collect();
+        if input.is_empty() { Ok(()) } else { self.call(r, &["update-index", "-z", "--index-info"], Call { input: input.into(), index, ..Call::default() }).map(|_| ()) }
+    }
+
+    // ---- The same file on the disk and in a state
+    /// A folder and a list of files only for one question, in which Git itself says how it treats them.
+    fn apart<T>(&self, r: &Repo, rules: &Rules, held: &[(&str, &Item)], job: impl FnOnce(&Repo, &Path) -> Done<T>) -> Done<T> {
+        self.with_index(|index| {
+            let dir = self.own.join(format!("files-{}", uuid::Uuid::new_v4()));
+            let at = Repo { dir: dir.clone(), top: dir.clone(), meta: r.meta.clone(), before: String::new() };
+            let done = (|| { fs::create_dir_all(&dir)?; for (n, x) in rules { lay(&dir, n, x)? } self.enter(&at, Some(index), 40, held.iter().map(|(n, x)| (*n, Some(*x))))?; job(&at, index) })();
+            let _ = sys::clear(&dir);
+            done
+        })
+    }
+    /// The rules that count for these files: as they lie on the disk, except for those `new` knows better.
+    fn rules<'a>(&self, r: &Repo, names: impl Iterator<Item = &'a String>, new: impl Fn(&str) -> Option<Option<Vec<u8>>>) -> Rules {
+        let dirs: BTreeSet<&str> = names.flat_map(|n| n.match_indices('/').map(|(i, _)| &n[..=i]).chain([""])).collect();
+        dirs.into_iter().filter_map(|d| { let n = format!("{d}.gitattributes"); let x = new(&n).unwrap_or_else(|| crate::disk::inner(&r.dir, &n).ok().flatten())?; Some((n, x)) }).collect()
+    }
+    /// How a state would hold these files. `held`: how the one they are compared with does, because Git leaves the ends of lines alone if they are like that there.
+    fn cleaned(&self, r: &Repo, rules: &Rules, held: &[(&str, &Item)], files: &[(&str, &[u8])]) -> Done<HashMap<String, String>> {
+        if files.is_empty() { return Ok(HashMap::new()) }
+        self.apart(r, rules, held, |at, index| {
+            for (n, x) in files { lay(&at.dir, n, x)? }
+            let input = files.iter().flat_map(|x| format!("{}\0", x.0).into_bytes()).collect();
+            self.call(at, &["-c", "core.safecrlf=false", "update-index", "--add", "-z", "--stdin"], Call { input, index: Some(index), ..Call::default() })?;
+            Ok(items(&self.call(at, &["ls-files", "--stage", "-z"], Call { index: Some(index), ..Call::default() })?, |f| (f[0], f[1])).into_iter().map(|(n, x)| (n, x.1)).collect())
+        })
+    }
+    /// Which files on the disk Git takes for the same as in the current state, with what that holds. Names in `gone` are written differently there.
+    fn unchanged<'a>(&self, r: &Repo, d: &Differ, files: impl Iterator<Item = (&'a String, &'a Option<Vec<u8>>)>) -> Done<HashMap<String, String>> {
+        let (mut fit, mut ask) = (HashMap::new(), vec![]);
+        for (n, mine) in files {
+            let old = if d.ours.contains_key(n) { n } else if let Some(x) = d.gone.get(&fold(n)) { &x.0 } else { continue };
+            let (Some(item), Some(m)) = (d.ours.get(old), mine) else { continue };
+            if d.all.get(&item.1) == Some(m) { fit.insert(n.clone(), item.1.clone()); } else { ask.push((n, old.as_str(), item, m.as_slice())) }
+        }
+        let held: Vec<_> = ask.iter().map(|x| (x.1, x.2)).collect();
+        let now = self.cleaned(r, &self.rules(r, ask.iter().map(|x| x.0), |_| None), &held, &ask.iter().map(|x| (x.1, x.3)).collect::<Vec<_>>())?;
+        fit.extend(ask.iter().filter(|x| now.get(x.1) == Some(&x.2.1)).map(|x| (x.0.clone(), x.2.1.clone())));
+        Ok(fit)
+    }
+    /// How files of a state are to lie on this disk: as they already do if that is the same to Git, else with the ends of lines they have here if that is, and else as Git writes them.
+    fn dressed(&self, r: &Repo, rules: &Rules, all: &HashMap<String, Vec<u8>>, fit: &HashMap<String, String>, files: &[(&String, &Option<Vec<u8>>, &Item)]) -> Done<HashMap<String, Vec<u8>>> {
+        if files.is_empty() { return Ok(HashMap::new()) }
+        let held: Vec<(&str, &Item)> = files.iter().map(|x| (x.0.as_str(), x.2)).collect();
+        let mut out: HashMap<String, Vec<u8>> = self.apart(r, rules, &held, |at, index| {
+            let input = held.iter().flat_map(|x| format!("{}\0", x.0).into_bytes()).collect();
+            self.call(at, &["checkout-index", "--force", "-z", "--stdin"], Call { input, index: Some(index), ..Call::default() })?;
+            held.iter().map(|x| Ok((x.0.to_string(), fs::read(at.dir.join(x.0))?))).collect()
+        })?;
+        let mut own = vec![];
+        for (n, mine, item) in files {
+            let Some(m) = mine else { continue };
+            let x = if fit.get(*n) == Some(&item.1) { m.clone() } else { ended(n, mine, all[&item.1].clone())? };
+            if out.get(*n) != Some(&x) { own.push((n.as_str(), x)) }
+        }
+        let now = self.cleaned(r, rules, &held, &own.iter().map(|x| (x.0, x.1.as_slice())).collect::<Vec<_>>())?;
+        for (n, x) in own { if held.iter().any(|h| h.0 == n && now.get(n) == Some(&h.1.1)) { out.insert(n.into(), x); } }
+        Ok(out)
+    }
+    /// Files that are in no state must not be where something is to come.
+    fn room<'a>(&self, r: &Repo, go: impl Iterator<Item = &'a String>, come: impl Iterator<Item = &'a String>) -> Done {
+        let going: HashSet<String> = go.map(|n| one(n)).collect();
+        for n in come {
+            if let Some(p) = n.match_indices('/').map(|(i, _)| &n[..i]).find(|p| look(&r.dir.join(p)).is_ok_and(|m| m.is_file()) && !going.contains(&one(p))) { return about("inway", p) }
+            let mut left = vec![n.clone()];
+            while let Some(d) = left.pop() {
+                if !look(&r.dir.join(&d)).is_ok_and(|m| m.is_dir()) { continue }
+                for x in fs::read_dir(r.dir.join(&d))? { let x = x?; let name = format!("{d}/{}", x.file_name().to_string_lossy()); if x.file_type()?.is_dir() { left.push(name) } else if !going.contains(&one(&name)) { return about("inway", &name) } }
+            }
+        }
+        Ok(())
     }
     fn listed(&self, r: &Repo) -> Done<HashMap<String, Item>> { Ok(items(&self.git(r, &["ls-files", "--stage", "-z"])?, |f| (f[0], f[1]))) }
     fn held(&self, r: &Repo, state: &str) -> Done<HashMap<String, Item>> { Ok(items(&self.git(r, &["ls-tree", "-r", "-z", "--full-tree", state])?, |f| (f[0], f[2]))) }
@@ -776,6 +857,7 @@ impl Git {
         for f in fs::read_dir(&self.own).into_iter().flatten().flatten() {
             let name = f.file_name().to_string_lossy().into_owned();
             if name.starts_with("index-") || unfinished(&name) { let _ = fs::remove_file(f.path()); }
+            if name.starts_with("files-") { let _ = sys::clear(&f.path()); }
             if !name.ends_with(".json") || name.contains("-damaged-") { continue }
             let id = fs::read(f.path()).ok().and_then(|x| serde_json::from_slice::<Value>(&x).ok()).and_then(|j| Some(j["id"].as_str()?.to_string()));
             // A project that is away right now is done when it is back.
@@ -926,19 +1008,21 @@ impl Git {
         let base = match &s.head { Some(h) => self.one(r, &["merge-base", h, &theirs])?, None => None };
         if base.as_ref() == Some(&theirs) { return no(if other.is_some() { "inside" } else { "current" }) }
         if !s.changes.is_empty() { return no("unsaved") }
-        let Differ { changed, all, ours, gone } = self.differ(r, &s, base.as_deref(), &theirs)?;
+        let d = self.differ(r, &s, base.as_deref(), &theirs)?;
+        let mines = d.changed.iter().map(|(n, ..)| crate::disk::inner(&r.dir, n).map_err(|e| No { what: n.clone(), ..e.into() })).collect::<Done<Vec<_>>>()?;
+        let fit = self.unchanged(r, &d, d.changed.iter().map(|x| &x.0).zip(&mines))?;
+        let Differ { changed, all, ours, gone } = d;
         let count = match &s.head { Some(h) => self.many(r, &[&theirs, &format!("^{h}")])?, None => self.many(r, &[&theirs])? } as usize;
-        let mut p = Plan { ahead: base.as_ref() != s.head.as_ref(), head: s.head, theirs, moves: vec![], asks: vec![], files: vec![], gone: gone.values().map(|x| x.0.clone()).filter(|n| ours.contains_key(n)).collect(), count, token: String::new() };
+        let mut p = Plan { ahead: base.as_ref() != s.head.as_ref(), head: s.head, theirs, moves: vec![], asks: vec![], files: vec![], gone: gone.values().map(|x| x.0.clone()).filter(|n| ours.contains_key(n)).collect(), fit, count, token: String::new() };
         let mut mark = Sha256::new();
-        for (n, a, b) in changed {
+        for ((n, a, b), mine) in changed.into_iter().zip(mines) {
             let a = a.or_else(|| gone.get(&fold(&n)).map(|x| x.1.clone()));
             let [was, now] = [&a, &b].map(|x| x.as_ref().map(|x| &all[&x.1]));
-            let mine = crate::disk::inner(&r.dir, &n).map_err(|e| No { what: n.clone(), ..e.into() })?;
-            let same = |x| same(&n, &mine, x);
+            let same = |x: &Option<Item>| x.as_ref().is_some_and(|x| p.fit.get(&n) == Some(&x.1)) || same(&n, &mine, x.as_ref().map(|x| &all[&x.1]));
             mark.update(format!("{n}\0{}\0", mine.as_ref().map(|m| hex(&Sha256::digest(m))).unwrap_or_default()));
             let state = if a.is_none() { "new" } else if b.is_none() { "gone" } else { "changed" };
             p.files.push(Change { name: n.clone(), state, plus: None, minus: None });
-            if same(now) || same(was) { p.moves.push((n, mine, b)); continue }
+            if same(&b) || same(&a) { p.moves.push((n, mine, b)); continue }
             let entry = |x: Option<&Vec<u8>>| x.map(|x| decode(&n, x.clone()).0);
             p.asks.push((Ask { base: entry(was), theirs: entry(now), mine: entry(mine.as_ref()), name: n.clone() }, mine, b));
         }
@@ -956,7 +1040,9 @@ impl Git {
         // Name, how it is on the disk, how it shall be there, and how the new state holds it.
         let mut all: Vec<(String, Option<Vec<u8>>, Option<Vec<u8>>, Option<Item>)> = vec![];
         let held = self.contents(&r, p.moves.iter().map(|m| &m.2).chain(p.asks.iter().map(|a| &a.2)).flatten().map(|x| &x.1))?;
-        for (n, mine, b) in p.moves { let now = match &b { Some(x) => Some(ended(&n, &mine, held[&x.1].clone())?), None => None }; all.push((n, mine, now, b)) }
+        for (n, mine, b) in p.moves { all.push((n, mine, None, b)) }
+        // What the person has put together or keeps under a name of its own. How a state holds it is up to Git.
+        let mut made: Vec<(String, Vec<u8>, Option<Item>, String)> = vec![];
         let ours: HashMap<String, Item> = match &p.head { Some(h) => self.held(&r, h)?, None => HashMap::new() };
         let mut taken: HashSet<String> = ours.keys().chain(all.iter().map(|x| &x.0)).chain(p.asks.iter().map(|x| &x.0.name)).map(|n| fold(n)).collect();
         for (ask, mine, b) in p.asks {
@@ -964,41 +1050,47 @@ impl Git {
             let n = ask.name;
             let mode = || b.as_ref().or(ours.get(&n)).map_or("100644".into(), |x| x.0.clone());
             match a.pick.as_str() {
-                "theirs" => { let now = match &b { Some(x) => Some(ended(&n, &mine, held[&x.1].clone())?), None => None }; all.push((n, mine, now, b)) }
+                "theirs" => all.push((n, mine, None, b)),
                 "mine" | "both" if mine.is_none() || (a.pick == "mine") || b.is_none() => {
                     // Kept as it is. A file of which there is only one side stays either way.
-                    if mine.is_none() && a.pick == "both" { let now = b.as_ref().map(|x| held[&x.1].clone()); all.push((n, mine, now, b)); continue }
-                    let item = match (&mine, ours.get(&n)) { (Some(_), Some(x)) => Some(x.clone()), (Some(m), None) => Some((mode(), self.keep(&r, &plain(&n, m.clone()))?)), (None, _) => None };
+                    if mine.is_none() && a.pick == "both" { all.push((n, mine, None, b)); continue }
+                    let item = mine.as_ref().and(ours.get(&n)).cloned();
+                    if let (Some(m), None) = (&mine, &item) { made.push((n.clone(), m.clone(), None, mode())) }
                     all.push((n, mine.clone(), mine, item));
                 }
                 "both" => {
                     let (stem, end) = match n.rfind('.').filter(|i| *i > n.rfind('/').map_or(0, |s| s + 1)) { Some(i) => n.split_at(i), None => (n.as_str(), "") };
                     let mut free = String::new();
-                    for i in 2.. { free = format!("{stem}-{i}{end}"); if !taken.contains(&fold(&free)) && crate::disk::inner(&r.dir, &free)?.is_none() { break } }
+                    for i in 2.. { free = format!("{stem}-{i}{end}"); if !taken.contains(&fold(&free)) && look(&r.dir.join(&free)).is_err() { break } }
                     taken.insert(fold(&free));
-                    let m = mine.clone().unwrap();
-                    let item = Some((mode(), self.keep(&r, &plain(&free, m.clone()))?));
-                    all.push((free, None, Some(m), item));
-                    let now = ended(&n, &mine, held[&b.as_ref().unwrap().1].clone())?;
-                    all.push((n, mine, Some(now), b));
+                    made.push((free.clone(), mine.clone().unwrap(), ours.get(&n).cloned(), mode()));
+                    all.push((free, None, mine.clone(), None));
+                    all.push((n, mine, None, b));
                 }
                 "text" if [&ask.mine, &ask.theirs].iter().all(|x| x.as_ref().is_some_and(|x| x.data.is_none())) => {
                     let f = Entry { name: n.clone(), content: a.text, data: None };
                     // The state keeps the line ends it had.
                     let raw = encode(&f, decode(&n, held[&b.as_ref().unwrap().1].clone()).1)?;
-                    let item = Some((mode(), self.keep(&r, &raw)?));
-                    let now = ended(&n, &mine, raw)?;
-                    all.push((n, mine, Some(now), item));
+                    made.push((n.clone(), raw, b.clone(), mode()));
+                    all.push((n, mine, None, None));
                 }
                 _ => return no("other"),
             }
         }
         if !answers.is_empty() { return no("moved") }
+        let rules = self.rules(&r, all.iter().map(|x| &x.0), |n| match (made.iter().find(|x| x.0 == n), all.iter().find(|x| x.0 == n)) { (Some(x), _) => Some(Some(x.1.clone())), (None, Some((_, mine, _, item))) => Some(item.as_ref().and_then(|x| held.get(&x.1).or(mine.as_ref()).cloned())), _ => None });
+        let base: Vec<(&str, &Item)> = made.iter().filter_map(|x| Some((x.0.as_str(), x.2.as_ref()?))).collect();
+        let ids = self.cleaned(&r, &rules, &base, &made.iter().map(|x| (x.0.as_str(), x.1.as_slice())).collect::<Vec<_>>())?;
+        for x in &mut all { if let Some(m) = made.iter().find(|m| m.0 == x.0) { x.3 = Some((m.3.clone(), ids[&m.0].clone())) } }
+        let blobs = self.contents(&r, all.iter().filter_map(|x| Some(&x.3.as_ref()?.1)))?;
+        let mut now = self.dressed(&r, &rules, &blobs, &p.fit, &all.iter().filter(|x| x.2.is_none()).filter_map(|x| Some((&x.0, &x.1, x.3.as_ref()?))).collect::<Vec<_>>())?;
+        for x in &mut all { if x.2.is_none() { x.2 = now.remove(&x.0) } }
+        let touched: HashSet<&String> = all.iter().map(|x| &x.0).chain(&p.gone).collect();
+        astride(ours.keys().filter(|n| !touched.contains(n)).chain(all.iter().filter(|x| x.3.is_some()).map(|x| &x.0)))?;
+        self.room(&r, all.iter().filter(|x| x.3.is_none()).map(|x| &x.0).chain(&p.gone), all.iter().filter(|x| x.3.is_some()).map(|x| &x.0))?;
         let new = self.with_index(|index| {
             self.fresh(&r, index, p.head.as_deref())?;
-            let zero = "0".repeat(p.theirs.len());
-            let input: Vec<u8> = p.gone.iter().map(|n| format!("0 {zero}\t{n}\0")).chain(all.iter().map(|(n, _, _, item)| match item { Some((mode, id)) => format!("{mode} {id}\t{n}\0"), None => format!("0 {zero}\t{n}\0") })).collect::<String>().into_bytes();
-            self.call(&r, &["update-index", "-z", "--index-info"], Call { input, index: Some(index), ..Call::default() })?;
+            self.enter(&r, Some(index), p.theirs.len(), p.gone.iter().map(|n| (n.as_str(), None)).chain(all.iter().map(|x| (x.0.as_str(), x.3.as_ref()))))?;
             self.tree(&r, index)
         })?;
         // If only the other side has gone on, its state is simply the next one here.
@@ -1035,6 +1127,14 @@ fn on_branch(r: &Repo) -> Option<String> {
     sys::open(&r.meta.join("HEAD"), OpenOptions::new().read(true)).ok()?.take(2000).read_to_string(&mut x).ok()?;
     Some(x.strip_prefix("ref: refs/heads/")?.trim().to_string()).filter(|x| !x.is_empty())
 }
+/// On most disks a name is the same in upper and lower case.
+fn one(n: &str) -> String { if MAC || WIN { fold(n) } else { n.into() } }
+/// Nothing can be a file and a folder at once.
+fn astride<'a>(names: impl Iterator<Item = &'a String>) -> Done {
+    let all: HashMap<String, &String> = names.map(|n| (one(n), n)).collect();
+    match all.keys().flat_map(|n| n.match_indices('/').map(|(i, _)| &n[..i])).find_map(|p| all.get(p)) { Some(n) => about("folder", n), None => Ok(()) }
+}
+fn lay(dir: &Path, name: &str, x: &[u8]) -> Done { let p = dir.join(name); fs::create_dir_all(up(&p))?; Ok(fs::write(p, x)?) }
 /// The same text, however its lines end.
 fn same(n: &str, mine: &Option<Vec<u8>>, x: Option<&Vec<u8>>) -> bool { match (mine, x) { (None, None) => true, (Some(m), Some(x)) => m == x || plain(n, m.clone()) == plain(n, x.clone()), _ => false } }
 /// The same lines, ended as on this disk.

@@ -168,20 +168,19 @@ impl Git {
     }
     /// How each file has to change on the way to another state. Nothing that is in no state may be in the way.
     fn steps_to(&self, r: &Repo, s: &Seen, state: &str) -> Done<Vec<Move>> {
-        let Differ { changed, ours, gone, all } = self.differ(r, s, s.head.as_deref(), state)?;
-        // Lines of a file that was not here before end as the settings want it, which matters on Windows.
-        let dress = self.one(r, &["config", "--get", "core.autocrlf"])?.is_some_and(|x| x == "true") || self.held(r, state)?.keys().any(|n| crate::place::base(Path::new(n)) == ".gitattributes");
+        let d = self.differ(r, s, s.head.as_deref(), state)?;
+        self.room(r, d.changed.iter().filter(|x| x.2.is_none()).map(|x| &x.0), d.changed.iter().filter(|x| x.2.is_some()).map(|x| &x.0))?;
+        let mines = d.changed.iter().map(|(n, ..)| crate::disk::inner(&r.dir, n).map_err(|e| No { what: n.clone(), ..e.into() })).collect::<Done<Vec<_>>>()?;
+        let fit = self.unchanged(r, &d, d.changed.iter().map(|x| &x.0).zip(&mines))?;
+        let rules = self.rules(r, d.changed.iter().map(|x| &x.0), |n| d.changed.iter().find(|x| x.0 == n).map(|x| x.2.as_ref().map(|x| d.all[&x.1].clone())));
+        let mut new = self.dressed(r, &rules, &d.all, &fit, &d.changed.iter().zip(&mines).filter_map(|(x, mine)| Some((&x.0, mine, x.2.as_ref()?))).collect::<Vec<_>>())?;
+        let Differ { changed, ours, gone, all } = d;
         let mut moves = vec![];
-        for (name, a, b) in changed {
+        for ((name, a, b), mine) in changed.into_iter().zip(mines) {
             let a = a.or_else(|| gone.get(&fold(&name)).map(|x| x.1.clone()));
-            let [was, now] = [&a, &b].map(|x| x.as_ref().map(|x| &all[&x.1]));
-            let mine = crate::disk::inner(&r.dir, &name).map_err(|e| No { what: name.clone(), ..e.into() })?;
-            if !same(&name, &mine, was) && !(was.is_none() && same(&name, &mine, now)) { return about("inway", &name) }
-            let now = match (now, &b) {
-                (Some(_), Some(b)) if mine.is_none() && dress => Some(self.git(r, &["cat-file", "--filters", &format!("--path={name}"), &b.1])?),
-                (Some(x), _) => Some(ended(&name, &mine, x.clone())?),
-                _ => None,
-            };
+            let [was, then] = [&a, &b].map(|x| x.as_ref().map(|x| &all[&x.1]));
+            let now = new.remove(&name);
+            if !fit.contains_key(&name) && !same(&name, &mine, was) && !(was.is_none() && (mine == now || same(&name, &mine, then))) { return about("inway", &name) }
             let run = b.is_some_and(|x| x.0 == "100755");
             if mine == now && !(now.is_some() && !WIN && ours.get(&name).is_some_and(|x| (x.0 == "100755") != run)) { continue }
             let id = |x: Option<Vec<u8>>| x.map(|x| self.keep(r, &x)).transpose();

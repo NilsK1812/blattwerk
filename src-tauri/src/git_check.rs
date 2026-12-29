@@ -981,3 +981,127 @@ fn branches_stay_shut_in_a_larger_folder() {
     assert_eq!((b.on_it().as_str(), b.git.show(&b.dir, false).branch.as_deref()), ("gross", Some("gross")));
     for e in [kind(b.begin("x")), kind(b.go("x")), kind(b.rename("gross", "x")), kind(b.lost("x")), kind(b.git.branches(&b.dir, false)), kind(b.git.compare(&b.id, &b.disk, "x"))] { assert_eq!(e.0, "above") }
 }
+
+// ---- The file on the disk and the state, compared as Git does
+/// Texts whose lines end in all ways, large ones, and those in another encoding.
+fn odd(x: &str) -> Vec<(&'static str, Vec<u8>)> {
+    vec![("a.svg", format!("<svg>\n{x}\n</svg>\n").into()), ("gemischt.tex", format!("x\r\n{x}\ny\r\n").into()), ("gross.csv", format!("{x}\n{}", "1;2;3\n".repeat(200_000)).into()), ("alt.tex", [b"Gr\xfc\xdfe\r\nx\n", x.as_bytes(), b"\n"].concat()), ("bild.png", [b"\x89PNG\0\r\n\n", x.as_bytes()].concat())]
+}
+impl Bench {
+    fn odd(&self, x: &str, note: &str) { for (n, raw) in odd(x) { put(self.dir.join(n), raw) } self.save(note).unwrap(); self.clean() }
+    /// All files as Git itself would put them on this disk. Where the app keeps the ends of lines a file has here already, only those may differ.
+    fn as_git(&self, state: &str) {
+        let dir = self.top.join(uuid::Uuid::new_v4().to_string());
+        self.plain(&self.top, &["clone", "-q", "--no-checkout", self.dir.to_str().unwrap(), dir.to_str().unwrap()]);
+        for k in ["core.autocrlf", "core.eol"] { let v = self.plain(&self.dir, &["config", "--default", "", "--get", k]); if !v.is_empty() { self.plain(&dir, &["config", k, &v]); } }
+        self.plain(&dir, &["checkout", "-q", "--detach", &self.plain(&self.dir, &["rev-parse", state])]);
+        for n in self.plain(&dir, &["ls-files"]).lines() { let x = [&self.dir, &dir].map(|d| { let mut x = fs::read(d.join(n)).unwrap(); if n != "bild.png" { x.retain(|c| *c != b'\r') } x }); assert!(x[0] == x[1], "{n} in {state}") }
+    }
+}
+/// How Git is told to treat the ends of lines.
+const ENDS: [(&str, &str, &str); 4] = [("core.autocrlf", "true", ""), ("core.autocrlf", "input", ""), ("core.eol", "lf", "* text=auto\n"), ("core.eol", "crlf", "* text=auto\n*.svg text\n*.tex text\n")];
+#[test]
+fn a_clean_file_is_never_in_the_way() {
+    std::thread::scope(|all| for (k, v, rules) in ENDS { all.spawn(move || {
+        let b = bench();
+        b.on(); b.plain(&b.dir, &["config", k, v]); b.write("main.tex", "x\n");
+        if !rules.is_empty() { b.write(".gitattributes", rules); b.plain(&b.dir, &["add", ".gitattributes"]); }
+        b.save("Anfang").unwrap(); b.begin("w").unwrap(); b.odd("w", "W");
+        for _ in 0..2 { b.go("main").unwrap(); b.clean(); assert!(!b.dir.join("a.svg").exists()); b.go("w").unwrap(); b.clean(); b.as_git("w"); assert_eq!(read(b.dir.join("a.svg")).contains('\r'), v == "true" || v == "crlf"); }
+        // The same files, changed on the way
+        b.begin("z").unwrap(); b.odd("z", "Z");
+        for n in ["w", "z", "w"] { b.go(n).unwrap(); b.clean(); b.as_git(n) }
+        // What is in no state stays, however its lines end
+        b.go("main").unwrap();
+        for (n, raw) in [("a.svg", &b"mein\r\n"[..]), ("gemischt.tex", b"mein\r\nx\n"), ("alt.tex", b"mein \xfc\r\n")] { put(b.dir.join(n), raw); assert_eq!(kind(b.go("w")).0, "unsaved"); b.save("Mein").unwrap(); b.go("w").unwrap(); b.go("main").unwrap(); assert_eq!(b.plain(&b.dir, &["show", "HEAD:main.tex"]), "x"); b.clean() }
+        b.plain(&b.dir, &["update-index", "--assume-unchanged", "gemischt.tex"]); put(b.dir.join("gemischt.tex"), "heimlich\r\nx\n"); assert_eq!(b.names(), []);
+        assert_eq!(kind(b.go("w")), ("inway", "gemischt.tex".into())); assert_eq!(fs::read(b.dir.join("gemischt.tex")).unwrap(), b"heimlich\r\nx\n");
+    }); });
+}
+/// Rules that only the other branch has count for what comes from there.
+#[test]
+fn rules_come_with_their_branch() {
+    let b = bench();
+    b.on(); b.write("main.tex", "x\n"); b.write("egal.txt", "a\nb\n"); b.save("Anfang").unwrap(); b.plain(&b.dir, &["branch", "roh"]); b.write("egal.txt", "a\r\nc\r\n");
+    b.write(".gitattributes", "*.tex text eol=crlf\n"); b.write("neu.tex", "a\r\nb\n"); b.write("main.tex", "y\r\n"); b.plain(&b.dir, &["add", "-A"]); b.plain(&b.dir, &["commit", "-qm", "Regeln"]); let old = b.plain(&b.dir, &["branch", "--show-current"]);
+    for _ in 0..2 { b.go("roh").unwrap(); b.clean(); b.as_git("roh"); assert_eq!(read(b.dir.join("main.tex")), "x\n"); b.go(&old).unwrap(); b.clean(); b.as_git(&old); }
+}
+/// Nobody is asked about a file that was only changed on the other side, or in the same way on both.
+#[test]
+fn no_question_because_of_line_ends() {
+    std::thread::scope(|all| for (k, v, rules) in ENDS { all.spawn(move || {
+        let b = bench();
+        let other = b.shared(&[("main.tex", "x\n")]); b.plain(&b.dir, &["config", k, v]); b.plain(&other, &["config", k, v]);
+        if !rules.is_empty() { b.write(".gitattributes", rules); b.plain(&b.dir, &["add", ".gitattributes"]); }
+        b.odd("eins", "Eins"); b.upload().unwrap(); b.plain(&other, &["pull", "-q"]);
+        for (n, raw) in odd("ben") { put(other.join(n), raw) } b.send(&other); b.state("main.tex", "mein\n");
+        let n = b.fetch().unwrap(); assert_eq!(n.asks.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), Vec::<&str>::new(), "{k}={v}"); b.take(&n, &[]).unwrap(); b.clean(); b.as_git("HEAD");
+        // And between branches; one has the same change already.
+        b.begin("w").unwrap(); b.odd("w", "W"); b.go("main").unwrap(); put(b.dir.join("alt.tex"), &odd("w")[3].1); b.state("main.tex", "noch\n");
+        b.merge("w", &[]).unwrap(); b.clean(); b.as_git("HEAD"); assert_eq!(read(b.dir.join("main.tex")).trim(), "noch");
+        // Kept as two files: neither of them looks changed afterwards
+        b.begin("v").unwrap(); b.odd("v", "V"); b.go("main").unwrap(); b.odd("hier", "Hier");
+        b.merge("v", &[("a.svg", "mine", ""), ("gemischt.tex", "both", ""), ("gross.csv", "theirs", ""), ("alt.tex", "both", ""), ("bild.png", "mine", "")]).unwrap(); b.clean(); assert!(read(b.dir.join("gemischt-2.tex")).contains("hier"));
+    }); });
+}
+/// The app ends at every step, or something goes wrong there. Then every byte is as before.
+#[test]
+fn odd_line_ends_come_back_exactly() {
+    let made = bench();
+    made.shared(&[("main.tex", "x\n")]); made.plain(&made.dir, &["config", "core.autocrlf", "true"]); made.odd("a", "A"); made.begin("w").unwrap(); made.odd("w", "W"); made.go("main").unwrap();
+    put(made.dir.join("gemischt.tex"), "x\r\na\ny\r\n"); put(made.dir.join("alt.tex"), b"Gr\xfc\xdfe\r\nx\na\n"); assert_eq!(made.names(), []);
+    let old = made.all(); let new = { let b = made.twin(); b.go("w").unwrap(); b.all() }; assert_ne!(old, new);
+    std::thread::scope(|all| for part in 0..4 { let (made, old, new) = (&made, &old, &new); all.spawn(move || for n in (part..).step_by(4) {
+        let b = made.twin(); end(&b, n); let done = b.go("w"); end(&b, usize::MAX);
+        if done.is_ok() { assert_eq!(&b.all(), new); break }
+        b.git.recover(&b.disk); assert!([old, new].contains(&&b.all()), "step {n}"); b.clean();
+    }); });
+    // One file is held fast: the others go back.
+    let b = made.twin(); let shut = b.dir.join("gross.csv"); let mut p = fs::metadata(&shut).unwrap().permissions(); p.set_readonly(true); fs::set_permissions(&shut, p).unwrap();
+    assert!(b.go("w").is_err()); assert_eq!((b.all(), b.rest()), (old, 0));
+}
+
+// ---- A file takes the place of a folder
+#[test]
+fn a_file_and_a_folder_of_one_name() {
+    let b = bench();
+    let other = b.shared(&[("main.tex", "x\n"), ("t/b.tex", "b\n"), ("t/u/c.tex", "c\n")]);
+    let file = |b: &Bench| { fs::remove_dir_all(b.dir.join("t")).unwrap(); b.write("t", "ich\n") };
+    let is = |b: &Bench, file: bool| { b.clean(); assert_eq!(b.plain(&b.dir, &["ls-tree", "-r", "--name-only", "HEAD"]), if file { "main.tex\nt" } else { "main.tex\nt/b.tex\nt/u/c.tex" }); assert_eq!(b.dir.join("t").is_file(), file) };
+    // Saving, both ways, and changing between the two
+    b.begin("datei").unwrap(); file(&b); b.save("Datei").unwrap(); is(&b, true);
+    b.begin("ordner").unwrap(); fs::remove_file(b.dir.join("t")).unwrap(); b.write("t/b.tex", "b\n"); b.write("t/u/c.tex", "c\n"); b.save("Ordner").unwrap(); is(&b, false);
+    for _ in 0..2 { b.go("datei").unwrap(); is(&b, true); b.go("main").unwrap(); is(&b, false); }
+    // What is in no state stays, also where the page does not show it
+    for n in ["t/.geheim", "t/u/main.aux"] { b.write(n, "mein"); if n.ends_with("aux") { b.write("t/u/main.tex", ""); fs::remove_file(b.dir.join("t/u/main.tex")).unwrap(); }
+        assert_eq!(kind(b.go("datei")), if n.ends_with("aux") { ("inway", n.into()) } else { ("unsaved", String::new()) }); assert_eq!((read(b.dir.join(n)).as_str(), read(b.dir.join("t/b.tex")).as_str(), b.on_it().as_str(), b.rest()), ("mein", "b\n", "main", 0)); fs::remove_file(b.dir.join(n)).unwrap(); }
+    fs::create_dir_all(b.dir.join("t/leer/tief")).unwrap(); b.go("datei").unwrap(); is(&b, true); b.go("main").unwrap();
+    // The last file can not be written: all that was done before goes back, the last first.
+    b.write("z.tex", "x\n"); b.save("Z").unwrap(); b.begin("fest").unwrap(); file(&b); b.write("z.tex", "y\n"); b.save("Fest").unwrap();
+    for (from, to) in [("fest", "main"), ("main", "fest")] { b.go(from).unwrap(); let old = b.all(); sys::protect(&b.dir.join("z.tex"), true).unwrap(); assert_eq!(kind(b.go(to)).0, "denied"); sys::protect(&b.dir.join("z.tex"), false).unwrap(); assert_eq!((b.all(), b.dir.join("t").is_file(), b.rest()), (old, from == "fest", 0)); b.clean() }
+    b.go("main").unwrap(); fs::remove_file(b.dir.join("z.tex")).unwrap(); b.save("Ohne Z").unwrap();
+    // Every step once
+    for (from, to) in [("main", "datei"), ("datei", "main")] { b.go(from).unwrap(); for n in 0.. {
+        let c = b.twin(); end(&c, n); let done = c.go(to); end(&c, usize::MAX); if done.is_ok() { is(&c, to == "datei"); break }
+        c.git.recover(&c.disk); is(&c, (c.on_it() == to) == (to == "datei"));
+    } }
+    // Between branches with something of its own, and there and back again
+    b.go("main").unwrap(); b.state("main.tex", "mein\n"); b.merge("datei", &[]).unwrap(); is(&b, true); b.merge("ordner", &[]).unwrap(); is(&b, false); b.upload().unwrap();
+    // From GitHub, with and without something of its own
+    b.plain(&other, &["pull", "-q"]); fs::remove_dir_all(other.join("t")).unwrap(); put(other.join("t"), "ben\n"); b.send(&other); let n = b.fetch().unwrap(); assert_eq!(n.asks.len(), 0); b.take(&n, &[]).unwrap(); is(&b, true);
+    fs::remove_file(other.join("t")).unwrap(); put(other.join("t/b.tex"), "b\n"); put(other.join("t/u/c.tex"), "c\n"); b.send(&other); b.state("main.tex", "noch\n"); let n = b.fetch().unwrap(); b.take(&n, &[]).unwrap(); is(&b, false);
+}
+/// Both can not stay. Nothing happens until the person has decided for one.
+#[test]
+fn a_file_and_a_folder_on_both_sides() {
+    let b = bench();
+    b.on(); b.write("t", "x\n"); b.write("main.tex", "x\n"); b.save("Anfang").unwrap();
+    b.begin("ordner").unwrap(); fs::remove_file(b.dir.join("t")).unwrap(); b.write("t/b.tex", "b\n"); b.save("Ordner").unwrap(); b.go("main").unwrap();
+    let home = b.on_it(); b.state("t", "mein\n"); let old = b.all();
+    assert_eq!(kind(b.merge("ordner", &[("t", "mine", "")])).0, "folder"); assert_eq!((&b.all(), b.rest()), (&old, 0));
+    // A new one in the folder is kept as well
+    b.go("ordner").unwrap(); b.write("t/neu.tex", "neu\n"); b.save("Neu").unwrap(); let old = b.all();
+    b.go(&home).unwrap(); b.begin("mitte").unwrap(); b.go("ordner").unwrap(); assert_eq!(b.all(), old);
+    assert!(matches!(kind(b.merge("mitte", &[("t", "theirs", "")])).0, "folder" | "moved")); assert_eq!((&b.all(), b.rest()), (&old, 0));
+    b.go(&home).unwrap(); b.merge("ordner", &[("t", "theirs", "")]).unwrap(); b.clean(); assert_eq!(read(b.dir.join("t/neu.tex")), "neu\n");
+}

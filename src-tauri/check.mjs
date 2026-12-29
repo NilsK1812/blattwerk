@@ -391,10 +391,13 @@ async function shared() {
     if (kind === 'classic') { assert.deepEqual(out.names, ['Bilder/Größe 1.txt', 'main.tex']); assert.ok(!out.secret.includes('streng-geheim')); for (const x of ['fern & weit.git', 'main.tex', 'Bilder/Größe 1.txt', 'Mia Muster', 'mia@example.com']) assert.ok(out.first.includes(x), `${x} is missing before the first upload: ${out.first}`) }
   }
   // Branches
-  plain(other, 'pull', '-q'); plain(other, 'checkout', '-qb', 'von-ben'); writeFileSync(join(other, 'nur-ben.tex'), 'Ben allein\n'); plain(other, 'add', '-A'); plain(other, '-c', 'user.name=Ben', '-c', 'user.email=ben@example.com', 'commit', '-qm', 'Nur Ben'); plain(other, 'push', '-q', 'origin', 'von-ben')
+  plain(other, 'pull', '-q'); plain(other, 'checkout', '-qb', 'von-ben'); writeFileSync(join(other, 'nur-ben.tex'), 'Ben allein\n')
+  // Lines that end in different ways, and a file in place of a folder: Git sees no change in them, so nothing may be in the way.
+  writeFileSync(join(other, 'bild.svg'), '<svg>\n</svg>\n'); writeFileSync(join(other, 'gemischt.tex'), 'x\r\ny\n'); rmSync(join(other, 'Bilder'), { recursive: true }); writeFileSync(join(other, 'Bilder'), 'Datei\n'); plain(dir, 'config', 'core.autocrlf', 'true')
+  plain(other, 'add', '-A'); plain(other, '-c', 'user.name=Ben', '-c', 'user.email=ben@example.com', 'commit', '-qm', 'Nur Ben'); plain(other, 'push', '-q', 'origin', 'von-ben')
   const { end: { out } } = await visit(branches, {}, { BLATTWERK_OFFLINE: '1' }, {
     up: () => assert.equal(plain(far, 'for-each-ref', '--format=%(refname:short)'), 'Winter-Kapitel\nmain\nvon-ben'),
-    back: () => { assert.ok(!existsSync(join(dir, 'nur-ben.tex')), 'A file of another branch is back.'); assert.ok(plain(dir, 'show', 'von-ben:nur-ben.tex').startsWith('% auch hier')); assert.equal(plain(dir, 'status', '--porcelain', '--untracked-files=no'), '') },
+    back: () => { for (const n of ['nur-ben.tex', 'bild.svg', 'gemischt.tex']) assert.ok(!existsSync(join(dir, n)), 'A file of another branch is back.'); assert.ok(existsSync(join(dir, 'Bilder/Größe 1.txt'))); assert.ok(plain(dir, 'show', 'von-ben:nur-ben.tex').startsWith('% auch hier')); assert.equal(plain(dir, 'status', '--porcelain', '--untracked-files=no'), '') },
   })
   assert.equal(out.along, 1); for (const x of ['Winter-Kapitel', 'fern & weit.git', 'mia@example.com']) assert.ok(out.first.includes(x), `${x} is missing before the first upload of a branch: ${out.first}`)
   assert.equal(out.late, 'cancelled'); assert.ok(!out.main.includes('Winter')); assert.equal(out.undone, out.main, 'A step back leads into another branch.'); assert.equal(out.elsewhere, '', 'A begun comment shows up in another branch.'); assert.ok(!out.before.includes('von-ben')); assert.ok(!out.tabs, 'A file that is not in this branch is still open.')

@@ -41,7 +41,7 @@ export function Branches({ project, state, refresh, note, setNote, onSay, onWho,
   const go = async (to: string, far: boolean) => {
     await stored()
     // The comments that are begun have to wait in their branch before the new texts come in.
-    const got = await onDisk(async () => { const x = await git.switch(id, to, far); if (!x.git && !x.no) standOn(id, to, null); return x })
+    const got = await onDisk(async () => { const x = await git.switch(id, to, far); if (!x.git && !x.no) standOn(id, to, null); return x }, id)
     if (got.git) throw got.git
     if (got.no) throw { kind: 'other' } satisfies GitNo
     turnOver(id)

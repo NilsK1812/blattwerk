@@ -61,11 +61,11 @@ const subscribe = (f: () => void) => {
   return () => { subs.delete(f) }
 }
 
-/** Whatever changes the files, the comments stay at their places. `loose`: the text was not written here. */
-const keep = (from: Data, to: Data, loose = false): Data => {
+/** Whatever changes the files, the comments stay at their places. `loose`: the text was not written here. `turned`: this project went to another branch, and there everything counts as it is saved. */
+const keep = (from: Data, to: Data, loose = false, turned?: string): Data => {
   const old = new Map(from.projects.map((p) => [p.id, p]))
   let same = true
-  const projects = to.projects.map((p) => { const o = old.get(p.id), files = o && o !== p ? carry(p.id, o.files, followUndo(p.id, o.files, p.files), loose) : p.files; if (files === p.files) return p; same = false; return { ...p, files } })
+  const projects = to.projects.map((p) => { const o = old.get(p.id), files = o && o !== p && p.id !== turned ? carry(p.id, o.files, followUndo(p.id, o.files, p.files), loose) : p.files; if (files === p.files) return p; same = false; return { ...p, files } })
   return same ? to : { ...to, projects }
 }
 
@@ -225,10 +225,10 @@ async function saveMac(m: NonNullable<typeof mac>) {
   try { settle(await m.save(patch), from, to) } catch { settle({ patch: diff(to, from), problem: 'other' }, from, to) }
 }
 /** `expected` is what the disk should hold now; the answer says where it holds something else. */
-function settle({ patch, problem }: Outcome, from: Data, expected: Data) {
+function settle({ patch, problem }: Outcome, from: Data, expected: Data, turned?: string) {
   const next = follow(data, from, patch)
   base = isEmpty(patch) ? expected : apply(expected, patch)
-  data = isEmpty(patch) ? data : keep(data, share(data, next.data), true)
+  data = isEmpty(patch) ? data : keep(data, share(data, next.data), true, turned)
   if (data !== base && isEmpty(diff(base, data))) base = data
   const all = [...held.filter((h) => !next.held.some((x) => x.id === h.id && x.name === h.name)), ...next.held].map((h) => ({ id: h.id, name: h.name, theirs: fileIn(base, h.id, h.name) ?? null }))
   const still = all.filter((h) => { const mine = fileIn(data, h.id, h.name); return mine && !(h.theirs && h.theirs.content === mine.content && h.theirs.data === mine.data) })
@@ -249,12 +249,12 @@ export function decide(h: Held, choice: 'mine' | 'theirs' | 'both') {
   })
   else update((d) => ({ ...d }))
 }
-/** Has the app do something with folders and takes over what came of it. Everything typed so far is stored first. */
-export const onDisk = (run: () => Promise<Placed>) => new Promise<Placed>((ok) => {
+/** Has the app do something with folders and takes over what came of it. Everything typed so far is stored first. `turned`: see `keep`. */
+export const onDisk = (run: () => Promise<Placed>, turned?: string) => new Promise<Placed>((ok) => {
   queue(save)
   queue(async () => {
     const from = base, got = await run().catch((): Placed => ({ patch: diff(from, from), no: 'other' }))
-    settle(got, from, from)
+    settle(got, from, from, turned)
     ok(got)
   })
 })

@@ -196,6 +196,8 @@ const whole = new Map<string, Anchor>()
 
 /** One comment, from one text to the next. `loose`: the text was not typed here, so only what is certain counts. */
 function follow(c: Comment, old: string, now: string, changes: TextChange[], known: Map<string, Anchor> | undefined, loose: boolean): Comment {
+  // Another program: a place that is still found stays as it is written, whatever this session remembers.
+  if (loose && Array.isArray(find(now, c))) return c
   const back = known?.get(c.id)
   if (back) { whole.delete(c.id); return same(only(c), back) ? c : { ...c, twin: undefined, ...back } }
   const was = find(old, c), there = find(now, c)
@@ -203,7 +205,7 @@ function follow(c: Comment, old: string, now: string, changes: TextChange[], kno
   const at = map(changes, was)
   if (loose) {
     // Another program: its words have to be there unchanged, and once before and after.
-    if (Array.isArray(there) || c.twin || now.slice(...at) !== c.quote || twice(now, c.quote)[1]) return c
+    if (c.twin || now.slice(...at) !== c.quote || twice(now, c.quote)[1]) return c
     return { ...c, twin: undefined, ...anchor(now, at) }
   }
   if (at[0] >= at[1] || !now.slice(...at).trim()) {
