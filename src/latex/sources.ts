@@ -132,8 +132,12 @@ export function join(src: string, entry: string) {
 }
 /** A source without any fields, to be filled by `change`. */
 export const blank = (type: string) => readBib(`@${type}{neu\n}`).entries[0]
-/** What someone writes for a new source. A bare &, % or # would stop LaTeX; addresses stay as they are. */
-export const written = (name: string, v: string) => (/^(url|doi)$/.test(name) ? v : v.replace(/\\[^]|[&%#]/g, (m) => (m.length > 1 ? m : `\\${m}`))).trim()
+/** Fields that are no text: addresses, keys and what biblatex itself reads. */
+const RAW = /^(url|urlraw|doi|file|pdf|path|eprint|crossref|xref|xdata|ids|entryset|related|keywords|options|execute|langid|langidopts|verb[abc]|bdsk-.*)$/
+/** Formulas, addresses, references and what is masked already, then what is left bare. */
+const BARE = /\$\$[^]*?\$\$|\$(?:\\[^]|[^$\\])+\$|\\\([^]*?\\\)|\\\[[^]*?\\\]|\\(?:url|href|path|nolinkurl|ensuremath|[a-zA-Z]*cite[a-zA-Z]*|[a-zA-Z]*ref)\*?(?:\[[^\]]*\])*\{(?:[^{}]|\{[^{}]*\})*\}|\\[^]|xdata=[^\s,{}]+|[&%#_]/g
+/** What someone typed, as LaTeX can read it: a bare &, %, # or _ would stop it. */
+export const written = (name: string, v: string) => (RAW.test(name) ? v : v.replace(BARE, (m) => (m.length > 1 ? m : `\\${m}`))).trim()
 /** All keys a new source can not have, in small letters because BibTeX does not tell them apart. Also those in places that can not be read. */
 export const taken = (src: string, known: Iterable<string>) => new Set([...known, ...[...src.matchAll(/@[ \t]*\w+[ \t]*[{(]\s*([^\s,{}()]+)/g)].map((m) => m[1])].map((k) => k.toLowerCase()))
 /** Takes out a source with its own lines, and nothing else. */
@@ -195,7 +199,7 @@ export function missing(e: Entry, find: (key: string) => Entry | undefined): str
 // ---- What is there twice
 export interface Twice { why: 'key' | 'doi' | 'isbn' | 'title'; entries: Entry[] }
 export function twice(entries: Entry[]): Twice[] {
-  const real = entries.filter((e) => e.type !== 'xdata' && e.type !== 'set'), out: Twice[] = [], last = (e: Entry) => people(plain(field(e, 'author', 'editor'))).map((p) => simple(p.last))
+  const real = entries.filter((e) => e.type !== 'xdata' && e.type !== 'set'), out: Twice[] = [], last = (e: Entry) => people(field(e, 'author', 'editor')).flatMap((p) => [simple(p.last), simple(`${p.first} ${p.last}`)])
   const marks: [Twice['why'], Entry[], (e: Entry) => string][] = [
     ['key', entries, (e) => e.key], ['doi', real, (e) => bare(field(e, 'doi'))],
     // Chapters of one book share its number.
@@ -263,6 +267,6 @@ export function useOf(e: Entry, uses: Uses, by: Map<string, { key: string; field
 export const usedBy = (shelves: Entry[][]) => { const out = new Map<string, { key: string; field: string }[]>(); for (const e of shelves.flat()) for (const l of links(e)) out.set(l.key, [...(out.get(l.key) ?? []), { key: e.key, field: l.field }]); return out }
 
 // ---- For the table
-export const names = (e: Entry) => people(plain(field(e, 'author', 'editor'))).map((p) => ({ last: p.last, first: p.first }))
+export const names = (e: Entry) => people(field(e, 'author', 'editor')).map((p) => ({ last: plain(p.last), first: plain(p.first) }))
 export const hay = (e: Entry, more = '') => searchable(`${e.key} ${more} ${e.fields.map((f) => plain(f.value)).join(' ')}`)
 export const finds = (h: string, typed: string) => fold(typed).split(/\s+/).every((w) => h.includes(w)) || fold(german(typed)).split(/\s+/).every((w) => h.includes(w))

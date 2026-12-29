@@ -58,11 +58,25 @@ export const fold = (s: string) => s.toLowerCase().replace(/ß/g, 'ss').normaliz
 export const german = (s: string) => s.toLowerCase().normalize('NFC').replace(/[äöüæœø]/g, (c) => ({ ä: 'ae', ö: 'oe', ü: 'ue', æ: 'ae', œ: 'oe', ø: 'o' })[c]!)
 export const searchable = (s: string) => `${fold(s)} ${fold(german(s))}`
 
+/** Takes a name or a list of names apart, but never between braces or behind the backslash of a command. */
+function split(s: string, at: string) {
+  const out: string[] = []
+  let from = 0, depth = 0
+  for (const m of s.matchAll(new RegExp(`\\\\[a-zA-Z]+${at === WORD ? '\\s*' : ''}|\\\\[^]|[{}]|(${at})`, 'gi'))) {
+    if (m[0] === '{') depth++
+    else if (m[0] === '}') depth = Math.max(0, depth - 1)
+    else if (m[1] && !depth) { out.push(s.slice(from, m.index)); from = m.index + m[0].length }
+  }
+  return [...out, s.slice(from)]
+}
+const WORD = '[\\s~]+'
+/** What stands in braces as a whole is one name, such as that of an institution. */
 export function people(s = '') {
-  return s.split(/\s+and\s+/i).filter(Boolean).map((n) => {
-    if (n.startsWith('{')) return { last: n, first: '' }
-    if (n.includes(',')) { const [last, first = ''] = n.split(/,\s*/); return { last, first } }
-    const parts = n.split(' ')
+  return split(s, '\\s+and\\s+').map((n) => n.trim()).filter(Boolean).map((n) => {
+    if (n.startsWith('{') && closeGroup(n, 0) === n.length) return { last: n, first: '' }
+    const [last, first] = split(n, ',\\s*')
+    if (first !== undefined) return { last, first }
+    const parts = split(n, WORD)
     return { last: parts.at(-1)!, first: parts.slice(0, -1).join(' ') }
   })
 }

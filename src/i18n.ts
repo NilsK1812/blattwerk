@@ -61,7 +61,7 @@ const de: Record<string, string> = {
   'Take this': 'Das nehmen',
   'In the file it is now “$”.': 'In der Datei steht jetzt „$“.',
   'Missing for this kind of source': 'Fehlt bei dieser Art',
-  'Put “and” between several names.': 'Mehrere Namen mit „and“ trennen.',
+  'Put “and” between several names, and an institution in braces: {World Health Organization}': 'Mehrere Namen mit „and“ trennen, Institutionen in geschweifte Klammern setzen: {World Health Organization}',
   'Made of an abbreviation or of several pieces. It can only be changed in the text.': 'Besteht aus einer Abkürzung oder mehreren Teilen. Das geht nur im Text zu ändern.',
   'The braces in here have no counterpart, or a backslash stands at the end.': 'Hier geht eine Klammer nicht auf oder zu, oder am Ende steht ein Backslash.',
   'The text uses it once, so it stays as it is.': 'Wird einmal im Text benutzt und bleibt deshalb gleich.',

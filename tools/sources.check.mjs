@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 
-const { outputFiles: [{ text }] } = await build({ stdin: { contents: "export * from './src/latex/sources.ts'", resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm' })
+const { outputFiles: [{ text }] } = await build({ stdin: { contents: "export * from './src/latex/sources.ts'; export * from './src/latex/lookup.ts'; export { people, shortAuthor } from './src/latex/bib.ts'", resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm' })
 const S = await import(`data:text/javascript;base64,${Buffer.from(text).toString('base64')}`)
 const one = (s) => S.readBib(s).entries[0], typed = (old = {}, fresh = {}, key) => ({ key, old: new Map(Object.entries(old).map(([k, v]) => [+k, v])), fresh: new Map(Object.entries(fresh)) })
 const eq = assert.deepEqual
@@ -86,10 +86,31 @@ for (const old of ['', '% nur das', '@book{a, title={x}}  \n\n\n', '@book{a, tit
 }
 eq([...S.taken('@book{Muster2024, title={x}}\n@book{kaputt, title={', ['Andere'])], ['andere', 'muster2024', 'kaputt'])
 
+// ---- What LaTeX would stop at is masked, and nothing else
+for (const [name, v, want] of [
+  ['title', 'Müller & Söhne: 5 % von #1 in a_b', 'Müller \\& Söhne: 5 \\% von \\#1 in a\\_b'], ['title', '\\& \\% \\# \\_ \\\\& {\\"u}', '\\& \\% \\# \\_ \\\\\\& {\\"u}'],
+  ['title', 'x_y $a_1 & \\$ b_2$ z_1 $$c_3$$ \\(d_4\\) \\[e_5\\] \\ensuremath{f_{6}} g_7', 'x\\_y $a_1 & \\$ b_2$ z\\_1 $$c_3$$ \\(d_4\\) \\[e_5\\] \\ensuremath{f_{6}} g\\_7'], ['title', '5 $ für a_b', '5 $ für a\\_b'],
+  ['note', '\\url{https://a.b/c_d#e%20f} \\href{x_y#z}{g_h} \\autocite[S. 3]{k_1} \\texttt{i_j}', '\\url{https://a.b/c_d#e%20f} \\href{x_y#z}{g\\_h} \\autocite[S. 3]{k_1} \\texttt{i\\_j}'], ['author', 'xdata=leute_a-author-1 and A & B', 'xdata=leute_a-author-1 and A \\& B'],
+  ...['url', 'doi', 'file', 'eprint', 'crossref', 'xref', 'xdata', 'ids', 'related', 'entryset', 'keywords', 'options', 'bdsk-url-1'].map((n) => [n, 'a_b&c%d#e', 'a_b&c%d#e']),
+]) { eq(S.written(name, v), want, name); eq(S.written(name, want), want, `${name} twice`) }
+
+// ---- Names: what stands in braces is one
+const who = (s) => S.names(one(`@a{b, author={${s}}}`)).map((p) => [p.last, p.first].filter(Boolean).join('|')), key = (author, more = {}) => S.makeKey({ type: 'book', fields: { author, year: '2024', ...more } }, new Set())
+eq(who('{World Health Organization}'), ['World Health Organization']); eq(who('{Müller and Söhne GmbH} and Muster, Mia'), ['Müller and Söhne GmbH', 'Muster|Mia']); eq(who('{Müller, Söhne und Co}'), ['Müller, Söhne und Co'])
+eq(who('{\\"O}zer, Ay{\\c s}e and Jan Nov\\v ak and Ludwig {van der Berg} and Mia~Muster AND\n {{BMBF}}'), ['Özer|Ayşe', 'Novǎk|Jan', 'van der Berg|Ludwig', 'Muster|Mia', 'BMBF']); eq(who('{offen'.concat('} and {A} B')), ['offen', 'B|A'])
+eq(key('{World Health Organization}'), 'worldhealthorganization2024'); eq(key('{Müller and Söhne GmbH} and Muster, Mia'), 'muellerandsoehnegmbh2024'); eq(key('M{\\"u}ller, Mia'), 'mueller2024'); eq(key('Mia Muster'), 'muster2024'); eq(key('', { editor: 'Probe, Paula' }), 'probe2024')
+eq(S.shortAuthor({ fields: { author: '{A and B} and Muster, Mia' } }), '{A and B} \\& Muster')
+{ // The same from a catalogue
+  const got = S.fromCrossref({ message: { type: 'book', title: ['T'], publisher: 'V', issued: { 'date-parts': [[2024]] }, author: [{ name: 'Müller and Söhne GmbH' }, { family: 'Muster', given: 'Mia' }] } }), bib = S.toBib(got, S.makeKey(got, new Set()))
+  assert.match(bib, /^@book\{muellerandsoehnegmbh2024,\n  author = \{\{Müller and Söhne GmbH\} and Muster, Mia\}/); eq(S.show(got.fields.author), 'Müller and Söhne GmbH and Muster, Mia')
+}
+
 // ---- Twice
 const same = (s) => S.twice(S.readBib(s).entries).map((g) => `${g.why}:${g.entries.map((e) => e.key)}`)
 eq(same('@a{a, doi={https://doi.org/10.1/X}} @a{b, doi={10.1/x}} @a{c, title={Die {DNA}}, year=2020, author={Muster, J.}} @a{d, title={Die DNA.}, date={2020-03}, author={Jonas Muster}} @a{e, title={Die DNA}, year=2020, author={Wer, Anders}} @a{f, title={Die DNA}}'), ['doi:a,b', 'title:c,d'])
 eq(same('@a{a, x={1}} @b{a} @incollection{c, isbn={978-3-16-148410-0}} @book{d, isbn={9783161484100}} @book{e, isbn={3-16-148410-X}}'), ['key:a,a', 'isbn:d,e'])
+
+eq(same('@a{a, title={T}, year=2020, author={{Müller and Söhne GmbH}}} @a{b, title={T}, year=2020, author={{Meier and Söhne GmbH}}} @a{c, title={U}, year=2020, author={{World Health Organization}}} @a{d, title={U}, year=2020, author={World Health Organization}} @a{e, title={U}, year=2020, author={{Andere Organization}}}'), ['title:c,d'])
 
 // ---- Cited
 const uses = (...t) => { const u = S.usesIn(t.map((content, i) => (typeof content === 'string' ? { name: i ? `t${i}.tex` : 'main.tex', content } : content))); return [u.doubt, u.all, [...u.cited].map(([k, n]) => (n > 1 ? `${k}*${n}` : k)).join()] }

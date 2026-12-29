@@ -1,5 +1,5 @@
 /** Sources by number: checks a DOI or ISBN, reads what the catalogues answer, and turns it into BibTeX. */
-import { fold, german, parseBib, plain, type BibEntry } from './bib'
+import { fold, german, parseBib, plain, type BibEntry, people } from './bib'
 
 export interface Id { kind: 'doi' | 'isbn'; value: string }
 export interface Source { type: string; fields: Record<string, string> }
@@ -33,10 +33,12 @@ const decode = (s: string) => s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(\w+))
 const text = (x: unknown, max = 1000) => (typeof x === 'string' || typeof x === 'number' ? decode(decode(String(x)).replace(/<\/?[a-zA-Z][^<>]*>/g, '')).replace(/[\0-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e]/g, ' ').replace(/\s+/g, ' ').trim().normalize('NFC').slice(0, max) : '')
 const first = (x: unknown) => text(Array.isArray(x) ? x[0] : x)
 const array = (x: unknown): Any[] => (Array.isArray(x) ? x.filter((y) => y && typeof y === 'object').slice(0, 100) : [])
-const ORG = '\u0001'
+const ORG = '\u0001', INSIDE = '\u0002'
+/** An “and” in the name of an organisation does not part two names. */
+const org = (s: string) => ORG + s.replace(/ (?=and )/gi, ` ${INSIDE}`)
 const names = (all: string[]) => all.filter(Boolean).join(' and ')
 /** Someone with first and last name, or an organisation, whose name must not be taken apart. */
-const person = (last: unknown, given: unknown, whole?: unknown) => { const l = text(last, 200), g = text(given, 200), w = text(whole, 300); return l ? (g ? `${l}, ${g}` : /\s/.test(l) ? ORG + l : l) : w && ORG + w }
+const person = (last: unknown, given: unknown, whole?: unknown) => { const l = text(last, 200), g = text(given, 200), w = text(whole, 300); return l ? (g ? `${l}, ${g}` : /\s/.test(l) ? org(l) : l) : w && org(w) }
 const filled = (f: Any) => Object.fromEntries(Object.entries(f).filter(([, v]) => v)) as Record<string, string>
 const title = (a: unknown, b: unknown) => { const x = first(a), y = first(b); return y && !fold(x).includes(fold(y)) ? `${x}${/[?!.:]$/.test(x) ? '' : ':'} ${y}` : x }
 const pages = (x: unknown) => text(x, 60).replace(/\s*[-–—]+\s*/g, '--')
@@ -60,7 +62,7 @@ export function fromDatacite(json: unknown): Source | null {
   if (!a || typeof a !== 'object') return null
   const said = text(a.types?.bibtex, 30), type = /^(article|book|incollection|inproceedings|phdthesis|techreport)$/.test(said) ? said : 'misc', house = text(typeof a.publisher === 'object' ? a.publisher?.name : a.publisher)
   const fields = filled({
-    author: names(array(a.creators).map((p) => (p.nameType === 'Organizational' ? ORG + text(p.name, 300) : p.familyName && p.givenName ? person(p.familyName, p.givenName) : /,/.test(p.name ?? '') ? text(p.name, 300) : ORG + text(p.name, 300)))),
+    author: names(array(a.creators).map((p) => (p.nameType === 'Organizational' ? org(text(p.name, 300)) : p.familyName && p.givenName ? person(p.familyName, p.givenName) : /,/.test(p.name ?? '') ? text(p.name, 300) : org(text(p.name, 300))))),
     title: text(array(a.titles)[0]?.title), ...(type === 'article' ? { journal: text(a.container?.title) || house } : type === 'phdthesis' ? { school: house } : type === 'techreport' ? { institution: house } : { publisher: house }),
     year: text(a.publicationYear), doi: text(a.doi, 300),
   })
@@ -91,14 +93,14 @@ const escape = (s: string) => s.replace(/[{}\\]/g, '').replace(/[&%$#_]/g, '\\$&
 const ORDER = ['author', 'editor', 'title', 'journal', 'booktitle', 'series', 'volume', 'number', 'pages', 'edition', 'school', 'institution', 'publisher', 'address', 'year', 'isbn', 'doi']
 /** Everything in it is only text: whatever a catalogue sends can not become a command. */
 export function toBib({ type, fields }: Source, key: string) {
-  const value = (k: string) => (k === 'doi' ? fields[k].replace(/[{}\\\s%#]/g, (c) => encodeURIComponent(c)) : fields[k].split(' and ').map((n) => (n.startsWith(ORG) ? `{${escape(n.slice(1))}}` : escape(n))).join(' and '))
+  const value = (k: string) => (k === 'doi' ? fields[k].replace(/[{}\\\s%#]/g, (c) => encodeURIComponent(c)) : fields[k].split(' and ').map((n) => (n.startsWith(ORG) ? `{${escape(show(n))}}` : escape(n))).join(' and '))
   return `@${type}{${key},\n${ORDER.filter((k) => fields[k]).map((k) => `  ${k} = {${value(k)}}`).join(',\n')}\n}`
 }
-export const show = (s = '') => s.replaceAll(ORG, '')
+export const show = (s = '') => s.replaceAll(ORG, '').replaceAll(INSIDE, '')
 export const goodKey = (s: string) => /^[^\s,{}()\\%#"'=~]+$/.test(s)
 /** A key like mueller2020, with a letter behind it when that one is taken. */
 export function makeKey({ fields }: Source, taken: Set<string>) {
-  const who = show(fields.author ?? fields.editor ?? '').split(' and ')[0], last = who.includes(',') ? who.split(',')[0] : who.split(' ').at(-1)!
+  const who = (fields.author || fields.editor || '').split(' and ').map((n) => (n.startsWith(ORG) ? `{${n}}` : n)).join(' and '), last = plain(people(who)[0]?.last ?? '')
   const word = (s: string) => fold(german(s)).replace(/[^a-z0-9]/g, '')
   const base = (word(last) || word(fields.title?.split(' ').find((w) => w.length > 3) ?? '') || 'quelle').slice(0, 30) + (fields.year ?? '')
   if (!taken.has(base)) return base

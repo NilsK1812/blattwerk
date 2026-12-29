@@ -50,7 +50,7 @@ export function Lookup({ targets, onAdd, onClose }: { targets: Target[]; onAdd: 
     onAdd(target, toBib(found, key.trim()))
     close()
   }
-  const f = found?.fields ?? {}, people = (s = '') => show(s).split(' and ').filter(Boolean)
+  const f = found?.fields ?? {}, people = (s = '') => s.split(' and ').filter(Boolean).map(show)
   const where = f.journal ?? f.booktitle ?? f.series
   const lines: [string, string | undefined][] = [
     ['Title', f.title], ['Author', people(f.author).join('; ')], ['Editor', people(f.editor).join('; ')], ['Year', f.year], ['Published in', [where, f.volume && `${f.volume}${f.number ? ` (${f.number})` : ''}`, f.pages && `${t('p.')} ${f.pages.replace('--', '–')}`].filter(Boolean).join(', ')],

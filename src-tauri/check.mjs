@@ -141,6 +141,10 @@ const work = async (report, { cited, endless }, { until, view, click, menu, idle
   try {
     const id = await enter('Balkon'), box = await until('the unsaved comment is back', () => document.querySelector('.remark textarea')); if (box.value !== 'Halb fertig' || JSON.stringify((await window.__TAURI_INTERNALS__.invoke('load'))[0]).includes('Halb fertig')) throw new Error(`The unsaved comment: ${box.value}`)
     await click('it can be given up', () => box.closest('li').querySelector('.remark-do .plain')); await until('it is gone', () => !document.querySelector('.remark textarea')); await click('the files can be shown again', () => document.querySelector('.rail button')); await until('the files are listed', () => document.querySelector('.tree-file'))
+    // What LaTeX would stop at is typed into the table as it is
+    await click('the sources can be opened', () => [...document.querySelectorAll('.tree-file')].find((b) => b.textContent.includes('sources.bib'))); await click('the source is listed', () => [...document.querySelectorAll('.bib-row')].find((r) => r.textContent.includes('muster2024')))
+    const title = await until('it can be edited', () => document.querySelector('dialog[open] input')); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(title, 'Kräuter & Co: 5 % von #1 in a_b $x_1$'); title.dispatchEvent(new Event('input', { bubbles: true }))
+    await click('it can be applied', () => [...document.querySelectorAll('dialog[open] footer button')].at(-1)); await until('the dialog is closed', () => !document.querySelector('dialog')); await click('the text can be opened', () => [...document.querySelectorAll('.tree-file')].find((b) => b.textContent.includes('main.tex'))); await until('the text is back', () => !document.querySelector('.bib') && view())
     const made = (await write(cited), await typeset(id)); report({ at: 'cited', state: made.state, notes: made.notes, pdf: made.built && btoa(String.fromCharCode(...made.built.pdf)) })
     await idle(); await write(endless); menu('compile'); report({ at: 'busy' }); await until('LaTeX was seen', () => document.body.innerText.includes('laeuft.txt'))
     menu('cancel'); await idle(); report({ at: 'stopped' }); await until('LaTeX was seen to end', () => document.body.innerText.includes('steht.txt'))
@@ -251,7 +255,8 @@ async function hard() {
   })
   assert.equal(did.cited.state, 'done', JSON.stringify(did.cited.notes))
   const text = await words(did.cited.pdf)
-  for (const part of [/Größe/, /\(Muster,? 2024, S\. 12\)/, /Literatur .*Muster, Mia.*Kräuter auf dem Balkon.*Beispielverlag/]) assert.match(text, part)
+  for (const part of [/Größe/, /\(Muster,? 2024, S\. 12\)/, /Literatur .*Muster, Mia.*Kräuter & Co: 5 ?% von #1 in a ?_ ?b x ?1.*Beispielverlag/]) assert.match(text, part)
+  assert.match(readFileSync(join(project, 'sources.bib'), 'utf8'), /^@book\{muster2024,\n  author = \{Muster, Mia\},\n  title = \{Kräuter \\& Co: 5 \\% von \\#1 in a\\_b \$x_1\$\},\n  publisher = \{Beispielverlag\},\n  year = \{2024\}\n\}\n$/)
   assert.equal(readFileSync(main, 'utf8'), ENDLESS, 'The crash has lost a text.')
 
   // Word, Markdown and .zip come in, a backup goes out and comes back: nothing that is here is overwritten, and what is missing returns.

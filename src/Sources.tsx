@@ -147,7 +147,7 @@ export function EditSource({ files, library, name, entry: given, before, onSave,
   const fresh = key.trim(), empty = !given && !Object.values(typed).some((v) => v.trim()), badKey = (now && (locked || fresh === entry.key)) ? '' : !goodKey(fresh) ? 'The key can’t be empty or contain spaces, commas or brackets.' : shut?.has(fresh.toLowerCase()) || known.has(fresh) || (given && !now && bib.broken.length > 0 && text!.includes(fresh)) ? 'This key is already taken.' : ''
   const plan = (e: Entry, at: Map<string, { i: number }>) => {
     const old = new Map<number, string>(), made = new Map<string, string>()
-    for (const n of all) { const s = at.get(n), v = typed[n]; if (v === undefined) continue; if (s) old.set(s.i, v); else made.set(n.replace(/ \d+$/, ''), given ? v : written(n, v)) }
+    for (const n of all) { const s = at.get(n), v = typed[n]; if (v === undefined || (now && v === there(n))) continue; const field = n.replace(/ \d+$/, ''), w = written(field, v); if (s) old.set(s.i, w); else made.set(field, w) }
     return { key: now && locked ? e.key : fresh, old, fresh: made }
   }
   const HOW = 'This could not be changed without touching something else. Please change it in the text.'
@@ -191,7 +191,7 @@ export function EditSource({ files, library, name, entry: given, before, onSave,
               {no && <small>{t('Missing for this kind of source')}</small>}
               {wrong.includes(n) && <small role="alert">{t('The braces in here have no counterpart, or a backslash stands at the end.')}</small>}
               {fixed && <small>{t('Made of an abbreviation or of several pieces. It can only be changed in the text.')}</small>}
-              {n === 'author' && !fixed && !no && !wrong.includes(n) && <small>{t('Put “and” between several names.')}</small>}
+              {n === 'author' && !fixed && !no && !wrong.includes(n) && <small>{t('Put “and” between several names, and an institution in braces: {World Health Organization}')}</small>}
               {clash(n) && <small role="alert">{t('In the file it is now “$”.').replace('$', () => there(n))} <button type="button" className="text-button" onClick={() => type(n, there(n))}>{t('Take this')}</button></small>}
             </div>
           )
