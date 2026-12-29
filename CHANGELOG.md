@@ -1,6 +1,6 @@
 # Changes
 
-## 1.1.0 (not released yet)
+## 1.1.0
 
 - Comments: select text, press ⇧⌘M (Ctrl+Shift+M) and write one. A panel shows all of them; they can be edited, resolved, deleted and brought back. They stay at their places while you write, go with the project into Git and the backup, and never appear in the PDF. A .zip file only takes them along if you want that. One you have not saved yet is there again after a restart; until then it stays on this computer only
 - Git: a window with all states of all branches, with their lines, a search for notes, names and files, and a mark for what is on GitHub. It only shows states, and one click opens one
