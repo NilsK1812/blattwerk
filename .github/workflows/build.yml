@@ -139,6 +139,8 @@ jobs:
       # One with the part for checks, because only so can a script use the window, and the one for people.
       - name: Build the packages
         run: |
+          # The cache can bring back those of an earlier version, and then that one would be tested.
+          rm -rf src-tauri/target/release/bundle
           npm run dist:test 2>&1 | tee release/check/package-test.txt
           npm run tauri 2>&1 | tee release/check/package.txt
 
