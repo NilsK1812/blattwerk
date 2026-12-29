@@ -125,6 +125,17 @@ export function change(src: string, e: Entry, { key = e.key, old, fresh }: Typed
   const want = [...e.fields.map((f, k) => [f.name, old.has(k) ? lines(old.get(k)!) : f.value]), ...added.map(([a, v]) => [a, lines(v)])]
   return n >= 0 && got && rest(was) === rest(now) && got.key === key && got.type === e.type && JSON.stringify(got.fields.map((f) => [f.name, f.value])) === JSON.stringify(want) ? out : null
 }
+/** Puts a source at the end, with an empty line before it. What is there stays letter by letter. */
+export function join(src: string, entry: string) {
+  const nl = src.includes('\r\n') ? '\r\n' : '\n'
+  return src + (!src || /\n[ \t]*\r?\n$/.test(src) ? '' : src.endsWith('\n') ? nl : nl + nl) + entry.replace(/\r?\n/g, nl) + nl
+}
+/** A source without any fields, to be filled by `change`. */
+export const blank = (type: string) => readBib(`@${type}{neu\n}`).entries[0]
+/** What someone writes for a new source. A bare &, % or # would stop LaTeX; addresses stay as they are. */
+export const written = (name: string, v: string) => (/^(url|doi)$/.test(name) ? v : v.replace(/\\[^]|[&%#]/g, (m) => (m.length > 1 ? m : `\\${m}`))).trim()
+/** All keys a new source can not have, in small letters because BibTeX does not tell them apart. Also those in places that can not be read. */
+export const taken = (src: string, known: Iterable<string>) => new Set([...known, ...[...src.matchAll(/@[ \t]*\w+[ \t]*[{(]\s*([^\s,{}()]+)/g)].map((m) => m[1])].map((k) => k.toLowerCase()))
 /** Takes out a source with its own lines, and nothing else. */
 export function remove(src: string, e: Entry) {
   const start = src.lastIndexOf('\n', e.at - 1) + 1, tail = /^[ \t]*(\r?\n|$)/.exec(src.slice(e.end))

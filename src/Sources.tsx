@@ -5,12 +5,18 @@ import { mac } from './mac'
 import { Dialog, Hit, Icon, useRows } from './ui'
 import { KINDS } from './Lookup'
 import { plain } from './latex/bib'
-import { goodKey } from './latex/lookup'
-import { again, bibIn, change, field, finds, goodValue, hay, lineAt, missing, names, needsOf, readBib, remove, twice, useOf, usedBy, usesIn, yearOf, type Entry, type Field, type Uses } from './latex/sources'
+import { goodKey, makeKey } from './latex/lookup'
+import { again, bibIn, blank, change, field, finds, goodValue, hay, lineAt, missing, names, needsOf, readBib, remove, taken, twice, useOf, usedBy, usesIn, written, yearOf, type Entry, type Field, type Uses } from './latex/sources'
 
 /** As high as the rows are in styles.css. */
 const HIGH = 56
-const LABELS: Record<string, string> = { title: 'Title', author: 'Author', editor: 'Editor', year: 'Year', date: 'Date', journal: 'Journal', journaltitle: 'Journal', booktitle: 'Book title', publisher: 'Publisher', school: 'University', institution: 'Institution', volume: 'Volume', number: 'Issue', pages: 'Pages', edition: 'Edition', doi: 'DOI', isbn: 'ISBN', url: 'URL' }
+const LABELS: Record<string, string> = { title: 'Title', author: 'Author', editor: 'Editor', year: 'Year', date: 'Date', journal: 'Journal', journaltitle: 'Journal', booktitle: 'Book title', publisher: 'Publisher', school: 'University', institution: 'Institution', volume: 'Volume', number: 'Issue', pages: 'Pages', edition: 'Edition', doi: 'DOI', isbn: 'ISBN', url: 'URL', urldate: 'Accessed on' }
+/** The kinds a new source can have, and the fields that are asked for. */
+const NEW: Record<string, string[]> = {
+  book: ['title', 'author', 'editor', 'year', 'publisher', 'edition', 'isbn', 'doi'], article: ['title', 'author', 'year', 'journal', 'volume', 'number', 'pages', 'doi'], online: ['title', 'author', 'year', 'url', 'urldate'],
+  incollection: ['title', 'author', 'editor', 'year', 'booktitle', 'publisher', 'pages', 'doi'], inproceedings: ['title', 'author', 'year', 'booktitle', 'publisher', 'pages', 'doi'],
+  phdthesis: ['title', 'author', 'year', 'school', 'url', 'doi'], mastersthesis: ['title', 'author', 'year', 'school', 'url'], techreport: ['title', 'author', 'year', 'institution', 'number', 'url', 'doi'], misc: ['title', 'author', 'year', 'url', 'doi'],
+}
 const ORDER = Object.keys(LABELS), WHY = { key: 'Same key', doi: 'Same DOI', isbn: 'Same ISBN', title: 'Same title and year' }
 type T = (s: string) => string
 const label = (t: T, name: string) => (LABELS[name] ? t(LABELS[name]) : name), kind = (t: T, type: string) => (KINDS[type] ? t(KINDS[type]) : `@${type}`)
@@ -35,8 +41,8 @@ type By = 'who' | 'title' | 'year'
 type Line = { e: Entry; why?: undefined } | { why: string; e?: undefined }
 
 /** The sources of a .bib file. It only shows them in another order; a click opens one. */
-export function Sources({ files, library, name, onOpen, onAdd, onText, onUndo, onRedo }: {
-  files: FileEntry[]; library: string; name: string; onOpen: (e: Entry, before: Entry[]) => void; onAdd?: () => void
+export function Sources({ files, library, name, onOpen, onNew, onAdd, onText, onUndo, onRedo }: {
+  files: FileEntry[]; library: string; name: string; onOpen: (e: Entry, before: Entry[]) => void; onNew: () => void; onAdd?: () => void
   /** Goes to a line of the text. */
   onText: (line: number) => void; onUndo: () => void; onRedo: () => void
 }) {
@@ -76,6 +82,7 @@ export function Sources({ files, library, name, onOpen, onAdd, onText, onUndo, o
         <label className="past-find"><Icon name="search" size={18} />
           <input value={typed} spellCheck={false} autoComplete="off" role="combobox" aria-expanded aria-controls="bib-list" aria-activedescendant={active} aria-label={t('Search sources')} placeholder={t('Search sources')} onChange={(e) => setTyped(e.target.value)} />
           {typed && <button type="button" className="icon-button" aria-label={t('Clear search')} onClick={(e) => { setTyped(''); e.currentTarget.closest('label')!.querySelector('input')!.focus() }}><Icon name="close" size={18} /></button>}</label>
+        <button type="button" className="button plain" onClick={() => { setTyped(''); setShow('all'); onNew() }}>{t('New source')}</button>
         {onAdd && <button type="button" className="button plain" onClick={onAdd}>{t('By DOI or ISBN')}</button>}
         <div className="bib-chips" role="group" aria-label={t('Show')}>{chips.map(([id, name]) => <button key={id} type="button" aria-pressed={show === id} onClick={() => setShow(id)}>{name}</button>)}</div>
       </div>
@@ -109,22 +116,24 @@ export function Sources({ files, library, name, onOpen, onAdd, onText, onUndo, o
 const slots = (e: Entry | null) => { const seen = new Map<string, number>(); return new Map((e?.fields ?? []).map((f, i): [string, { f: Field; i: number }] => { const n = seen.get(f.name) ?? 0; seen.set(f.name, n + 1); return [n ? `${f.name} ${n + 1}` : f.name, { f, i }] })) }
 const read = (s?: { f: Field }) => (s?.f.value ?? '').replace(/\r\n/g, '\n')
 
-/** One source with all its fields. What was typed stays, whatever happens to the file in the meantime. */
-export function EditSource({ files, library, name, entry, before, onSave, onNew, onClose }: {
-  files: FileEntry[]; library: string; name: string; entry: Entry; before: Entry[]
+/** One source with all its fields, or a new one. What was typed stays, whatever happens to the file in the meantime. */
+export function EditSource({ files, library, name, entry: given, before, onSave, onNew, onClose }: {
+  files: FileEntry[]; library: string; name: string; entry: Entry | null; before: Entry[]
   /** Exchanges the text of the file, but only if it is still the one that was shown. */
   onSave: (was: string, next: string) => boolean
   onNew: (source: string) => void; onClose: () => void
 }) {
   const t = useT(), { text, bib, uses, by, known, find } = useBib(files, library, name)
-  const [typed, setTyped] = useState<Record<string, string>>({}), [key, setKey] = useState(entry.key), [bad, setBad] = useState(''), [sure, setSure] = useState(false)
-  const now = useMemo(() => again(entry, before, bib.entries), [bib]), was = useMemo(() => slots(entry), [entry]), is = slots(now), moved = !!now && now.raw !== entry.raw
-  const [more] = useState(() => {
+  const [typed, setTyped] = useState<Record<string, string>>({}), [sort, setSort] = useState('book'), [bad, setBad] = useState(''), [sure, setSure] = useState(false)
+  const entry = useMemo(() => given ?? blank(sort), [given, sort]), [own, setKey] = useState(given?.key)
+  const now = useMemo(() => given && again(given, before, bib.entries), [bib]), was = useMemo(() => slots(entry), [entry]), is = slots(now), moved = !!now && now.raw !== entry.raw
+  const more = useMemo(() => {
+    if (!given) return NEW[sort]
     const lack = missing(entry, find), wide = needsOf(entry.type)
     return [...lack, ...['title', 'author', 'year', 'doi'].filter((n) => !field(entry, ...(wide.find((g) => g.includes(n)) ?? [n])) && !lack.includes(n))].filter((n) => !was.has(n))
-  })
+  }, [entry])
   const rank = (n: string) => { const i = ORDER.indexOf(n); return i < 0 ? ORDER.length : i }
-  const all = [...new Set([...was.keys(), ...is.keys(), ...more])].filter((n) => is.has(n) || more.includes(n) || typed[n] !== undefined || !now).sort((a, b) => rank(a) - rank(b))
+  const all = [...new Set([...was.keys(), ...is.keys(), ...more, ...Object.keys(typed)])].filter((n) => is.has(n) || more.includes(n) || typed[n] !== undefined || !now).sort((a, b) => rank(a) - rank(b))
   const there = (n: string) => (now ? read(is.get(n)) : read(was.get(n))), value = (n: string) => typed[n] ?? there(n)
   /** Changed here and in the file, to something else. */
   const clash = (n: string) => !!now && typed[n] !== undefined && read(is.get(n)) !== read(was.get(n)) && typed[n] !== read(is.get(n))
@@ -133,22 +142,24 @@ export function EditSource({ files, library, name, entry, before, onSave, onNew,
   const use = useOf(now ?? entry, uses, by), others = [...new Set(use.by.map((x) => x.key))]
   const locked = !now ? '' : use.times ? t(use.times === 1 ? 'The text uses it once, so it stays as it is.' : 'The text uses it $ times, so it stays as it is.').replace('$', String(use.times))
     : others.length ? t('Other sources refer to it, so it stays as it is: $').replace('$', () => others.join(', ')) : !use.sure ? `${t('It is not certain whether the text uses it, so it can only be changed there.')} ${doubt(t, uses)}` : ''
-  const fresh = key.trim(), badKey = (now && (locked || fresh === entry.key)) ? '' : !goodKey(fresh) ? 'The key can’t be empty or contain spaces, commas or brackets.' : known.has(fresh) || (!now && bib.broken.length > 0 && text!.includes(fresh)) ? 'This key is already taken.' : ''
+  const shut = useMemo(() => (given ? null : taken(text ?? '', known.keys())), [text, known])
+  const key = own ?? makeKey({ type: sort, fields: { author: value('author'), editor: value('editor'), title: value('title'), year: /\d{4}/.exec(value('year'))?.[0] ?? '' } }, shut!)
+  const fresh = key.trim(), empty = !given && !Object.values(typed).some((v) => v.trim()), badKey = (now && (locked || fresh === entry.key)) ? '' : !goodKey(fresh) ? 'The key can’t be empty or contain spaces, commas or brackets.' : shut?.has(fresh.toLowerCase()) || known.has(fresh) || (given && !now && bib.broken.length > 0 && text!.includes(fresh)) ? 'This key is already taken.' : ''
   const plan = (e: Entry, at: Map<string, { i: number }>) => {
     const old = new Map<number, string>(), made = new Map<string, string>()
-    for (const [n, v] of Object.entries(typed)) { const s = at.get(n); if (s) old.set(s.i, v); else made.set(n.replace(/ \d+$/, ''), v) }
+    for (const n of all) { const s = at.get(n), v = typed[n]; if (v === undefined) continue; if (s) old.set(s.i, v); else made.set(n.replace(/ \d+$/, ''), given ? v : written(n, v)) }
     return { key: now && locked ? e.key : fresh, old, fresh: made }
   }
   const HOW = 'This could not be changed without touching something else. Please change it in the text.'
   const put = (next: string | null) => { if (next === null) setBad(HOW); else if (next === text || onSave(text!, next)) onClose() }
   const submit = () => {
     if (sure && now) return put(remove(text!, now))
-    if (wrong.length || badKey) return
+    if (wrong.length || badKey || empty) return
     if (now) return put(change(text!, now, plan(now, is)))
     const alone = readBib(entry.raw).entries[0], next = change(entry.raw, alone, plan(alone, was))
     if (next === null) setBad(HOW); else { onNew(next); onClose() }
   }
-  const gone = !now && <p className="warning" role="alert">{t('This source is no longer in the file, or its place can’t be read for certain any more. What you typed is still here, and you can add it as a new source.')}</p>
+  const gone = given && !now && <p className="warning" role="alert">{t('This source is no longer in the file, or its place can’t be read for certain any more. What you typed is still here, and you can add it as a new source.')}</p>
   const news = moved && <p className="warning" role="alert">{t('This source was changed elsewhere in the meantime. What you typed is still here.')}</p>
   if (sure && now) return (
     <Dialog key="sure" title={t('Delete source?')} onClose={() => setSure(false)} onSubmit={submit}
@@ -165,18 +176,18 @@ export function EditSource({ files, library, name, entry, before, onSave, onNew,
     </Dialog>
   )
   return (
-    <Dialog key="edit" title={t('Edit source')} onClose={onClose} onSubmit={submit}
+    <Dialog key="edit" title={t(given ? 'Edit source' : 'New source')} onClose={onClose} onSubmit={submit}
       actions={<>{now && <button type="button" className="button plain bib-gone" onClick={() => { setBad(''); setSure(true) }}>{t('Delete source')}</button>}
-        <button type="button" className="button plain" onClick={onClose}>{t('Cancel')}</button><button className="button" disabled={wrong.length > 0 || !!badKey}>{t(!now ? 'Add as a new source' : clashes.length ? 'Use what I typed' : 'Apply')}</button></>}>
+        <button type="button" className="button plain" onClick={onClose}>{t('Cancel')}</button><button className="button" disabled={wrong.length > 0 || !!badKey || empty}>{t(!given ? 'Add' : !now ? 'Add as a new source' : clashes.length ? 'Use what I typed' : 'Apply')}</button></>}>
       {gone}{news}
-      <p className="hint bib-kind">{kind(t, entry.type)}</p>
+      {given ? <p className="hint bib-kind">{kind(t, entry.type)}</p> : <label className="field bib-kind">{t('Kind')}<select value={sort} onChange={(e) => setSort(e.target.value)}>{Object.keys(NEW).map((n) => <option key={n} value={n}>{kind(t, n)}</option>)}</select></label>}
       <div className="bib-fields">
         {all.map((n) => {
-          const f = (now ? is : was).get(n)?.f, v = value(n), fixed = f?.kind === 'fixed', no = lack.includes(n) && !v.trim(), long = v.includes('\n') || v.length > 90
+          const f = (now ? is : was).get(n)?.f, v = value(n), fixed = f?.kind === 'fixed', no = lack.includes(n) && !v.trim(), stored = read(was.get(n)), long = stored.includes('\n') || stored.length > 90 // not by what is typed: another kind of field would lose the cursor
           return (
             <div key={n} className="bib-field" data-wide={long || /^(title|author|editor)$/.test(n) || undefined} data-no={no || wrong.includes(n) || undefined}>
               <label className="field">{label(t, n)}
-                {long ? <textarea rows={Math.min(8, Math.ceil(v.length / 60))} readOnly={fixed} value={v} onChange={(e) => type(n, e.target.value)} /> : <input spellCheck={false} readOnly={fixed} value={fixed ? (now ?? entry).raw.slice(f.from - (now ?? entry).at, f.to - (now ?? entry).at) : v} onChange={(e) => type(n, e.target.value)} />}</label>
+                {long ? <textarea rows={Math.min(8, Math.ceil(v.length / 60))} readOnly={fixed} value={v} onChange={(e) => type(n, e.target.value)} /> : <input spellCheck={false} placeholder={!given && n === 'urldate' ? '2026-12-31' : undefined} readOnly={fixed} value={fixed ? (now ?? entry).raw.slice(f.from - (now ?? entry).at, f.to - (now ?? entry).at) : v} onChange={(e) => type(n, e.target.value)} />}</label>
               {no && <small>{t('Missing for this kind of source')}</small>}
               {wrong.includes(n) && <small role="alert">{t('The braces in here have no counterpart, or a backslash stands at the end.')}</small>}
               {fixed && <small>{t('Made of an abbreviation or of several pieces. It can only be changed in the text.')}</small>}

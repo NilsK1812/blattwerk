@@ -24,9 +24,9 @@ import { useGoal, Words } from './Words'
 import { GrammarPanel, GrammarSettings, useGrammar } from './Grammar'
 import type { Check } from './checker'
 import { languageOf, type Hit } from './latex/prose'
-import { join, Lookup, type Target } from './Lookup'
+import { Lookup, type Target } from './Lookup'
 import { EditSource, Sources } from './Sources'
-import type { Entry } from './latex/sources'
+import { join, type Entry } from './latex/sources'
 import { asCommands, FindButton, Finder, linesWith, useFind, type Row } from './Finder'
 import { forget } from './Cover'
 import { before, type Place } from './latex/place'
@@ -37,7 +37,7 @@ const History = lazy(() => import('./History'))
 
 type View = 'both' | 'code' | 'preview' | 'files'
 type Side = 'files' | 'search' | 'grammar' | 'git' | 'comments' | null
-type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'git' | 'comments' | 'zip' | 'find' | 'about' } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | { kind: 'source'; file: string; entry: Entry; before: Entry[] } | null
+type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'git' | 'comments' | 'zip' | 'find' | 'about' } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | { kind: 'source'; file: string; entry: Entry | null; before: Entry[] } | null
 const KEEP = 'blattwerk-editor'
 /** `room` and `share`: like `side` and `split`, for the new interface. */
 interface Kept extends Style { side: number; split: number; room: number; share: number; outline: number; auto: boolean; real: boolean; tidy: boolean; table: boolean }
@@ -585,7 +585,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
           ))}
           {bare && <p className="said" role="alert"><span>{t('Select the text you want to comment on first.')}</span><button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setBare(false)}><Icon name="close" size={18} /></button></p>}
           {said?.file === current && <p className="said" role={said.bad ? 'alert' : 'status'}><span>{said.text}</span><button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setSaid(null)}><Icon name="close" size={18} /></button></p>}
-          {table && <Sources key={`table ${file.name}`} files={project.files} library={library} name={file.name} onOpen={(entry, before) => setAsk({ kind: 'source', file: file.name, entry, before })} onAdd={mac && (() => setAsk({ kind: 'lookup' }))}
+          {table && <Sources key={`table ${file.name}`} files={project.files} library={library} name={file.name} onOpen={(entry, before) => setAsk({ kind: 'source', file: file.name, entry, before })} onNew={() => setAsk({ kind: 'source', file: file.name, entry: null, before: [] })} onAdd={mac && (() => setAsk({ kind: 'lookup' }))}
             onText={(line) => goto(file.name, line)} onUndo={() => code.current?.undo()} onRedo={() => code.current?.redo()} />}
           {file && !file.data
             ? <CodeArea hidden={table} key={file.name} value={file.content} name={file.name} trace={trace(file.name)} notes={notes} jump={jump} label={file.name} api={code} grammar={check} look={fresh ? 'new' : 'classic'} onPlace={setSpot} onPictures={pictures} around={() => ({ files: files.current, library, name: file.name, root: rootOf(files.current, file.name)?.name, t })} onCompile={() => void compile()}

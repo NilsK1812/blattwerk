@@ -76,6 +76,16 @@ eq(lack('@incollection{a, author={x}, title={y}, crossref={b}} @collection{b, ti
 eq(lack('@book{a, title={x}, author={y}, xdata={p, q}} @xdata{p, publisher={v}} @xdata{q, xdata={r}} @xdata{r, year=2020}'), ['', '', '', ''])
 eq(lack('@book{a, title={x}, xdata={nichtda}} @book{b, title={x}, crossref={c}} @book{c, crossref={b}, title={x}}'), ['', 'author,publisher,year', 'author,publisher,year'])
 
+// ---- A new source by hand: at the end, and what is there stays letter by letter
+const fill = (type, key, fields) => { const e = S.blank(type); return S.change(e.raw, e, typed({}, Object.fromEntries(Object.entries(fields).map(([n, v]) => [n, S.written(n, v)])), key)) }
+eq(fill('online', 'seite', { title: 'Müller & Söhne: 5 % \\& mehr ', url: 'https://example.com/a%20b?x=1&y=2#z', author: '' }), '@online{seite,\n  title = {Müller \\& Söhne: 5 \\% \\& mehr},\n  url = {https://example.com/a%20b?x=1&y=2#z}\n}')
+eq(fill('book', 'x', { title: 'offen {' }), null)
+for (const old of ['', '% nur das', '@book{a, title={x}}  \n\n\n', '@book{a, title={x}}\n', '@book{a,\r\n title={x}}\r\n', '@book{kaputt, title={x\n']) {
+  const out = S.join(old, fill('book', 'neu1', { title: 'Neu' })), got = S.readBib(out).entries
+  assert(out.startsWith(old), old); eq(got.at(-1).key, 'neu1'); eq(got.length, S.readBib(old).entries.length + 1); assert(!old.includes('\r') || !/[^\r]\n/.test(out))
+}
+eq([...S.taken('@book{Muster2024, title={x}}\n@book{kaputt, title={', ['Andere'])], ['andere', 'muster2024', 'kaputt'])
+
 // ---- Twice
 const same = (s) => S.twice(S.readBib(s).entries).map((g) => `${g.why}:${g.entries.map((e) => e.key)}`)
 eq(same('@a{a, doi={https://doi.org/10.1/X}} @a{b, doi={10.1/x}} @a{c, title={Die {DNA}}, year=2020, author={Muster, J.}} @a{d, title={Die DNA.}, date={2020-03}, author={Jonas Muster}} @a{e, title={Die DNA}, year=2020, author={Wer, Anders}} @a{f, title={Die DNA}}'), ['doi:a,b', 'title:c,d'])

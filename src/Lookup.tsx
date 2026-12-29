@@ -75,5 +75,3 @@ export function Lookup({ targets, onAdd, onClose }: { targets: Target[]; onAdd: 
     </Dialog>
   )
 }
-/** The entry joins what is there, with an empty line between them. */
-export const join = (bib: string, entry: string) => (bib.trim() ? `${bib.replace(/\s+$/, '')}\n\n${entry}\n` : `${entry}\n`)
