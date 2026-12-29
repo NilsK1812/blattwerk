@@ -25,7 +25,7 @@ Blattwerk ist ein unabhängiges Projekt. Es gehört nicht zu Overleaf, wird nich
 - **Eine Suche** für Dateien, Befehle und Text (⌘K oder Strg+K) und eine Übersicht mit der ersten Seite jedes Projekts, beides in der neuen Oberfläche.
 - **Kommentare** an Stellen im Text, für dich selbst. Sie bleiben im Projekt und stehen nie im PDF.
 - **Vorschläge** für Befehle, Labels und Quellen, Suche in allen Dateien, Wörter zählen, Code formatieren.
-- **Quellen per DOI oder ISBN** und eine Bibliothek, die alle Projekte nutzen können. Die Bibliothek und .bib-Dateien kannst du als Tabelle oder als Text lesen, prüfen und bearbeiten. Bevor du ein Projekt weitergibst, sagt dir die App, welche Quellen nur in deiner Bibliothek liegen.
+- **Quellen per DOI oder ISBN** und eine Bibliothek, die alle Projekte nutzen können. Die Bibliothek und .bib-Dateien kannst du als Tabelle oder als Text lesen, prüfen und bearbeiten. Mit Sammlungen ordnest du die Bibliothek, und jedes Projekt wählt, aus welchen es Vorschläge bekommt. Bevor du ein Projekt weitergibst, sagt dir die App, welche Quellen nur in deiner Bibliothek liegen.
 - **Quellen aus Zotero** (ab Version 7) auf demselben Computer: einzelne oder eine ganze Sammlung, und später nur, was sich geändert hat. Du entscheidest über jede Änderung, deine eigenen bleiben, und in Zotero wird nie etwas geändert. Dafür brauchst du kein Konto, keinen Schlüssel und kein Internet.
 - **Rechtschreib- und Grammatikprüfung** für Deutsch und Englisch mit LanguageTool, auf deinem Computer. Sie wird nur eingerichtet, wenn du das willst.
 - Import aus .zip, Word und Markdown, Export als .zip, ein Backup von allem, zwei Oberflächen, hell und dunkel, Deutsch und Englisch.

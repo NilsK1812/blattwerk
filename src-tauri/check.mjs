@@ -305,6 +305,25 @@ async function fromZotero() {
     const all = (d) => readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? all(join(d, f.name)) : [join(d, f.name)])); assert.deepEqual(all(home).filter((f) => /blattwerk-zotero/.test(f)), [marks], 'LaTeX got the marks of Zotero.')
   } finally { await s.end() }
 }
+/** Runs in the page: a collection of the library, first made and used, then after a restart. */
+const collected = async (report, { again }, { until, click, enter }) => {
+  try {
+    const button = (what, within = '') => click(what, () => [...document.querySelectorAll(`${within} button`)].find((b) => b.textContent.trim().startsWith(what))), shut = () => until('the window is closed', () => !document.querySelector('dialog[open]')), send = async () => { await click('it can be taken', () => [...document.querySelectorAll('dialog[open] footer button')].at(-1)); await shut() }
+    const fill = (sel, x) => until(`${sel} is there`, () => { const i = document.querySelector(`dialog[open] ${sel}`); if (!i) return false; Object.getOwnPropertyDescriptor(Object.getPrototypeOf(i), 'value').set.call(i, x); i.dispatchEvent(new Event('input', { bubbles: true })); return true })
+    const told = async () => { const [x] = await window.__TAURI_INTERNALS__.invoke('load'); return { collections: x.collections.map((c) => [c.name, c.keys]), shelves: x.projects.find((p) => p.title === 'Zotero Probe').shelves?.map((id) => x.collections.find((c) => c.id === id)?.name), library: x.library } }
+    if (again) { const now = await told(); await enter('Zotero Probe'); await click('the sources can be opened', () => [...document.querySelectorAll('.tree-file')].find((b) => b.textContent.includes('quellen.bib'))); const from = await until('the table says it', () => document.querySelector('.from')?.textContent); return report({ at: 'end', out: { ...now, from } }) }
+    location.hash = '#/library'; await click('a collection can be made', () => document.querySelector('.colls h2 button')); await fill('input', 'Geheimname'); await send()
+    await click('the menu opens', () => document.querySelector('.bib-bar .menu > button')); await click('BibTeX can be pasted', () => [...document.querySelectorAll('.menu-list button')].find((b) => b.textContent.includes('BibTeX'))); await fill('textarea', '@book{beet, title = {Das Beet}, author = {Muster, Mia}, year = {2024}}'); await send()
+    await click('it can be used', () => document.querySelector('.coll-bar .button')); await click('the project is listed', () => [...document.querySelectorAll('.coll-pick label')].find((l) => l.textContent.includes('Zotero Probe'))?.querySelector('input')); await send()
+    await until('all of it is saved', async () => { const x = await told(); return x.shelves?.length === 1 && x.collections[0][1].includes('beet') }); report({ at: 'end', out: await told() })
+  } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 1500) }) }
+}
+/** The names of the collections stay with the app: not in a project, not in what LaTeX gets, and after a restart they are there. */
+async function collections() {
+  const env = { BLATTWERK_OFFLINE: '1' }, { end: { out: made } } = await visit(collected, {}, env), { end: { out: then } } = await visit(collected, { again: true }, env)
+  assert.deepEqual([made.collections, made.shelves], [[['Geheimname', ['beet']]], ['Geheimname']]); const { from, ...same } = then; assert.deepEqual(same, made); assert.match(from, /Geheimname/); assert.match(readFileSync(join(own, 'library.bib'), 'utf8'), /\{beet,/)
+  const all = (d) => readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? all(join(d, f.name)) : f.isFile() ? [join(d, f.name)] : [])); assert.deepEqual(all(home).filter((f) => f !== join(home, 'page.js') && readFileSync(f).includes('Geheimname')), [join(own, 'collections.json')], 'The name of a collection got out.')
+}
 async function hard() {
   const project = join(home, 'Ziel/Balkon'), main = join(project, 'main.tex'), slash = (x) => x.replaceAll('\\', '/'), ENDLESS = tex('\\def\\a{\\a}\\a')
   writeFileSync(join(project, 'sources.bib'), '@book{muster2024,\n  author = {Muster, Mia},\n  title = {Kräuter auf dem Balkon},\n  publisher = {Beispielverlag},\n  year = {2024}\n}\n')
@@ -482,6 +501,7 @@ try {
   assert.deepEqual(readdirSync(own).filter((f) => /-damaged-\d+\./.test(f)).map((f) => [f.split('-')[0], readFileSync(join(own, f), 'utf8')]).sort(), Object.entries(BROKEN).sort(), 'A broken file was not put aside.')
   await hard()
   await fromZotero()
+  await collections()
   await shared()
   console.log('the app: all fine')
 } finally { try { shut(join(home, 'Ziel/Balkon'), false) } catch { /* not moved yet */ } try { rmSync(home, { recursive: true, force: true, maxRetries: 5 }) } catch (e) { console.warn(`${home} could not be removed: ${e.code}`) } }
