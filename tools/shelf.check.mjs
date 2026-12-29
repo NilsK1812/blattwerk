@@ -69,6 +69,7 @@ eq(need('\\input{../anders} \\zit ab.', LIB), 'ab?')
   // The file that is named is missing, none is named, or there is one that is not named.
   eq([S.handOver([tex('\\cite{a}')], lib).name, S.targetOf([tex('')])], ['q.bib', { name: 'q.bib', there: false, named: true }])
   const plain = { name: 'main.tex', content: '% \\addbibresource{alt.bib}\n\\cite{a}' }; eq(S.targetOf([plain]), { name: 'quellen.bib', there: false, named: false }); eq(S.targetOf([plain, own]), { name: 'q.bib', there: true, named: false }); eq(S.targetOf([plain, { name: 'Quellen.bib', content: '', data: 'data:' }]).name, 'quellen-2.bib')
+  { const small = { name: 'quellen.bib', content: book('z', 'Z') }, got = S.handOver([tex('\\cite{a}', 'Quellen'), small], lib); eq(got.name, 'quellen.bib'); assert(got.content.startsWith(small.content)) }
   eq(S.targetOf([{ name: 'main.tex', content: '\\bibliography{eins, zwei}' }]).name, 'eins.bib'); eq(S.targetOf([tex('', '../fremd')]), null); eq(S.handOver([tex('nichts')], lib), null)
 }
 

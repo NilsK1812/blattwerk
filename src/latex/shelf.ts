@@ -1,6 +1,6 @@
 /** The library: which of its sources a project needs, and how sources go from one .bib text into another without changing anything that is there. */
 import type { FileEntry } from '../store'
-import { goodName } from '../names'
+import { goodName, sameName } from '../names'
 import { NEXT } from './bib'
 import { goodKey } from './lookup'
 import { bibIn, field, join, links, readBib, taken, usesIn, type Bib, type Entry, type Field, type Uses } from './sources'
@@ -58,8 +58,9 @@ export const shelfOf = (library: string) => { if (last?.library !== library) las
 export function targetOf(files: FileEntry[]): { name: string; there: boolean; named: boolean } | null {
   const texts = files.filter((f) => f.data === undefined && /\.(tex|ltx|sty|cls)$/i.test(f.name)).map((f) => uncomment(f.content)).join('\n')
   const asked = [...texts.matchAll(/\\(?:addbibresource\s*(?:\[[^\]]*\])?|bibliography)\s*\{([^{}]*)\}/g)].flatMap((m) => list(m[1])).map((n) => (/\.bib$/i.test(n) ? n : `${n}.bib`)).filter((n) => !/[#\\]|:\/\//.test(n))
-  const name = asked[0], own = files.find((f) => f.name === name)
-  if (name) return goodName(name) === name && own?.data === undefined ? { name, there: !!own, named: true } : null
+  // Upper and lower case: on most disks it is the same file.
+  const name = asked[0], own = name ? files.find((f) => f.name === name) ?? files.find((f) => sameName(f.name, name)) : undefined
+  if (name) return goodName(name) === name && own?.data === undefined ? { name: own?.name ?? name, there: !!own, named: true } : null
   const some = bibs(files)[0]
   if (some) return { name: some.name, there: true, named: false }
   let free = 'quellen.bib'
