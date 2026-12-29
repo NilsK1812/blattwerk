@@ -82,7 +82,7 @@
 .text figure.sub { display: inline-block; width: 46%; margin: 0 1%; vertical-align: top }
 .text figcaption { margin: .75em 0; text-align: center; line-height: var(--l) } .text figcaption b { font-weight: 500 }
 .text img { max-width: 100%; max-height: calc(var(--h) * .72); height: auto; object-fit: contain; display: inline-block; vertical-align: bottom }
-.noimg { display: inline-block; border: 1px dashed #887d81; color: #61545a; padding: 24px; font: 13px/20px "Instrument Sans Variable", sans-serif; max-width: 100%; text-indent: 0 }
+.noimg { display: inline-block; border: 1px dashed #7f8082; color: #57585a; padding: 24px; font: 13px/20px "Instrument Sans Variable", sans-serif; max-width: 100%; text-indent: 0 }
 .tablewrap { margin: .75em 0; line-height: var(--l) } .tablewrap table { border-collapse: collapse; text-align: left; hyphens: manual } .tablewrap.mid table { margin: 0 auto }
 .tablewrap p { text-align: left; hyphens: manual; text-indent: 0; margin: 0 }
 .tablewrap td { padding: 0 6pt; vertical-align: top; line-height: calc(var(--l) * var(--st)) } .tablewrap td.center { text-align: center } .tablewrap td.right { text-align: right }

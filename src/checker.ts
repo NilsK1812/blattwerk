@@ -186,7 +186,7 @@ const looks = EditorView.baseTheme({
   '.cm-card-word': { color: 'var(--danger)' }, '.cm-card-grammar': { color: 'var(--code-command)' }, '.cm-card-style': { color: 'var(--add)' },
   '.cm-card div': { display: 'flex', flexWrap: 'wrap', gap: '6px' },
   '.cm-card button': { font: 'inherit', padding: '3px 10px', borderRadius: '6px', border: '1px solid var(--field)', background: 'none', color: 'var(--text)', cursor: 'pointer' },
-  '.cm-card-fixes button': { background: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--on-accent)', fontWeight: '600' },
+  '.cm-card-fixes button': { background: 'var(--main)', borderColor: 'var(--main)', color: 'var(--on-main)', fontWeight: '600' },
   '.cm-card-more': { marginTop: '10px', paddingTop: '8px', borderTop: '1px solid var(--hair)' },
   '.cm-card-more button': { border: '0', padding: '3px 4px', textDecoration: 'underline' },
   '.cm-card button:focus-visible': { outline: '2px solid var(--accent)', outlineOffset: '2px' },

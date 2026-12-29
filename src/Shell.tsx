@@ -131,12 +131,14 @@ export const appMenus = (t: (s: string) => string, about: () => void): [string, 
   ['Help', [{ label: t('Licenses'), onPick: () => void mac!.menu('licenses') }, { label: t('About Blattwerk'), onPick: about }]],
 ] : [])
 
-export const COLORS = ['#13c965', '#366cbf', '#c0392b', '#d98e04', '#8e5bd0', '#0f9aa8']
+export const COLORS = ['#13c965', '#5a74e2', '#c0392b', '#d98e04', '#8e5bd0', '#0f9aa8']
+/** Tags of older versions have a blue that is too close to the accent. What is stored stays. */
+export const tagColor = (c: string) => (c === '#366cbf' ? COLORS[1] : c)
 export function TagDialog({ id, onClose, onDone }: { id?: string; onClose: () => void; onDone?: (id: string) => void }) {
   const t = useT()
   const { tags } = useData()
   const tag = tags.find((x) => x.id === id)
-  const [color, setColor] = useState(tag?.color ?? COLORS[tags.length % COLORS.length])
+  const [color, setColor] = useState((tag && tagColor(tag.color)) ?? COLORS[tags.length % COLORS.length])
   return (
     <AskDialog title={t(tag ? 'Edit tag' : 'New tag')} label={t('Tag name')} value={tag?.name} ok={t(tag ? 'Save' : 'Create')} onClose={onClose}
       onOk={(name) => {
@@ -169,7 +171,7 @@ function Sidebar({ at, account }: { at: string; account: Account }) {
   const many = (of: (p: Project) => boolean) => <small>{projects.filter((p) => !p.trashed && !p.archived && of(p)).length}</small>
   const tagRows = tags.map((x) => (
       <li key={x.id} className="side-tag">
-        {item(`tag-${x.id}`, x.name, <span className="dot" style={{ background: x.color }} />, `#/list/tag-${x.id}`, fresh && many((p) => p.tags.includes(x.id)))}
+        {item(`tag-${x.id}`, x.name, <span className="dot" style={{ background: tagColor(x.color) }} />, `#/list/tag-${x.id}`, fresh && many((p) => p.tags.includes(x.id)))}
         <Menu className="icon-button" label={`${t('Actions')}: ${x.name}`} items={[
           { label: t('Edit tag'), onPick: () => setDialog(x.id) },
           {
@@ -279,7 +281,7 @@ function Top({ phone, account }: { phone: boolean; account: Account }) {
   const make = useNewProject()
   const [ask, setAsk] = useState<'' | 'find' | 'about'>('')
   useFind(true, () => setAsk('find'))
-  const places: Item[] = [{ label: t('All projects'), href: '#/' }, ...VIEWS.slice(1).map((v): Item => ({ label: t(v.label), href: `#/list/${v.id}` })), { label: t('Trash'), href: '#/list/trash' }, ...tags.map((x): Item => ({ label: x.name, icon: <span className="dot" style={{ background: x.color }} />, href: `#/list/tag-${x.id}` }))]
+  const places: Item[] = [{ label: t('All projects'), href: '#/' }, ...VIEWS.slice(1).map((v): Item => ({ label: t(v.label), href: `#/list/${v.id}` })), { label: t('Trash'), href: '#/list/trash' }, ...tags.map((x): Item => ({ label: x.name, icon: <span className="dot" style={{ background: tagColor(x.color) }} />, href: `#/list/tag-${x.id}` }))]
   const tools: Item[] = [{ label: t('Library'), href: '#/library' }, { label: t('Templates'), href: '#/templates' }, { label: t('How it works'), href: '#/help' }]
   const app = appMenus(t, () => setAsk('about')), name = <><Leaf /><b>Blattwerk</b></>
   const menu: Item[] = [...(phone ? [...places, { kind: 'line' }, ...tools, { kind: 'line' }, ...account.items, ...(app.length ? [{ kind: 'line' }] : [])] as Item[] : []), ...app.map(([label, items]): Item => ({ label: t(label), sub: items }))]

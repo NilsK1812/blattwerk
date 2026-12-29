@@ -148,7 +148,7 @@ export function Preview({ result, real, notes, wrong, busy, auto, api, grow, fre
       paper.current!.querySelectorAll<HTMLElement>('[data-line]').forEach((x) => { if (x.dataset.file === file && Number(x.dataset.line) <= line && Number(x.dataset.line) >= Number(best?.dataset.line ?? 0)) best = x })
       if (!best) return
       reveal(best)
-      ;(best as HTMLElement).animate([{ backgroundColor: '#fcdfea' }, { backgroundColor: 'transparent' }], 1400)
+      ;(best as HTMLElement).animate([{ backgroundColor: '#d9ebfc' }, { backgroundColor: 'transparent' }], 1400)
     },
     where() {
       if (on) return pdf.current?.where() ?? null

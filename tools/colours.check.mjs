@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8') + readFileSync(new URL('../src/new.css', import.meta.url), 'utf8')
+const tags = [...readFileSync(new URL('../src/Shell.tsx', import.meta.url), 'utf8').match(/COLORS = \[(.*?)\]/)[1].matchAll(/'(#\w{6})'/g)]
+assert.equal(tags.length, 6)
 const block = (head) => Object.fromEntries([...css.slice(css.indexOf(head)).split('\n}')[0].matchAll(/--([\w-]+): (#[0-9a-f]{6,8});/g)].map((m) => [m[1], m[2]]))
 const dark = block(':root {'), light = { ...dark, ...block(':root[data-theme="light"] {') }
 const parts = (h) => [1, 3, 5, 7].map((i) => (h.length > i ? parseInt(h.slice(i, i + 2), 16) / 255 : 1))
@@ -18,11 +20,18 @@ for (const [mode, c] of Object.entries({ light, dark })) {
   const here = over(c.accent + (mode === 'light' ? '0f' : '17'), c.sheet), code = ['command', 'math', 'comment', 'string', 'name'].map((n) => `code-${n}`), bad = []
   const need = (min, text, ...on) => { for (const t of [text].flat()) for (const o of on) { const back = c[o] ? over(c[o], c.sheet) : o, n = con(c[t] ?? t, back); if (!(n >= min)) bad.push(`${mode}: ${t} on ${o} is ${n.toFixed(2)}, not ${min}`) } }
   need(4.5, 'text', 'sheet', 'table', 'sel', 'well', 'hover', 'select', 'note', 'note-on', 'found', here); need(4.5, 'soft', 'sheet', 'table', 'sel', 'well', 'hover', here); need(4.5, ['accent', 'danger', 'add'], 'sheet', 'table', 'hover', here)
-  need(4.5, 'on-accent', 'accent', 'press'); need(4.5, '#ffffff', 'fill'); need(4.5, ['deep-text', 'deep-soft'], 'deep', 'deep-on'); need(3, 'field', 'sheet'); need(3, ['lane-1', 'lane-2', 'lane-3', 'lane-4', 'note-edge'], 'sheet')
+  need(4.5, 'on-main', 'main', 'press'); need(4.5, 'accent', 'sel', 'well'); need(4.5, 'deep-accent', 'deep', 'deep-on'); need(4.5, '#ffffff', 'fill'); need(4.5, ['deep-text', 'deep-soft'], 'deep', 'deep-on'); need(3, 'field', 'sheet'); need(3, ['lane-1', 'lane-2', 'lane-3', 'lane-4', 'note-edge'], 'sheet')
   need(4.5, code, 'sheet', here, 'select', 'came', 'came-word', 'went', 'went-word'); need(4.5, 'text', 'came-word', 'went-word')
+  // Text selected on the marked line: the mark lies above the selection. It can still be read there, and seen beside the rest of the line.
+  const chosen = over(c.accent + (mode === 'light' ? '0f' : '17'), c.select); need(4.5, ['text', ...code], chosen)
   assert.deepEqual(bad, [])
-  // The colour of the tree is a red one too. So that nobody deletes by mistake, the two buttons lie far apart, also for eyes that see green badly.
-  for (const see of [(x) => x, weak]) assert(far(c.accent, c.fill, see) > 18, `${mode}: the main button looks like the red one (${far(c.accent, c.fill, see).toFixed(1)})`)
+  for (const see of [(x) => x, weak]) {
+    assert(far(chosen, here, see) > 12, `${mode}: selected text does not stand out on the marked line (${far(chosen, here, see).toFixed(1)})`)
+    assert(far(c.accent, c['code-command'], see) > 10, `${mode}: links look like commands (${far(c.accent, c['code-command'], see).toFixed(1)})`)
+    for (const [, tag] of tags) assert(far(c.accent, tag, see) > 8, `${mode}: the tag ${tag} looks like the accent (${far(c.accent, tag, see).toFixed(1)})`)
+  }
+  // So that nobody deletes by mistake, the two buttons lie far apart, also for eyes that see green badly.
+  for (const see of [(x) => x, weak]) assert(far(c.main, c.fill, see) > 18, `${mode}: the main button looks like the red one (${far(c.main, c.fill, see).toFixed(1)})`)
 }
 // No other colours than these: whatever is written beside the names lies on the white pages or is a shadow.
 assert(!/#(?:098842|13c965|195936|366cbf|1b222c|495365|2f3a4c)/i.test(css))

@@ -3,7 +3,7 @@ import { ArrowDownIcon, ArrowUpIcon, BookBookmarkIcon, CaretRightIcon, FilesIcon
 import { addProject, dropProjects, patchProjects, useData, useNew, usePrefs, type Project } from './store'
 import { ago, useT } from './i18n'
 import { AskDialog, Dialog, Icon, Menu, useMedia, type Item } from './ui'
-import { TagDialog, VIEWS } from './Shell'
+import { TagDialog, VIEWS, tagColor } from './Shell'
 import { mac } from './mac'
 import { Away, MoveProject, Remove, useReveal } from './Places'
 import { NewProject } from './NewProject'
@@ -95,7 +95,7 @@ export function Projects({ view }: { view: string }) {
   )
   const empty = query ? t('No projects match your search.') : t('No projects here yet.')
   const count = lang === 'de' ? `${rows.length} von ${inView.length} Projekten` : `${rows.length} of ${inView.length} projects`
-  const chips = (p: Project) => tags.filter((x) => p.tags.includes(x.id)).map((x) => <a key={x.id} className="chip" href={`#/list/tag-${x.id}`}><span className="dot" style={{ background: x.color }} />{x.name}</a>)
+  const chips = (p: Project) => tags.filter((x) => p.tags.includes(x.id)).map((x) => <a key={x.id} className="chip" href={`#/list/tag-${x.id}`}><span className="dot" style={{ background: tagColor(x.color) }} />{x.name}</a>)
   const name1 = (p: Project) => p.away ? <button type="button" className="gone" onClick={() => setAsk({ kind: 'away', p })}>{p.title}</button> : <a href={`#/project/${p.id}`}>{p.title}</a>
   const place = (p: Project) => p.place && <span className="place" title={p.place}>{p.away && <b>{t('Not available')}</b>}<bdi>{p.place}</bdi></span>
   const check = (p: Project) => <input type="checkbox" aria-label={`${t('Select')} ${p.title}`} checked={picked.includes(p.id)} onChange={(e) => setPicked((x) => (e.target.checked ? [...x, p.id] : x.filter((id) => id !== p.id)))} />
@@ -182,7 +182,7 @@ export function Projects({ view }: { view: string }) {
         <Menu className="phone-title" items={[
           { label: t('All projects'), icon: <FilesIcon size={18} />, selected: view === 'all', onPick: go('all') },
           ...VIEWS.slice(1).map((v): Item => ({ label: t(v.title), indent: true, selected: view === v.id, onPick: go(v.id) })),
-          { label: t('Tags'), indent: true, sub: [...tags.map((x): Item => ({ label: x.name, icon: <span className="dot" style={{ background: x.color }} />, onPick: go(`tag-${x.id}`) })), { label: t('New tag'), indent: true, onPick: () => setAsk({ kind: 'tag', ids: [] }) }] },
+          { label: t('Tags'), indent: true, sub: [...tags.map((x): Item => ({ label: x.name, icon: <span className="dot" style={{ background: tagColor(x.color) }} />, onPick: go(`tag-${x.id}`) })), { label: t('New tag'), indent: true, onPick: () => setAsk({ kind: 'tag', ids: [] }) }] },
           { kind: 'line' },
           { label: t('Library'), icon: <BookBookmarkIcon size={18} />, href: '#/library' },
           { label: t('Trash'), icon: <TrashIcon size={20} style={{ margin: -1 }} />, end: <CaretRightIcon size={14} weight="bold" />, onPick: go('trash') },

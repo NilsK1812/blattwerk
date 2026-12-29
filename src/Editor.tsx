@@ -482,7 +482,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
         <div className="side-head">{fold('outline', t(fresh ? 'Outline' : 'File outline'))}</div>
         {!folded.outline && (result.outline.length ? (
           <ul className="outline">
-            {result.outline.map((h, i) => <li key={i}><button type="button" title={h.text} aria-current={fresh && i === reading ? 'true' : undefined} style={{ paddingLeft: (fresh ? 12 : 34) + (h.level - 1) * 14 }} onClick={() => goto(h.file, h.line)}>{h.text}</button></li>)}
+            {result.outline.map((h, i) => <li key={i}><button type="button" title={h.text} aria-current={i === reading ? 'true' : undefined} style={{ paddingLeft: (fresh ? 12 : 34) + (h.level - 1) * 14 }} onClick={() => goto(h.file, h.line)}>{h.text}</button></li>)}
           </ul>
         ) : <p className="side-note">{t('Your sections appear here.')}</p>)}
       </section>
