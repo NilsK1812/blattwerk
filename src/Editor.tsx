@@ -13,7 +13,7 @@ import { explain, progress, type Built, type Step, type TexNote } from './tex'
 import { downloadZip, readFile } from './latex/convert'
 import { barless, keyName, mac, useCommand } from './mac'
 import { GitPanel, useGit } from './Git'
-import { CommentsPanel, howMany, useComments, ZipDialog } from './Comments'
+import { CommentsPanel, useComments, zipAsks, ZipDialog } from './Comments'
 import { LINKS, took } from './links'
 import { addMissing, COMMENTS, draftsOf, papers, place as placeOf, samePapers, type Comment, type Span } from './remarks'
 import { DefaultPlace, MoveProject, useReveal } from './Places'
@@ -260,7 +260,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
     if (state === 'failed') setShowNotes(true)
     if (state !== 'cancelled') await mac.savePdf(project.id, state === 'failed')
   }
-  const zip = () => { if (howMany([project])) setAsk({ kind: 'zip' }); else void downloadZip(project.title, [project]) }
+  const zip = () => { if (zipAsks([project], library)) setAsk({ kind: 'zip' }); else void downloadZip(project.title, [project]) }
   useEffect(() => {
     if (pdf || at) history.replaceState(null, '', `#/project/${project.id}`)
     if (pdf) void print()
@@ -694,7 +694,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
       {ask?.kind === 'grammar' && <Dialog title={t('Grammar check')} onClose={() => setAsk(null)} actions={<button className="button">OK</button>}><GrammarPanel g={grammar} tex={tex} onOpen={openFound} /></Dialog>}
       {ask?.kind === 'git' && <Dialog title="Git" onClose={() => setAsk(null)} actions={<button className="button">OK</button>}>{gitBody}</Dialog>}
       {ask?.kind === 'comments' && <Dialog title={t('Comments')} onClose={() => setAsk(null)} actions={<button type="button" className="button" onClick={() => setAsk(null)}>OK</button>}>{commentsBody}</Dialog>}
-      {ask?.kind === 'zip' && <ZipDialog list={[project]} onClose={() => setAsk(null)} onOk={(along) => void downloadZip(project.title, [project], along)} />}
+      {ask?.kind === 'zip' && <ZipDialog list={[project]} onClose={() => setAsk(null)} onTake={(_, f) => bringBack([f])} onOk={(along, list) => void downloadZip(project.title, list, along)} />}
       {ask?.kind === 'source' && <EditSource files={project.files} library={library} name={ask.file} entry={ask.entry} before={ask.before} onClose={() => setAsk(null)} onSave={(was, next) => saveSource(ask.file, was, next)}
         onNew={(source) => { if (project.files.some((f) => f.name === ask.file)) addSource(ask.file, source); else put([{ name: ask.file, content: `${source}\n` }]) }} />}
       {ask?.kind === 'zotero' && mac && <Suspense><FromZotero {...zotero(ask.file)} /></Suspense>}

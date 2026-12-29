@@ -7,7 +7,7 @@ import { book, files, mark, zotero } from './zotero.mjs'
 
 const from = (n) => fileURLToPath(new URL(n, import.meta.url))
 const { outputFiles: [{ text }] } = await build({ stdin: { contents: "export * from './latex/zotero'; export * as links from './links'; export { papers } from './remarks'; export { apply, diff } from './sync'; export { readBib } from './latex/sources'", resolveDir: from('../src') }, bundle: true, format: 'esm', platform: 'node', write: false, external: ['jszip'] })
-const { apply, below, bone, bring, compare, diff, fetchAll, formOf, found, here, links, look, nameOfFound, noOf, papers, present, readBib, rewrite, safe, settle, shelves, sourcesOf, takenFrom, whole } = await import(`data:text/javascript;base64,${Buffer.from(text).toString('base64')}`)
+const { apply, below, bone, bring, compare, diff, fetchAll, formOf, found, here, links, look, meet, nameOfFound, noOf, papers, present, readBib, rewrite, safe, settle, shelves, sourcesOf, takenFrom, whole } = await import(`data:text/javascript;base64,${Buffer.from(text).toString('base64')}`)
 
 /** The ways the app really asks, read from `way` in src-tauri/src/net.rs, so that a mistake there is found here. */
 const WAYS = Object.fromEntries([...readFileSync(from('../src-tauri/src/net.rs'), 'utf8').matchAll(/^ +\("(\w+)", (\w+)[^=]*?( if !w\.keys\.is_empty\(\))? => format!\("([^"]+)"/gm)].map(([, what, more, keys, path]) => [what + (keys ? ' keys' : more === 'Some' ? ' collection' : ''), path]))
@@ -143,6 +143,20 @@ b = await sync(much, all5.files); assert.deepEqual([b.plan.changed.length, b.pla
 let n = 0; await assert.rejects(sourcesOf(async (w) => { if (++n > 4) throw 'stopped'; return much(w) }, undefined, null), (e) => noOf(e) === 'stopped')
 // The library changes while it is read: once is tried again, always is an answer of its own
 n = 0; big.z.act = (u) => { if (++n === 3) big.z.items.push(book(6000)) }; assert.equal((await whole(much, { what: 'items' })).length, 5001); big.z.act = () => { big.z.items.push(book(7000 + n++)) }; await assert.rejects(whole(much, { what: 'items' }), (e) => noOf(e) === 'moving')
+// Into the library: what is there already is compared, and only an answer changes it. What only stands there stays.
+{
+  const l = await zotero({ user: 1, items: [book(1, { title: 'Eins', citationKey: 'eins', tags: [{ tag: 'GEHEIM' }], path: '/Users/jemand/GEHEIM.pdf', abstractNote: 'GEHEIM' }), book(2, { title: 'Zwei', citationKey: 'eina' }), book(3, { title: 'Gleich', citationKey: 'gleich' })] }), a = asker(l), all = await sourcesOf(a, undefined, null), rows = await fetchAll(a, all, 'bibtex')
+  const LIB = '% Notiz\n@string{x = {y}}\n' + `@book{eins,\n  author = {Beispiel1, Erika},\n  title = {Eins},\n  year = {1951},\n  publisher = {Alt},\n  annote = {nur hier}\n}\n`, shelf = (t) => [{ name: 'library.bib', content: t }], into = (t, answers) => bring(shelf(t), 'library.bib', all, rows, 'bibtex', [], [], answers).files.find((f) => f.name === 'library.bib').content
+  const one = nameOfFound(all.find((f) => f.title === 'Eins')), m = meet(here(shelf(LIB)), all.find((f) => f.title === 'Eins'), rows.get(all.find((f) => f.title === 'Eins').item), 'bibtex')
+  assert(m.diffs.some((d) => d.name === 'publisher' && d.here === 'Alt')); assert(!m.diffs.some((d) => d.name === 'annote' && d.there))
+  const keep = into(LIB), swap = into(LIB, new Map([[one, 'swap']])), both = into(LIB, new Map([[one, { key: 'eina' }]])), keys = (t) => readBib(t).entries.map((e) => e.key)
+  assert(keep.startsWith(LIB)); assert.deepEqual(keys(keep), ['eins', 'eina', 'gleich'])
+  assert(swap.startsWith('% Notiz\n@string{x = {y}}\n')); assert.match(swap, /annote = \{nur hier\}/); assert(!swap.includes('{Alt}')); assert.equal(keys(swap).length, 3)
+  // The shown key is the one it gets, also when another picked source would like it.
+  assert(both.startsWith(LIB)); assert.equal(keys(both).length, 4); assert.equal(readBib(both).entries.find((e) => e.key === 'eina').fields.find((f) => f.name === 'title').value, 'Eins')
+  for (const t of [keep, swap, both]) assert(!t.includes('GEHEIM'))
+  assert.equal(into(keep), keep); await l.end()
+}
 await Promise.all([s, other, mine, big].map((x) => x.end())); await assert.rejects(look(p, ask), (e) => noOf(e) === 'closed')
 assert.equal(found({ key: 'ABCDEFGH', library: { type: 'user', id: 1 }, data: { itemType: 'note' } }), null); assert.equal(takenFrom({ biblatex: '@book{a, title={x}}@book{b, title={y}}' }, 'biblatex'), null); assert.equal(present(here(project()), inside[0]), false)
 console.log(`Zotero: all fine (5,000 sources taken and compared in ${(t / 1000).toFixed(1)} s)`)

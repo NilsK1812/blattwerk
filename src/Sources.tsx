@@ -43,8 +43,9 @@ type By = 'who' | 'title' | 'year'
 type Line = { e: Entry; why?: undefined } | { why: string; e?: undefined }
 
 /** The sources of a .bib file. It only shows them in another order; a click opens one. */
-export function Sources({ files, library, name, onOpen, onNew, onAdd, onZotero, onText, onUndo, onRedo }: {
-  files: FileEntry[]; library: string; name: string; onOpen: (e: Entry, before: Entry[]) => void; onNew: () => void; onAdd?: () => void; onZotero: (what: 'zotero' | 'compare') => void
+export function Sources({ files, library, name, shelf = false, onOpen, onNew, onAdd, onZotero, onPaste, onText, onUndo, onRedo }: {
+  files: FileEntry[]; library: string; name: string; /** It is the library, which no text belongs to. */ shelf?: boolean
+  onOpen: (e: Entry, before: Entry[]) => void; onNew: () => void; onAdd?: () => void; onZotero?: (what: 'zotero' | 'compare') => void; onPaste?: () => void
   /** Goes to a line of the text. */
   onText: (line: number) => void; onUndo: () => void; onRedo: () => void
 }) {
@@ -73,7 +74,7 @@ export function Sources({ files, library, name, onOpen, onNew, onAdd, onZotero, 
   const { box, sel, setSel, from, to, keys, reset, onScroll } = useRows(lines.length, HIGH, open)
   useEffect(reset, [want, show, sort])
   const count = (f: (r: ReturnType<typeof row>) => unknown) => bib.entries.filter((e) => f(row(e))).length, num = (n: number) => n.toLocaleString(lang)
-  const chips: [Show, string][] = [['all', `${t('All')} ${num(bib.entries.length)}`], ['twice', `${t('Duplicate')} ${num(count((r) => r.twice))}`], ['lack', `${t('Incomplete')} ${num(count((r) => r.lack.length))}`], ['loose', uses.doubt ? t('Not cited') : `${t('Not cited')} ${num(count((r) => r.loose))}`]]
+  const chips: [Show, string][] = [['all', `${t('All')} ${num(bib.entries.length)}`], ['twice', `${t('Duplicate')} ${num(count((r) => r.twice))}`], ['lack', `${t('Incomplete')} ${num(count((r) => r.lack.length))}`], ...(shelf ? [] : [['loose', uses.doubt ? t('Not cited') : `${t('Not cited')} ${num(count((r) => r.loose))}`]] as [Show, string][])]
   const active = lines[sel] ? `source-${sel}` : undefined, zotero = linked(files), create = () => { setTyped(''); setShow('all'); onNew() }
   return (
     <div className="code bib" onKeyDown={(e) => {
@@ -84,9 +85,10 @@ export function Sources({ files, library, name, onOpen, onNew, onAdd, onZotero, 
         <label className="past-find"><Icon name="search" size={18} />
           <input value={typed} spellCheck={false} autoComplete="off" role="combobox" aria-expanded aria-controls="bib-list" aria-activedescendant={active} aria-label={t('Search sources')} placeholder={t('Search sources')} onChange={(e) => setTyped(e.target.value)} />
           {typed && <button type="button" className="icon-button" aria-label={t('Clear search')} onClick={(e) => { setTyped(''); e.currentTarget.closest('label')!.querySelector('input')!.focus() }}><Icon name="close" size={18} /></button>}</label>
-        {!onAdd ? <button type="button" className="button plain" onClick={create}>{t('New source')}</button> : (
-          <Menu className="button plain" place="right" items={[{ label: t('By hand'), note: t('Fill in yourself'), onPick: create }, { label: t('By DOI or ISBN'), note: t('The details come from a catalogue'), onPick: onAdd }, { label: `${t('From Zotero')}…`, note: t('Single sources or a whole collection'), onPick: () => onZotero('zotero') },
-            ...(zotero.any || zotero.broken ? [{ kind: 'line' as const }, { label: `${t('Compare with Zotero')}…`, note: (lang === 'de' ? `${many(zotero.count, 'Quelle kommt', 'Quellen kommen')} aus Zotero` : `${many(zotero.count, 'source comes', 'sources come')} from Zotero`), onPick: () => onZotero('compare') }] : [])]}>{t('Add')}<Icon name="chevron" size={14} /></Menu>)}
+        {!onAdd && !onPaste ? <button type="button" className="button plain" onClick={create}>{t('New source')}</button> : (
+          <Menu className={shelf ? 'button' : 'button plain'} place="right" items={[{ label: t('By hand'), note: t('Fill in yourself'), onPick: create }, ...(onAdd ? [{ label: t('By DOI or ISBN'), note: t('The details come from a catalogue'), onPick: onAdd }] : []), ...(onZotero ? [{ label: `${t('From Zotero')}…`, note: t('Single sources or a whole collection'), onPick: () => onZotero('zotero') }] : []),
+            ...(onPaste ? [{ label: t('Paste BibTeX'), note: t('Text from somewhere else'), onPick: onPaste }] : []),
+            ...(onZotero && (zotero.any || zotero.broken) ? [{ kind: 'line' as const }, { label: `${t('Compare with Zotero')}…`, note: (lang === 'de' ? `${many(zotero.count, 'Quelle kommt', 'Quellen kommen')} aus Zotero` : `${many(zotero.count, 'source comes', 'sources come')} from Zotero`), onPick: () => onZotero('compare') }] : [])]}>{t('Add')}<Icon name="chevron" size={14} /></Menu>)}
         <div className="bib-chips" role="group" aria-label={t('Show')}>{chips.map(([id, name]) => <button key={id} type="button" aria-pressed={show === id} onClick={() => setShow(id)}>{name}</button>)}</div>
       </div>
       {text !== null && bib.broken.length > 0 && <p className="bib-broken" role="status">{t('Blattwerk can’t read these places for certain and leaves them alone:')} {bib.broken.slice(0, 5).map((at) => lineAt(text, at)).map((n) => <button key={n} type="button" className="text-button" onClick={() => onText(n)}>{t('Line')} {n}</button>)}{bib.broken.length > 5 && ' …'}</p>}
@@ -119,11 +121,14 @@ export function Sources({ files, library, name, onOpen, onNew, onAdd, onZotero, 
 const slots = (e: Entry | null) => { const seen = new Map<string, number>(); return new Map((e?.fields ?? []).map((f, i): [string, { f: Field; i: number }] => { const n = seen.get(f.name) ?? 0; seen.set(f.name, n + 1); return [n ? `${f.name} ${n + 1}` : f.name, { f, i }] })) }
 const read = (s?: { f: Field }) => (s?.f.value ?? '').replace(/\r\n/g, '\n')
 
+const Copy = ({ text }: { text: string }) => { const t = useT(), [done, setDone] = useState(false); return <button type="button" className="text-button" onClick={() => navigator.clipboard?.writeText(text).then(() => setDone(true), () => {})}>{t(done ? 'Copied' : 'Copy citation')}</button> }
 /** One source with all its fields, or a new one. What was typed stays, whatever happens to the file in the meantime. */
-export function EditSource({ files, library, name, entry: given, before, onSave, onNew, onClose }: {
+export function EditSource({ files, library, name, entry: given, before, users, onSave, onNew, onClose }: {
   files: FileEntry[]; library: string; name: string; entry: Entry | null; before: Entry[]
-  /** Exchanges the text of the file, but only if it is still the one that was shown. */
-  onSave: (was: string, next: string) => boolean
+  /** Only in the library: the projects that need a source from there. */
+  users?: (e: Entry) => string[]
+  /** Exchanges the text of the file, but only if it is still the one that was shown. `gone` was deleted. */
+  onSave: (was: string, next: string, gone?: Entry) => boolean
   onNew: (source: string) => void; onClose: () => void
 }) {
   const t = useT(), { text, bib, uses, by, known, find } = useBib(files, library, name)
@@ -142,8 +147,9 @@ export function EditSource({ files, library, name, entry: given, before, onSave,
   const clash = (n: string) => !!now && typed[n] !== undefined && read(is.get(n)) !== read(was.get(n)) && typed[n] !== read(is.get(n))
   const type = (n: string, v: string) => { setBad(''); setTyped(({ [n]: _, ...rest }) => (v === there(n) ? rest : { ...rest, [n]: v })) }
   const lack = now ? missing(now, find) : [], clashes = all.filter(clash), wrong = all.filter((n) => typed[n] !== undefined && !goodValue(typed[n]))
-  const use = useOf(now ?? entry, uses, by), others = [...new Set(use.by.map((x) => x.key))]
-  const locked = !now ? '' : use.times ? t(use.times === 1 ? 'The text uses it once, so it stays as it is.' : 'The text uses it $ times, so it stays as it is.').replace('$', String(use.times))
+  const alone = !!now && bib.entries.filter((e) => e.key === now.key).length < 2, needing = useMemo(() => (users && now ? users(now) : []), [now?.raw, now?.at, bib])
+  const use = users ? { times: 0, by: by.get(entry.key) ?? [], sure: true } : useOf(now ?? entry, uses, by), others = [...new Set(use.by.map((x) => x.key))]
+  const locked = !now ? '' : needing.length ? t('These projects need it, so it stays as it is: $').replace('$', () => needing.join(', ')) : use.times ? t(use.times === 1 ? 'The text uses it once, so it stays as it is.' : 'The text uses it $ times, so it stays as it is.').replace('$', String(use.times))
     : others.length ? t('Other sources refer to it, so it stays as it is: $').replace('$', () => others.join(', ')) : !use.sure ? `${t('It is not certain whether the text uses it, so it can only be changed there.')} ${doubt(t, uses)}` : ''
   const shut = useMemo(() => (given ? null : taken(text ?? '', known.keys())), [text, known])
   const key = own ?? makeKey({ type: sort, fields: { author: value('author'), editor: value('editor'), title: value('title'), year: /\d{4}/.exec(value('year'))?.[0] ?? '' } }, shut!)
@@ -154,12 +160,13 @@ export function EditSource({ files, library, name, entry: given, before, onSave,
     return { key: now && locked ? e.key : fresh, old, fresh: made }
   }
   const HOW = 'This could not be changed without touching something else. Please change it in the text.'
-  const put = (next: string | null) => { if (next === null) setBad(HOW); else if (next === text || onSave(text!, next)) onClose() }
+  const put = (next: string | null, gone?: Entry) => { if (next === null) setBad(HOW); else if (next === text || onSave(text!, next, gone)) onClose() }
+  const drop = () => { setBad(''); if (users && !(alone && (needing.length || others.length))) put(remove(text!, now!), now!); else setSure(true) }
   const submit = () => {
-    if (sure && now) return put(remove(text!, now))
+    if (sure && now) return put(remove(text!, now), now)
     if (wrong.length || badKey || empty) return
     if (now) return put(change(text!, now, plan(now, is)))
-    const alone = readBib(entry.raw).entries[0], next = change(entry.raw, alone, plan(alone, was))
+    const bare = readBib(entry.raw).entries[0], next = change(entry.raw, bare, plan(bare, was))
     if (next === null) setBad(HOW); else { onNew(next); onClose() }
   }
   const gone = given && !now && <p className="warning" role="alert">{t('This source is no longer in the file, or its place can’t be read for certain any more. What you typed is still here, and you can add it as a new source.')}</p>
@@ -169,10 +176,11 @@ export function EditSource({ files, library, name, entry: given, before, onSave,
       actions={<><button type="button" className="button plain" autoFocus onClick={() => setSure(false)}>{t('Back')}</button><button className="button danger">{t('Delete')}</button></>}>
       {news}
       <ul className="names"><li>{plain(field(now, 'title')) || now.key} (<code>{now.key}</code>)</li></ul>
-      {bib.entries.filter((e) => e.key === now.key).length > 1 ? <p>{t('Another source with the same key stays.')}</p> : <>
+      {needing.length > 0 && <><p className="warning">{t('These projects need it from the library. It would be missing in their bibliography:')}</p><ul className="names">{needing.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
+      {!alone ? <p>{t('Another source with the same key stays.')}</p> : <>
         {use.times > 0 && <p className="warning">{t(use.times === 1 ? 'The text uses it once. LaTeX will not find it there any more.' : 'The text uses it $ times. LaTeX will not find it there any more.').replace('$', String(use.times))}</p>}
         {others.length > 0 && <p className="warning">{t('Other sources refer to it: $').replace('$', () => others.join(', '))}</p>}
-        {!use.times && (use.sure ? !others.length && <p>{t(uses.all ? 'The text does not name it, but \\nocite{*} takes it into the bibliography.' : 'The text does not cite it.')}</p> : <p className="warning">{t('It is not certain whether the text uses it.')} {doubt(t, uses)}</p>)}
+        {!use.times && !users && (use.sure ? !others.length && <p>{t(uses.all ? 'The text does not name it, but \\nocite{*} takes it into the bibliography.' : 'The text does not cite it.')}</p> : <p className="warning">{t('It is not certain whether the text uses it.')} {doubt(t, uses)}</p>)}
       </>}
       <p>{t('Undo brings it back.')}</p>
       {bad && <p className="error" role="alert">{t(bad)}</p>}
@@ -180,7 +188,7 @@ export function EditSource({ files, library, name, entry: given, before, onSave,
   )
   return (
     <Dialog key="edit" title={t(given ? 'Edit source' : 'New source')} onClose={onClose} onSubmit={submit}
-      actions={<>{now && <button type="button" className="button plain bib-gone" onClick={() => { setBad(''); setSure(true) }}>{t('Delete source')}</button>}
+      actions={<>{now && <button type="button" className="button plain bib-gone" onClick={drop}>{t('Delete source')}</button>}
         <button type="button" className="button plain" onClick={onClose}>{t('Cancel')}</button><button className="button" disabled={wrong.length > 0 || !!badKey || empty}>{t(!given ? 'Add' : !now ? 'Add as a new source' : clashes.length ? 'Use what I typed' : 'Apply')}</button></>}>
       {gone}{news}
       {given ? <p className="hint bib-kind">{kind(t, entry.type)}</p> : <label className="field bib-kind">{t('Kind')}<select value={sort} onChange={(e) => setSort(e.target.value)}>{Object.keys(NEW).map((n) => <option key={n} value={n}>{kind(t, n)}</option>)}</select></label>}
@@ -201,9 +209,35 @@ export function EditSource({ files, library, name, entry: given, before, onSave,
         })}
         <div className="bib-field" data-wide data-no={!!badKey || undefined}>
           <label className="field">{t('Key for \\cite')}<input spellCheck={false} readOnly={!!locked} value={now && locked ? now.key : key} onChange={(e) => { setBad(''); setKey(e.target.value) }} /></label>
+          {users && now && <Copy text={`\\cite{${now.key}}`} />}
           {locked && <small>{locked}</small>}{badKey && <small role="alert">{t(badKey)}</small>}
         </div>
       </div>
+      {bad && <p className="error" role="alert">{t(bad)}</p>}
+    </Dialog>
+  )
+}
+
+export type Answer = 'keep' | 'swap' | 'both'
+export interface Clash { id: string; title: string; key: string; /** Said when it is not the same work. */ other?: string; free: string; /** The one that is there can be exchanged. */ can: boolean; rows: { name: string; was: string; now: string }[]; fixed?: boolean }
+/** Whatever is there already, next to what would come. Nothing is exchanged before the person says so. */
+export function Clashes({ list, from, rest, bad, onOk, onClose }: { list: Clash[]; from: 'paste' | 'zotero'; rest: string; bad?: string; onOk: (answers: Map<string, Answer>) => void; onClose: () => void }) {
+  const t = useT(), [said, setSaid] = useState(new Map<string, Answer>()), [most, setMost] = useState(100)
+  const of = (c: Clash) => said.get(c.id) ?? (c.other ? 'both' : 'keep'), show = (v: string) => plain(v) || v
+  return (
+    <Dialog key="clash" title={t('Already in the library')} onClose={onClose} onSubmit={() => onOk(new Map(list.map((c) => [c.id, of(c)])))}
+      actions={<>{rest && <span className="zot-say">{rest}</span>}<button type="button" className="button plain" onClick={onClose}>{t('Cancel')}</button><button className="button">{t('Take over')}</button></>}>
+      <ul className="clash">{list.slice(0, most).map((c) => { const now = of(c); return (
+        <li key={c.id}><h3>{c.title} <code>{c.key}</code></h3>
+          {c.other && <p>{t('Another source has the same key here: $').replace('$', () => c.other!)}</p>}
+          {(!c.other || now === 'swap') && <table><thead><tr><th scope="col" aria-label={t('Field')} /><th scope="col">{t('In the library')}</th><th scope="col">{t(from === 'zotero' ? 'In Zotero' : 'Pasted')}</th></tr></thead>
+            <tbody>{c.rows.map((r) => <tr key={r.name}><th scope="row">{r.name === '@' ? t('Kind') : label(t, r.name)}</th><td>{r.name === '@' ? kind(t, r.was) : show(r.was) || '–'}</td><td>{r.name === '@' ? <ins>{kind(t, r.now)}</ins> : r.now ? <ins>{show(r.now)}</ins> : <em>{t('would be dropped')}</em>}</td></tr>)}</tbody></table>}
+          <div className="clash-say" role="radiogroup" aria-label={c.title}>{([['keep', c.other ? 'Do not take over' : 'Keep it as it is'], ...(c.can ? [['swap', c.other ? 'Replace' : from === 'zotero' ? 'Take the details from Zotero' : 'Take the pasted one']] : []), ['both', 'Take both']] as [Answer, string][]).map(([a, text]) => (
+            <label key={a}><input type="radio" name={`clash ${c.id}`} checked={now === a} onChange={() => setSaid(new Map(said).set(c.id, a))} />{t(text)}{a === 'both' && <>, {t('the new one as')} <code>{c.free}</code></>}</label>))}</div>
+          {c.fixed && <small>{t('Made of an abbreviation or of several pieces. It can only be changed in the text.')}</small>}
+        </li>) })}</ul>
+      {list.length > most && <button type="button" className="text-button" onClick={() => setMost(most + 500)}>{t('Show more')}</button>}
+      {from === 'zotero' && <p className="hint">{t('Fields that only stand in the library always stay.')}</p>}
       {bad && <p className="error" role="alert">{t(bad)}</p>}
     </Dialog>
   )

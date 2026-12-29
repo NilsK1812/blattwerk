@@ -1,13 +1,9 @@
-import { useMemo, useState } from 'react'
-import { addProject, update, useData } from './store'
+import { useState } from 'react'
+import { addProject } from './store'
 import { templates } from './seed'
 import { useT } from './i18n'
-import { parseBib, plain, shortAuthor, year } from './latex/bib'
-import { Dialog, Icon } from './ui'
 import { Create } from './Places'
-import { mac, useCommand } from './mac'
-import { Lookup } from './Lookup'
-import { join } from './latex/sources'
+import { mac } from './mac'
 
 export function Templates() {
   const t = useT()
@@ -30,58 +26,10 @@ export function Templates() {
   )
 }
 
-export function Library() {
-  const t = useT()
-  const { library } = useData()
-  const [open, setOpen] = useState(false)
-  const [text, setText] = useState('')
-  const [bad, setBad] = useState(false)
-  const [copied, setCopied] = useState('')
-  const [asking, setAsking] = useState(false)
-  useCommand('lookup', () => setAsking(true))
-  const entries = useMemo(() => parseBib(library), [library])
-  const add = () => {
-    const fresh = parseBib(text)
-    if (!fresh.length) return setBad(true)
-    const keys = new Set(fresh.map((e) => e.key))
-    update((d) => ({ ...d, library: [...parseBib(d.library).filter((e) => !keys.has(e.key)), ...fresh].map((e) => e.raw).join('\n\n') }))
-    setOpen(false); setText('')
-  }
-  return (
-    <>
-      <div className="head"><h1>{t('Library')}</h1>{mac && <button type="button" className="button plain" onClick={() => setAsking(true)}>{t('By DOI or ISBN')}</button>}<button type="button" className="button" onClick={() => { setBad(false); setOpen(true) }}>{t('Add sources')}</button></div>
-      <p className="lead">{t('Sources you keep here can be cited by key in every project.')}</p>
-      <div className="card">
-        {entries.length ? (
-          <ul className="sources">
-            {entries.map((e) => (
-              <li key={e.key}>
-                <div><b>{plain(e.fields.title ?? e.key)}</b><span>{plain(shortAuthor(e))}, {year(e)} · <code>{e.key}</code></span></div>
-                <button type="button" className="button plain" onClick={() => navigator.clipboard?.writeText(`\\cite{${e.key}}`).then(() => setCopied(e.key), () => {})}>{t(copied === e.key ? 'Copied' : 'Copy citation')}</button>
-                <button type="button" className="icon-button" aria-label={`${t('Delete')}: ${e.key}`} onClick={() => update((d) => ({ ...d, library: parseBib(d.library).filter((x) => x.key !== e.key).map((x) => x.raw).join('\n\n') }))}><Icon name="close" /></button>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="empty">{t('Your library is empty.')}</p>}
-      </div>
-      {asking && mac && <Lookup targets={[{ id: '', name: t('Library'), text: library }]} onAdd={(_, entry) => update((d) => ({ ...d, library: join(d.library, entry) }))} onClose={() => setAsking(false)} />}
-      {open && (
-        <Dialog title={t('Add sources')} onClose={() => setOpen(false)} onSubmit={add}
-          actions={<><button type="button" className="button plain" onClick={() => setOpen(false)}>{t('Cancel')}</button><button className="button" disabled={!text.trim()}>{t('Save')}</button></>}>
-          <label className="field">{t('Paste BibTeX entries')}
-            <textarea autoFocus rows={9} spellCheck={false} value={text} onChange={(e) => { setText(e.target.value); setBad(false) }} placeholder={'@book{key2024,\n  author = {…},\n  title = {…},\n  year = {2024}\n}'} />
-          </label>
-          {bad && <p className="error" role="alert">{t('No BibTeX entry found in this text.')}</p>}
-        </Dialog>
-      )}
-    </>
-  )
-}
-
 const HELP: [string, string][] = [
   ['Start', 'Create a blank project, pick a template, or import a .zip, Word or Markdown file with “New project”.'],
   ['Write', 'Open a project to see its files on the left, the code in the middle and the finished pages on the right. The pages follow while you type; “Recompile” refreshes them at once.'],
-  ['Sources', 'Keep BibTeX entries in the library and cite them by key in every project. A .bib file of a project opens as a table: sort it by a click on a column, search it, and see what is there twice, incomplete or not cited. A click on a source edits it; everything else in the file stays as it is. “New source” adds one by hand, for example a website without a DOI. “Text” at the top shows the file itself.'],
+  ['Sources', 'Keep sources in the library and cite them by key in every project. Before you hand a project on, Blattwerk offers to put the ones it needs into its .bib file. The library and every .bib file open as a table: sort it by a click on a column, search it, and see what is there twice, incomplete or not cited. A click on a source edits it; everything else in the file stays as it is. “New source” adds one by hand, for example a website without a DOI. “Text” at the top shows the file itself.'],
   ['Suggestions', 'After \\cite{ you see your sources with author, year and title, after \\ref{ all labels, and after \\includegraphics{ or \\input{ the matching files. Just keep typing to search. Your own commands are suggested as well.'],
   ['Pictures', 'Paste a picture with ⌘V or Ctrl+V, or drag it into the text. It is stored in the folder “images”, and the code for it is written for you.'],
   ['Words', 'The number above the text shows the words of the whole document. Click it to see them per chapter and to set a goal.'],

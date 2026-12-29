@@ -47,12 +47,12 @@ function useAccountMenu() {
 function Settings({ onClose }: { onClose: () => void }) {
   const t = useT()
   const p = usePrefs(), fresh = useNew()
-  const [name, setName] = useState(p.name)
+  const [name, setName] = useState(p.name === 'Your name' ? '' : p.name)
   const [mail, setMail] = useState(p.mail)
   return (
     <Dialog title={t('Account settings')} onClose={onClose} onSubmit={() => { setPrefs({ name: name.trim() || p.name, mail: mail.trim() }); onClose() }}
       actions={<><button type="button" className="button plain" onClick={onClose}>{t('Cancel')}</button><button className="button">{t('Save')}</button></>}>
-      <label className="field">{t('Display name')}<input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="field">{t('Display name')}<input autoFocus value={name} placeholder={t('Your name')} onChange={(e) => setName(e.target.value)} /></label>
       <label className="field">{t('Email')}<input type="email" value={mail} onChange={(e) => setMail(e.target.value)} /></label>
       <p className="hint">{t('Both are only shown in the menu and stay in this browser.')}</p>
       <LookSetting />
@@ -254,7 +254,7 @@ function Sidebar({ at, account }: { at: string; account: Account }) {
       </div></nav>
       <nav className="side-bottom" aria-label={t('Account')}>
         <div className="side-account">
-          <Menu className="side-item" place="side" items={account.items}><UserCircleIcon size={18} /><span>{name}</span><DotsThreeVerticalIcon size={18} /></Menu>
+          <Menu className="side-item" place="side" items={account.items}><UserCircleIcon size={18} /><span>{name === 'Your name' ? t(name) : name}</span><DotsThreeVerticalIcon size={18} /></Menu>
         </div>
         <div className="side-tools">
           <Menu className="side-help" place="above" label={t('Help')} items={[{ label: t('How it works'), href: '#/help' }, { label: t('Templates'), href: '#/templates' }]}><QuestionIcon size={18} /></Menu>

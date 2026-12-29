@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { patchProjects, uid, usePrefs, useTurn, type Project } from './store'
+import { getData, patchProjects, uid, useData, usePrefs, useTurn, type FileEntry, type Project } from './store'
 import { useT } from './i18n'
 import { Dialog, Icon, Menu } from './ui'
 import { anchor, ASIDE, COMMENTS, commentsIn, draftsOf, forgetPlace, keepDrafts, place, write, type Comment, type Draft, type Span } from './remarks'
 import { LINKS } from './links'
 import { many, when } from './Git'
+import { countOf, intoSay, lacking, Lacks, lackSay } from './Share'
 
 type Picked = { text: string; from: number; to: number } | null
 /** Everything that has to stay while another panel is shown. */
@@ -94,16 +95,30 @@ export function CommentsPanel({ k, project, onGoto, onStart, picked }: { k: Comm
   )
 }
 
-/** Asks whether comments go along. Without any, nothing has to be asked. */
-export function ZipDialog({ list, onOk, onClose }: { list: Project[]; onOk: (comments: boolean) => void; onClose: () => void }) {
-  const t = useT(), de = usePrefs().lang === 'de', [along, setAlong] = useState(false), n = howMany(list)
+/** Asks whether comments go along, and whether sources from the library do. Without any, nothing has to be asked. */
+export function ZipDialog({ list, onTake, onOk, onClose }: { list: Project[]; onTake: (p: Project, f: FileEntry) => void; onOk: (comments: boolean, list: Project[]) => void; onClose: () => void }) {
+  const t = useT(), de = usePrefs().lang === 'de', { library } = useData(), [along, setAlong] = useState(false), n = howMany(list), [lacks] = useState(() => lacking(list, library)), [into, setInto] = useState(true), can = lacks.some((l) => l.file)
+  const submit = () => {
+    // What is there now counts, not what was there when the window was opened.
+    const { projects, library } = getData(), now = list.map((p) => projects.find((x) => x.id === p.id) ?? p), fresh = new Map(into ? lacking(now, library).flatMap((l) => (l.file ? [[l.p.id, l.file] as const] : [])) : [])
+    for (const p of now) { const f = fresh.get(p.id); if (f) onTake(p, f) }
+    onOk(along, now.map((p) => { const f = fresh.get(p.id); return f ? { ...p, files: withFile(p.files, f) } : p })); onClose()
+  }
   return (
-    <Dialog title={t('Download .zip file')} onClose={onClose} onSubmit={() => { onOk(along); onClose() }} actions={<><button type="button" className="button plain" onClick={onClose}>{t('Cancel')}</button><button className="button">{t('Download')}</button></>}>
-      <p className="git-gap">{de ? `Hier ${n === 1 ? 'gibt es einen Kommentar' : `gibt es ${n} Kommentare`}. Wer die .zip-Datei bekommt, kann mitgenommene Kommentare lesen.` : `There ${n === 1 ? 'is one comment' : `are ${n} comments`}. Whoever gets the .zip file can read the comments that go along.`}</p>
-      <label className="remarks-along"><input type="checkbox" checked={along} onChange={(e) => setAlong(e.target.checked)} />{t('Take the comments along')}</label>
+    <Dialog title={t('Download .zip file')} onClose={onClose} onSubmit={submit} actions={<><button type="button" className="button plain" onClick={onClose}>{t('Cancel')}</button><button className="button">{t('Download')}</button></>}>
+      {lacks.length > 0 && <div className="lacks">
+        <p>{lackSay(countOf(lacks), de)} {t('Whoever gets the .zip file does not have them otherwise:')}</p>
+        <Lacks lacks={lacks} />
+        {can && <label className="remarks-along"><input type="checkbox" checked={into} onChange={(e) => setInto(e.target.checked)} /><span>{intoSay(lacks, de)}<small>{t('After that they also stand in the project. In the library they stay.')}</small></span></label>}
+      </div>}
+      {n > 0 && <><p className="git-gap">{de ? `Hier ${n === 1 ? 'gibt es einen Kommentar' : `gibt es ${n} Kommentare`}. Wer die .zip-Datei bekommt, kann mitgenommene Kommentare lesen.` : `There ${n === 1 ? 'is one comment' : `are ${n} comments`}. Whoever gets the .zip file can read the comments that go along.`}</p>
+        <label className="remarks-along"><input type="checkbox" checked={along} onChange={(e) => setAlong(e.target.checked)} />{t('Take the comments along')}</label></>}
     </Dialog>
   )
 }
+export const withFile = (files: FileEntry[], f: FileEntry) => (files.some((x) => x.name === f.name) ? files.map((x) => (x.name === f.name ? f : x)) : [...files, f])
+/** Whether there is anything to ask before a .zip file is made. */
+export const zipAsks = (list: Project[], library: string) => howMany(list) > 0 || lacking(list, library).length > 0
 /** A damaged file counts too: there may be words in it. */
 export const howMany = (list: Project[]) => list.reduce((n, p) => { const { list, other, broken } = commentsIn(p.files); return n + (list.length || (other.length || broken || p.files.some((f) => ASIDE.test(f.name)) ? 1 : 0)) }, 0)
 export const nameOf = (t: (s: string) => string, file: string) => (file === COMMENTS ? t('Comments') : file === LINKS ? t('Marks of Zotero') : file)

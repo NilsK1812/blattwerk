@@ -26,7 +26,8 @@ import { useMedia } from './ui'
 import { Shell, VIEWS } from './Shell'
 import { Conflict } from './Conflict'
 import { Projects } from './Projects'
-import { Help, Library, Templates } from './Pages'
+import { Library } from './Library'
+import { Help, Templates } from './Pages'
 
 const Editor = lazy(() => import('./Editor'))
 

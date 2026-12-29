@@ -240,23 +240,36 @@ export async function fetchAll(ask: Ask, list: Found[], form: Form, step?: (have
 }
 
 export interface Brought { files: FileEntry[]; count: number; /** Entries that could not be read. */ left: Found[]; /** Entries with a value that was left out. */ less: Found[] }
-/** Puts sources into a .bib file. What is there already is not taken a second time. Null when the file can not be changed for certain. */
-export function bring(files: FileEntry[], bib: string, picked: Found[], rows: Map<string, Row>, form: Form, library: Iterable<string>, more: Line[] = []): Brought | null {
+/** A source that is there already, and where Zotero says something else. Null when it is not there, `diffs` is missing when Zotero can not be read for certain. */
+export interface Met { f: Found; e: Entry; diffs?: Diff[] }
+export function meet(h: Here, f: Found, row: Row | undefined, form: Form): Met | null {
+  const s = h.find(f), x = row ? takenFrom(row, form) : null
+  return s ? { f, e: s.e, diffs: x ? diffs(s.e, { type: 'source', lib: f.lib, item: f.item }, x) : undefined } : null
+}
+/** Puts sources into a .bib file. What is there already is not taken a second time, unless `answers` says so: `swap` takes over the values of Zotero, `key` a second source under that key. Null when the file can not be changed for certain. */
+export function bring(files: FileEntry[], bib: string, picked: Found[], rows: Map<string, Row>, form: Form, library: Iterable<string>, more: Line[] = [], answers = new Map<string, 'keep' | 'swap' | { key: string }>()): Brought | null {
   const src = files.find((f) => f.name === bib)?.content
   if (src === undefined) return null
-  const h = here(files), used = taken(bibs(files).map((b) => b.text).join('\n'), [...h.spots.map((s) => s.e.key), ...library]), fresh: string[] = [], lines = [...more], left: Found[] = [], less: Found[] = []
+  const h = here(files), used = taken(bibs(files).map((b) => b.text).join('\n'), [...h.spots.map((s) => s.e.key), ...library]), fresh: string[] = [], edits: Edit[] = [], kept = new Set([...answers.values()].flatMap((a) => (typeof a === 'object' ? [a.key.toLowerCase()] : []))), lines = [...more], left: Found[] = [], less: Found[] = []
   for (const f of picked) {
-    if (present(h, f)) continue
-    const row = rows.get(f.item), x = row ? takenFrom(row, form) : null
+    const answer = answers.get(nameOfFound(f)), row = rows.get(f.item)
+    if (answer === 'swap') {
+      const m = meet(h, f, row, form), typed: Typed = { old: new Map(), fresh: new Map() }
+      for (const d of m?.diffs ?? []) if (!d.fixed) { if (d.at >= 0) typed.old.set(d.at, d.there); else typed.fresh.set(d.name, d.there) }
+      if (m && typed.old.size + typed.fresh.size) edits.push({ e: m.e, typed })
+    }
+    const second = typeof answer === 'object' ? answer.key : undefined
+    if (!second && present(h, f)) continue
+    const x = row ? takenFrom(row, form) : null
     if (!x) { left.push(f); continue }
     if (x.refused.length) less.push(f)
     // A source that was in the project before gets the key the text still has.
-    const key = [linkOf(h, f)?.key, f.key].find((k) => k && goodKey(k) && !used.has(k.toLowerCase())) ?? makeKey({ type: x.type, fields: { author: f.author, title: f.title, year: f.year } }, used)
+    const key = (second && !used.has(second.toLowerCase()) ? second : [linkOf(h, f)?.key, f.key].find((k) => k && goodKey(k) && !used.has(k.toLowerCase()) && !kept.has(k.toLowerCase()))) ?? makeKey({ type: x.type, fields: { author: f.author, title: f.title, year: f.year } }, used)
     used.add(key.toLowerCase()); fresh.push(entryText(key, x))
     lines.push({ type: 'source', lib: f.lib, item: f.item, key, form, values: x.values })
   }
-  const text = fresh.length ? rewrite(src, [], fresh) : src
-  return text === null ? null : { files: over(put(files, bib, text), lines), count: fresh.length, left, less }
+  const text = fresh.length + edits.length ? rewrite(src, edits, fresh) : src
+  return text === null ? null : { files: over(put(files, bib, text), lines), count: fresh.length + edits.length, left, less }
 }
 
 // ---- Comparing

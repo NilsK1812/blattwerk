@@ -321,12 +321,6 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; border: 1px solid var(--
 .thumb.example i:nth-child(3) { height: 26px; background: #d5ebdf }
 .thumb.homework i:nth-child(3) { width: 50%; justify-self: center; background: #366cbf }
 .help { margin: 0; padding: 4px 16px } .help > div { padding: 12px 0; max-width: 80ch } .help > div + div { border-top: 1px solid var(--line) } .help dt { font-weight: 600 } .help dd { margin: 4px 0 0; color: var(--text-soft) }
-.sources li { display: flex; align-items: center; gap: 12px; padding: 10px 8px }
-.sources li + li { border-top: 1px solid var(--line) }
-.sources div { flex: 1; min-width: 0; overflow-wrap: anywhere }
-.sources div > * { display: block }
-.sources span { color: var(--text-soft) }
-.sources code { font: 12px "DM Mono", monospace }
 
 /* Editor, measured from the picture of the original */
 .editor { height: 100%; display: flex; flex-direction: column; background: var(--desk); --desk: #2f3a4b; --split: #495365 }
@@ -580,5 +574,13 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; border: 1px solid var(--
 .zot-sync { font-size: 14px; line-height: 20px } .zot-sync h3 { display: inline-block; margin: 16px 12px 4px 0; font-size: 14px; font-weight: 600 } .zot-sync h3 span { font-weight: 400; color: var(--text-soft) } .zot-sync section:first-child h3 { margin-top: 0 } .zot-sync summary { margin: 16px 0 4px; cursor: pointer; font-weight: 600 }
 .zot-sync li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere } .zot-sync li > label { display: flex; gap: 10px } .zot-sync dl { margin: 4px 0 0 24px; font-size: 13px } .zot-sync dl div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px } .zot-sync dt, .zot-sync del { color: var(--text-soft) } .zot-sync dd { margin: 0 }
 .zot-sync fieldset { margin: 6px 0 0 24px; padding: 0; border: 0; font-size: 13px } .zot-sync legend { padding: 0; font-weight: 500 } .zot-sync fieldset label { display: grid; grid-template-columns: 16px 72px minmax(0, 1fr); gap: 8px; align-items: baseline } .zot-sync i { font-style: normal; color: var(--text-soft) } .zot-joined { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+/* The library: the same table on a page of its own, as high as the window */
+.scroll:has(.library) { display: flex; flex-direction: column } .scroll:has(.library) > .page { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100% } .page > main:has(.library) { flex: 1; min-height: 0; display: flex; flex-direction: column }
+.library { flex: 1; min-height: 420px; display: flex; flex-direction: column } .library .head { flex: none } .library .bib { flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: var(--round-m) }
+.undo-bar { position: fixed; z-index: 20; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; max-width: calc(100vw - 32px); padding: 10px 18px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 14px; line-height: 20px } .undo-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .undo-bar .text-button { flex: none; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px }
+.bib-text { display: block; width: 100%; font: 13px/20px "Commit Mono", monospace } .dialog-body > .bib-text { padding: 10px 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--bg); color: inherit; resize: vertical } .dialog .bib-broken { padding: 8px 0 0 }
+.dialog:has(.clash) { width: min(700px, calc(100vw - 32px)) } .clash > li { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 20px; overflow-wrap: anywhere } .clash > li:first-child { padding-top: 0; border: 0 } .clash h3 { font-size: 14px; font-weight: 600 } .clash code { font: 13px "Commit Mono", monospace } .clash h3 code, .clash p, .clash small { font-weight: 400; color: var(--text-soft); font-size: 13px }
+.clash table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px } .clash th, .clash td { padding: 2px 12px 2px 0; text-align: left; vertical-align: top; font-weight: 400 } .clash th { color: var(--text-soft) } .clash th:first-child { width: 96px } .clash ins { text-decoration: none; color: var(--link-green); font-weight: 500 } .clash em { font-style: normal; color: var(--danger) } .clash-say { display: flex; flex-wrap: wrap; gap: 6px 18px } .clash-say label { display: flex; gap: 7px; align-items: center }
+.lacks { margin-bottom: 14px } .lacks ul, .dialog p + .names { margin: 8px 0 } .names small { color: var(--text-soft); font-size: 13px } .remarks-along input { flex: none } .lacks .remarks-along { align-items: flex-start } .lacks .remarks-along input { margin-top: 3px } .remarks-along small { display: block; font-size: 13px; line-height: 18px; color: var(--text-soft) } .zot-row small b { font-weight: 500; color: var(--link) }
 .zot-steps { margin: 12px 0; padding-left: 20px; list-style: decimal } .zot-steps li { margin-bottom: 6px }
 @media (max-width: 600px) { .zot { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px } .zot nav { max-height: 120px; padding: 0 0 8px; border-right: 0; border-bottom: 1px solid var(--line) } .zot-say { flex-basis: 100% } }

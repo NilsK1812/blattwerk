@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { isPending, onDisk, settled, turnOver, usePrefs, type FileEntry, type Project } from './store'
+import { getData, isPending, onDisk, settled, turnOver, usePrefs, type FileEntry, type Project } from './store'
 import { ago, here, useT } from './i18n'
 import { mac, type GitAnswer, type GitAsk, type GitNews, type GitNo, type GitSaved, type GitState, type GitUpload } from './mac'
 import { Dialog, Icon, Menu, type Item } from './ui'
 import { joined as joinedLinks, LINKS, read as readLinks } from './links'
 import { COMMENTS, fresher, joined, read, standOn } from './remarks'
 import { howManySay, nameOf } from './Comments'
+import { LackDialog, lacking, type Lack } from './Share'
 
 /** What differs is only shown on request, so its tools are loaded then. */
 const Look = lazy(() => import('./GitLook').then((m) => ({ default: m.Look })))
@@ -108,7 +109,7 @@ export function useWhy() {
 /** “1 state” or “3 states”, in the language of the page. */
 export const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`
 
-type Ask = { kind: 'look'; file: string } | { kind: 'state'; saved: GitSaved } | { kind: 'past'; saved?: GitSaved } | { kind: 'who'; then?: () => void } | { kind: 'connect' | 'off' } | { kind: 'branches' } | { kind: 'upload'; plan: GitUpload } | { kind: 'decide'; news: GitNews; notes: GitAnswer[]; from?: string } | null
+type Ask = { kind: 'look'; file: string } | { kind: 'state'; saved: GitSaved } | { kind: 'past'; saved?: GitSaved } | { kind: 'who'; then?: () => void } | { kind: 'connect' | 'off' } | { kind: 'branches' } | { kind: 'lack'; lack: Lack } | { kind: 'upload'; plan: GitUpload } | { kind: 'decide'; news: GitNews; notes: GitAnswer[]; from?: string } | null
 
 /** If one side can not be read, it stays in its own state. Mine is saved there as well, because nothing is fetched before that. */
 const together = ({ name, base, mine, theirs }: GitAsk): GitAnswer => {
@@ -160,7 +161,10 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
   const on = (yes: boolean) => run('work', async () => { await stored(); await git.on(id, yes) })
   const save = () => run('work', async () => { await stored(); await git.save(id, note); setNote(''); return t('State saved.') })
   const send = (plan: GitUpload) => run('up', async () => { await git.upload(id, plan.head); return t('Uploaded.') })
-  const upload = async () => {
+  const lacks = () => { const now = getData(); return lacking(now.projects.filter((p) => p.id === id), now.library)[0] as Lack | undefined }
+  const upload = async (anyway = false) => {
+    const lack = lacks()
+    if (lack && !anyway) return setAsk({ kind: 'lack', lack })
     let plan: GitUpload | undefined
     await run('work', async () => { plan = await git.plan(id); setGoing(await sent()) })
     // The first time the person sees everything before it goes out.
@@ -254,6 +258,7 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
             <p>{t('Blattwerk no longer uses Git for this project. Your files and all saved states stay in the folder, and you can turn it on again at any time.')}</p>
           </Dialog>
         )}
+        {ask?.kind === 'lack' && <LackDialog lack={ask.lack} onClose={shut} onAnyway={() => { shut(); void upload(true) }} onTake={() => { const f = lacks()?.file; shut(); if (!f) return; onRestore([f]); setSay({ text: (de ? 'Die Quellen stehen jetzt in $. Sichere einen Stand, dann kannst du hochladen.' : 'The sources are now in $. Save a state, then you can upload it.').replace('$', () => f.name) }) }} />}
         {ask?.kind === 'upload' && <First plan={ask.plan} going={going} onClose={shut} onOk={() => { const { plan } = ask; shut(); void send(plan) }} />}
       </>, document.body)}
     </div>
