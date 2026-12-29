@@ -26,6 +26,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub struct Entry { pub name: String, pub content: String, #[serde(default, skip_serializing_if = "Option::is_none")] pub data: Option<String> }
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Tag { id: String, name: String, color: String }
+/// A collection of the library. It stands in collections.json next to the library, and its name goes nowhere else.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Collection { id: String, name: String, keys: Vec<String> }
 
 pub type Hash = [u8; 32];
 pub type Stamp = (u64, u64, i64, i64, i64, i64);
@@ -49,6 +52,10 @@ struct Listed {
     #[serde(default)] trashed: bool,
     /// The person has switched Git on for it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")] git: bool,
+    /// The collections it uses. Not there: nothing was chosen yet. Empty: none, on purpose.
+    #[serde(default, skip_serializing_if = "Option::is_none")] shelves: Option<Vec<String>>,
+    /// Cited sources of other collections that nobody has to be told about any more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] quiet: Vec<String>,
     tags: Vec<String>,
 }
 /// `fresh`: known from the list, but not read yet.
@@ -57,7 +64,7 @@ struct Project { at: Listed, away: bool, fresh: bool, known: BTreeMap<String, Kn
 
 /// A project as the page knows it, without its files.
 #[derive(Debug, Serialize)]
-pub struct Shown { pub id: String, pub title: String, created: f64, modified: f64, pub archived: bool, trashed: bool, pub tags: Vec<String>, #[serde(skip_serializing_if = "Option::is_none")] pub place: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] pub away: Option<bool> }
+pub struct Shown { pub id: String, pub title: String, created: f64, modified: f64, pub archived: bool, trashed: bool, pub tags: Vec<String>, #[serde(skip_serializing_if = "Option::is_none")] pub shelves: Option<Vec<String>>, #[serde(skip_serializing_if = "Vec::is_empty")] pub quiet: Vec<String>, #[serde(skip_serializing_if = "Option::is_none")] pub place: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] pub away: Option<bool> }
 /// What came of something. `files`: only what the page does not know yet; nothing stands for a file that is gone. `wrote`: what of its changes is on the disk now.
 #[derive(Debug, Default, Serialize)]
 pub struct Outcome {
@@ -67,7 +74,8 @@ pub struct Outcome {
     /// Large files that are new. The page asks for each with `file`, because all in one answer would fill the memory several times over.
     pub later: Vec<(String, String)>,
     tags: Vec<Tag>,
-    library: String,
+    pub library: String,
+    pub collections: Vec<Collection>,
     #[serde(skip_serializing_if = "Option::is_none")] pub problem: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")] pub id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] pub no: Option<&'static str>,
@@ -75,14 +83,14 @@ pub struct Outcome {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Added { id: String, title: String, created: f64, modified: f64, #[serde(default)] archived: bool, #[serde(default)] trashed: bool, tags: Vec<String>, files: Vec<Entry>, into: Option<String> }
+pub struct Added { id: String, title: String, created: f64, modified: f64, #[serde(default)] archived: bool, #[serde(default)] trashed: bool, #[serde(default)] shelves: Option<Vec<String>>, #[serde(default)] quiet: Vec<String>, tags: Vec<String>, files: Vec<Entry>, into: Option<String> }
 #[derive(Deserialize)]
 pub struct Change { name: String, was: Option<Entry>, now: Option<Entry> }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Changed { id: String, meta: Map<String, Value>, tags_on: Vec<String>, tags_off: Vec<String>, files: Vec<Change> }
 #[derive(Default, Deserialize)]
-pub struct Patch { added: Vec<Added>, gone: Vec<String>, changed: Vec<Changed>, tags: Option<Vec<Tag>>, library: Option<String> }
+pub struct Patch { added: Vec<Added>, gone: Vec<String>, changed: Vec<Changed>, tags: Option<Vec<Tag>>, library: Option<String>, #[serde(default)] collections: Option<Vec<Collection>> }
 impl Patch { pub fn fewer(&self) -> bool { !self.gone.is_empty() } }
 
 /// Why something did not work, in the words of `Problem` and `No` in src/mac.ts.
@@ -220,6 +228,10 @@ pub struct Disk {
     lost: Vec<Listed>,
     tags: Vec<Tag>,
     library: String,
+    collections: Vec<Collection>,
+    /// The collections as they are on the disk, and those that belong to the library there.
+    sorted: Option<Vec<Collection>>,
+    fits: Vec<Collection>,
     /// Where the person wants new projects, if not in the usual folder.
     base: Option<PathBuf>,
     /// Unfinished copies outside of the usual folder, so that a crash does not leave them there for ever.
@@ -247,7 +259,7 @@ pub struct Disk {
 impl Disk {
     pub fn new(root: PathBuf, own: PathBuf, home: PathBuf, trash: Box<dyn Fn(&Path) -> bool + Send>, changed: Sender<()>) -> Self {
         let keeper = Keeper::new(own.join("History"));
-        Disk { helper: PathBuf::new(), keeper, dirty: HashMap::new(), every: Duration::from_secs(300), root, own, home, trash, changed, projects: vec![], lost: vec![], tags: vec![], library: String::new(), base: None, half: vec![], real: PathBuf::new(), ready: false, first: false, unread: false, cloudy: false,
+        Disk { helper: PathBuf::new(), keeper, dirty: HashMap::new(), every: Duration::from_secs(300), root, own, home, trash, changed, projects: vec![], lost: vec![], tags: vec![], library: String::new(), collections: vec![], sorted: None, fits: vec![], base: None, half: vec![], real: PathBuf::new(), ready: false, first: false, unread: false, cloudy: false,
             cloud: Arc::default(), watcher: None, written: None, shelf: None, news: HashMap::new(), later: vec![], halt: Arc::default() }
     }
     fn dir_of(&self, at: &Listed) -> PathBuf { at.path.clone().unwrap_or_else(|| self.real.join(&at.folder)) }
@@ -276,9 +288,9 @@ impl Disk {
     fn told(&mut self, problem: Option<&'static str>) -> Outcome {
         let projects = self.projects.iter().map(|p| {
             let place = (p.away || !self.usual(&p.at)).then(|| self.label(&self.dir_of(&p.at)));
-            Shown { id: p.at.id.clone(), title: p.at.title.clone(), created: p.at.created, modified: p.at.modified, archived: p.at.archived, trashed: p.at.trashed, tags: p.at.tags.clone(), place, away: p.away.then_some(true) }
+            Shown { id: p.at.id.clone(), title: p.at.title.clone(), created: p.at.created, modified: p.at.modified, archived: p.at.archived, trashed: p.at.trashed, tags: p.at.tags.clone(), shelves: p.at.shelves.clone(), quiet: p.at.quiet.clone(), place, away: p.away.then_some(true) }
         }).collect();
-        Outcome { projects, files: std::mem::take(&mut self.news), later: std::mem::take(&mut self.later), tags: self.tags.clone(), library: self.library.clone(), problem: problem.or(self.trouble()), ..Outcome::default() }
+        Outcome { projects, files: std::mem::take(&mut self.news), later: std::mem::take(&mut self.later), tags: self.tags.clone(), library: self.library.clone(), collections: self.collections.clone(), problem: problem.or(self.trouble()), ..Outcome::default() }
     }
 
     // ---- Starting
@@ -305,6 +317,8 @@ impl Disk {
         let raw = old(&file)?;
         let shelf = self.own.join("library.bib");
         self.library = match old(&shelf)?.map(String::from_utf8) { Some(Err(b)) => { aside(&shelf)?; String::from_utf8_lossy(b.as_bytes()).into_owned() } x => x.and_then(Result::ok).unwrap_or_default() };
+        let list = self.own.join("collections.json");
+        if let Some(raw) = old(&list)? { self.read_collections(&list, &raw)? }
         self.home = real(&self.home)?;
         if let Some(raw) = raw {
             let state = serde_json::from_slice::<Value>(&raw).ok().filter(|s| s["tags"].is_array() && s["projects"].is_array());
@@ -336,8 +350,31 @@ impl Disk {
         self.ready = true;
         Ok(())
     }
+    /// A crash may have come before the library was written. Then the collections that belong to it still stand next to the new ones.
+    fn read_collections(&mut self, file: &Path, raw: &[u8]) -> Done {
+        let state = serde_json::from_slice::<Value>(raw).unwrap_or_default();
+        let fine = |v: &Value| Vec::<Collection>::deserialize(v).is_ok_and(|all| all.iter().all(|c| good_id(&c.id)));
+        // As with the list of projects: what is broken or from a newer version is put aside, and what makes sense is used.
+        if !(state["version"] == 1 && fine(&state["collections"]) && (state["before"].is_null() || fine(&state["before"]["collections"]))) { aside(file)? }
+        let sum = json!(hex(&hash(self.library.as_bytes())));
+        let before = state["library"] != sum && state["before"]["library"] == sum;
+        let list = if before { &state["before"]["collections"] } else { &state["collections"] };
+        self.collections = list.as_array().into_iter().flatten().filter_map(|c| Collection::deserialize(c).ok()).filter(|c| good_id(&c.id)).collect();
+        self.fits = self.collections.clone();
+        if !before && file.exists() { self.sorted = Some(self.collections.clone()) }
+        Ok(())
+    }
+    /// First the collections, then the projects, then the library. The first file fits the old library as well as the new one, so nothing is lost in between.
     fn write_state(&mut self) -> Done {
         if !self.ready { return Err(Trouble::Why("other")) }
+        let turned = self.shelf.as_ref().is_some_and(|x| *x != self.library);
+        if self.sorted.as_ref().map_or(!self.collections.is_empty() || self.own.join("collections.json").exists(), |x| turned || *x != self.collections) {
+            let sum = |x: &str| hex(&hash(x.as_bytes()));
+            let mut all = json!({ "version": 1, "library": sum(&self.library), "collections": self.collections });
+            if let Some(x) = self.shelf.as_ref().filter(|_| turned) { all["before"] = json!({ "library": sum(x), "collections": self.fits }) }
+            put_whole(&self.own.join("collections.json"), all.to_string().as_bytes())?;
+            self.sorted = Some(self.collections.clone());
+        }
         let all: Vec<Listed> = self.lost.iter().skip(self.lost.len().saturating_sub(500)).cloned().chain(self.projects.iter().map(|p| Listed { on: true, off: false, ..p.at.clone() })).collect();
         let mut state = json!({ "version": 1, "tags": self.tags, "projects": all });
         if let Some(b) = &self.base { state["base"] = json!(b) }
@@ -345,6 +382,7 @@ impl Disk {
         let text = serde_json::to_string_pretty(&state).map_err(io::Error::from)?;
         if self.written.as_ref() != Some(&text) { put_whole(&self.own.join("projects.json"), text.as_bytes())?; self.written = Some(text) }
         if self.shelf.as_ref() != Some(&self.library) { put_whole(&self.own.join("library.bib"), self.library.as_bytes())?; self.shelf = Some(self.library.clone()) }
+        if self.fits != self.collections { self.fits = self.collections.clone() }
         Ok(())
     }
 
@@ -397,7 +435,7 @@ impl Disk {
         let fresh = old.is_some();
         let mut o = old.unwrap_or_default();
         o.tags.retain(|t| self.tags.iter().any(|x| x.id == *t));
-        self.projects.insert(0, Project { fresh, at: Listed { id: id.clone(), created: o.created, modified: o.modified, archived: o.archived, trashed: o.trashed, git: o.git, tags: o.tags, ..at }, ..Project::default() });
+        self.projects.insert(0, Project { fresh, at: Listed { id: id.clone(), created: o.created, modified: o.modified, archived: o.archived, trashed: o.trashed, git: o.git, shelves: o.shelves, quiet: o.quiet, tags: o.tags, ..at }, ..Project::default() });
         id
     }
     /// One folder that can not be read does not hide the others.
@@ -792,13 +830,14 @@ impl Disk {
                 self.note(&mut problem, got.map(|_| ()), Some(i));
             }
             let at = &mut self.projects[i].at;
-            for (k, v) in &c.meta { match k.as_str() { "title" => at.title = v.as_str().unwrap().into(), "created" => at.created = v.as_f64().unwrap(), "modified" => at.modified = at.modified.max(v.as_f64().unwrap()), "archived" => at.archived = v == &json!(true), _ => at.trashed = v == &json!(true) } }
+            for (k, v) in &c.meta { match k.as_str() { "title" => at.title = v.as_str().unwrap().into(), "created" => at.created = v.as_f64().unwrap(), "modified" => at.modified = at.modified.max(v.as_f64().unwrap()), "archived" => at.archived = v == &json!(true), "shelves" => at.shelves = serde_json::from_value(v.clone()).ok(), "quiet" => at.quiet = serde_json::from_value(v.clone()).unwrap_or_default(), _ => at.trashed = v == &json!(true) } }
             at.tags.retain(|t| !c.tags_off.contains(t));
             for t in c.tags_on { if !at.tags.contains(&t) { at.tags.push(t) } }
             if c.meta.get("title").is_some_and(|t| t != "") && !self.projects[i].away && self.usual(&self.projects[i].at) { let got = self.name_folder(i); self.note(&mut problem, got, Some(i)) }
         }
         if let Some(t) = patch.tags { self.tags = t }
         if let Some(l) = patch.library { self.library = l }
+        if let Some(c) = patch.collections { self.collections = c }
         self.guard();
         let got = self.write_state();
         self.note(&mut problem, got, None);
@@ -908,7 +947,7 @@ impl Disk {
         let (end, known) = made?;
         sync_dir(&top)?;
         let (ino, born) = mark(&look(&end)?);
-        let mut at = Listed { id: p.id, title: p.title, created: p.created, modified: p.modified, archived: p.archived, trashed: p.trashed, tags: p.tags, ino, born, ..Listed::default() };
+        let mut at = Listed { id: p.id, title: p.title, created: p.created, modified: p.modified, archived: p.archived, trashed: p.trashed, shelves: p.shelves, quiet: p.quiet, tags: p.tags, ino, born, ..Listed::default() };
         self.put_at(&mut at, &end);
         self.lost.retain(|e| e.id != at.id);
         self.dirty.insert(at.id.clone(), Instant::now());
@@ -1082,11 +1121,11 @@ fn unchanged(a: &[Item], b: &[Item]) -> bool {
 fn check(p: &Patch) -> Done {
     let file = |f: &Entry| good(&f.name) && f.data.as_ref().is_none_or(|d| d.starts_with("data:"));
     let ids = |x: &[String]| x.iter().all(|x| good_id(x));
-    let fine = p.added.iter().all(|x| good_id(&x.id) && ids(&x.tags) && x.files.iter().all(file) && x.into.as_ref().is_none_or(|k| good_id(k))) && ids(&p.gone)
+    let fine = p.added.iter().all(|x| good_id(&x.id) && ids(&x.tags) && x.shelves.as_ref().is_none_or(|s| ids(s)) && x.files.iter().all(file) && x.into.as_ref().is_none_or(|k| good_id(k))) && ids(&p.gone)
         && p.changed.iter().all(|c| good_id(&c.id) && ids(&c.tags_on) && ids(&c.tags_off)
-            && c.meta.iter().all(|(k, v)| match k.as_str() { "title" => v.is_string(), "created" | "modified" => v.is_number(), "archived" | "trashed" => v.is_boolean() || v.is_null(), _ => false })
+            && c.meta.iter().all(|(k, v)| match k.as_str() { "title" => v.is_string(), "created" | "modified" => v.is_number(), "archived" | "trashed" => v.is_boolean() || v.is_null(), "shelves" => v.is_null() || Vec::<String>::deserialize(v).is_ok_and(|x| ids(&x)), "quiet" => v.is_null() || Vec::<String>::deserialize(v).is_ok(), _ => false })
             && c.files.iter().all(|f| [&f.was, &f.now].into_iter().flatten().all(|x| x.name == f.name && file(x))))
-        && p.tags.iter().flatten().all(|t| good_id(&t.id));
+        && p.tags.iter().flatten().all(|t| good_id(&t.id)) && p.collections.iter().flatten().all(|c| good_id(&c.id));
     if fine { Ok(()) } else { Err(Trouble::Why("bad request")) }
 }
 

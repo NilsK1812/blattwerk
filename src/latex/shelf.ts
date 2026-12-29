@@ -11,8 +11,8 @@ const bibs = (files: FileEntry[]) => files.filter((f) => f.data === undefined &&
 const namesOf = (e: Entry) => [e.key, ...list(field(e, 'ids'))]
 
 // ---- What a project needs from the library
-/** `sure`: the text cites it for certain. Otherwise its whole key stands where a command nobody knows here may cite it. */
-export interface Need { e: Entry; sure: boolean }
+/** `sure`: the text cites it for certain. Otherwise its whole key stands where a command nobody knows here may cite it. `direct`: the text names it itself, not only another source. */
+export interface Need { e: Entry; sure: boolean; direct: boolean }
 const known = new WeakMap<FileEntry[], { uses: Uses; listed: Set<string> }>()
 const usesOf = (files: FileEntry[]) => {
   if (!known.has(files)) {
@@ -43,7 +43,7 @@ export function needed(files: FileEntry[], library: string): Need[] {
   const go = (first: Entry, sure: boolean) => {
     const steps: { e: Entry; left: Entry[] }[] = [], enter = (e: Entry) => { if (seen.has(e)) return; seen.set(e, sure); steps.push({ e, left: links(e).flatMap((l) => find(l.key, l.field) ?? []) }) }
     enter(first)
-    for (let s; (s = steps.at(-1));) { const next = s.left.pop(); if (next) enter(next); else { steps.pop(); if (there.get(s.e.key) === s.e) out.push({ e: s.e, sure }) } }
+    for (let s; (s = steps.at(-1));) { const next = s.left.pop(); if (next) enter(next); else { steps.pop(); if (there.get(s.e.key) === s.e) out.push({ e: s.e, sure, direct: namesOf(s.e).some((k) => !have.has(k) && uses.cited.has(k)) }) } }
   }
   for (const grade of [2, 1]) {
     for (const e of new Set([...have.values()])) if ((grade === 2 && uses.all) || Math.max(...namesOf(e).map(cited)) === grade) go(e, grade === 2)
@@ -135,6 +135,17 @@ export function handOver(files: FileEntry[], library: string, needs = needed(fil
   return content === null ? null : { name: to.name, content }
 }
 
+/** Sources of the library for the .bib file of a project, cited or not, with those they refer to. `there`: how many it has already. `clash`: those whose key means something else there. */
+export function takeOver(files: FileEntry[], library: string, keys: Set<string>) {
+  const shelf = new Map<string, Entry>(), own = new Map(bibs(files).flatMap((f) => bibIn(f).entries).map((e) => [e.key.toLowerCase(), e])), shut = taken(bibs(files).map((f) => f.content).join('\n'), []), seen = new Set<Entry>(), all: Entry[] = []
+  for (const e of shelfOf(library).entries) if (!shelf.has(e.key)) shelf.set(e.key, e)
+  // Whoever refers to another stands before it, as BibTeX wants it.
+  const go = (e?: Entry) => { if (!e || seen.has(e)) return; seen.add(e); for (const l of links(e)) go(shelf.get(l.key)); all.unshift(e) }
+  for (const k of [...keys].reverse()) go(shelf.get(k))
+  const fresh = all.filter((e) => !shut.has(e.key.toLowerCase())), known = all.filter((e) => shut.has(e.key.toLowerCase())), clash = known.filter((e) => { const o = own.get(e.key.toLowerCase()); return !o || !alike(o, e) })
+  return { name: targetOf(files)?.name ?? '', file: handOver(files, library, fresh.map((e) => ({ e, sure: true, direct: true }))), fresh, there: known.length - clash.length, clash }
+}
+
 // ---- What someone pastes
 /** `new`: nobody has this key. `same`: it says the same already. `clash`: the key is taken by something else; `old` can be exchanged, if there is exactly one. */
 export interface Pasted { e: Entry; state: 'new' | 'same' | 'clash'; old: Entry | null; other: Entry; free: string }
@@ -166,12 +177,13 @@ function beside(library: string, bib: Bib) {
 }
 
 /** Puts the library of a backup into the one that is there. Whoever is there already stays as it is. Places that can't be read come along letter by letter. */
-export function restored(library: string, backup: string): { library: string; added: number; kept: number } {
-  if (!library.trim()) return { library: backup, added: readBib(backup).entries.length, kept: 0 }
+/** `stayed`: keys that mean something else here than in the backup. */
+export function restored(library: string, backup: string): { library: string; added: number; kept: number; stayed: Set<string> } {
+  if (!library.trim()) return { library: backup, added: readBib(backup).entries.length, kept: 0, stayed: new Set() }
   const { list, bib } = paste(library, backup), keys = new Set(shelfOf(library).entries.map((e) => e.key.toLowerCase())), clash = list.filter((p) => p.state === 'clash'), kept = clash.filter((p) => keys.has(p.e.key.toLowerCase()))
   const fresh = list.filter((p) => p.state === 'new' || (p.state === 'clash' && !kept.includes(p))), bare = (s: string) => s.replace(/\r\n/g, '\n')
   const lost = bib.broken.map((at) => { const next = NEXT.exec(backup.slice(at + 1)); return bare(backup.slice(at, next ? at + 1 + next.index : undefined)).trimEnd() }).filter((x) => !bare(library).includes(x))
   const next = shelve(library, fresh.map(({ e }) => ({ e })), [...beside(library, bib), ...lost])
   // Rather the whole old text at the end than anything that vanishes.
-  return { library: next ?? join(library, backup), added: fresh.length, kept: kept.length }
+  return { library: next ?? join(library, backup), added: fresh.length, kept: kept.length, stayed: new Set(kept.filter((p) => list.find((x) => x.e.key === p.e.key) === p).map((p) => p.e.key)) }
 }

@@ -83,7 +83,7 @@ const signs = tex(['{"format":"blattwerk-comments","version":1}', '<<<<<<< HEAD'
 assert.deepEqual([read(signs).list.length, read(signs).broken], [2, 3])
 const met = mergeFiles([tex(base), signs], null, torn); assert.equal(met.filter((x) => /damaged/.test(x.name)).length, 2)
 // Through the store: another program and the person at the same time. There is no question about it.
-const data = (files) => ({ projects: [{ id: 'p', title: 'P', created: 1, modified: 1, tags: [], files }], tags: [], library: '' }), ref = data(start), d = on(base, 'Wassermenge')
+const data = (files) => ({ projects: [{ id: 'p', title: 'P', created: 1, modified: 1, tags: [], files }], tags: [], library: '', collections: [] }), ref = data(start), d = on(base, 'Wassermenge')
 const got = follow(data(set(start, [c, d])), ref, diff(ref, data(set(start, [{ ...c, done: true, changed: 99 }, v])))); assert.equal(got.held.length, 0); assert.equal(commentsIn(got.data.projects[0].files).list.length, 3)
 assert.equal(commentsIn(apply(data(set(start, [c, d])), diff(ref, data(set(start, [c, v])))).projects[0].files).list.length, 3)
 

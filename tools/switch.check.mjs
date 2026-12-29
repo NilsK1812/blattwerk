@@ -11,7 +11,7 @@ const kept = new Map(); Object.defineProperty(globalThis, 'localStorage', { conf
 let seed = 7, starts = 0
 const pick = (n) => { seed = (seed * 48271) % 2147483647; return seed % n }, words = ['Kraut', 'Topf', 'Licht', 'gießen', 'Erde', 'und', 'viel', 'Wasser']
 const line = () => Array.from({ length: 1 + pick(5) }, () => words[pick(words.length)]).join(' ')
-const all = (files) => ({ projects: [{ id: 'p', title: 'p', created: 1, modified: 1, tags: [], files }], tags: [], library: '' }), copy = (x) => JSON.parse(JSON.stringify(x))
+const all = (files) => ({ projects: [{ id: 'p', title: 'p', created: 1, modified: 1, tags: [], files }], tags: [], library: '', collections: [] }), copy = (x) => JSON.parse(JSON.stringify(x))
 /** The app after a start: it remembers nothing of the texts before. */
 async function start(files) {
   let disk = all(copy(files)), told, saved = 0

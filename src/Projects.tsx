@@ -53,7 +53,7 @@ export function Projects({ view }: { view: string }) {
   const pack = async (list: Project[], comments = false) => (await import('./latex/convert')).downloadZip(list.length === 1 ? list[0].title : title, list, comments)
   const zip = (list: Project[]) => (zipAsks(list, library) ? setAsk({ kind: 'zip', list }) : void pack(list))
   const flag = (list: string[], change: Partial<Project>) => { patchProjects(list, () => change); setPicked((x) => x.filter((id) => !list.includes(id))) }
-  const copy = (p: Project) => addProject(`${p.title} (${t('Copy')})`, p.files)
+  const copy = (p: Project) => addProject(`${p.title} (${t('Copy')})`, p.files, undefined, p)
   const pdf = (p: Project) => { location.hash = `#/project/${p.id}/pdf` }
 
   const tagItems = (list: Project[]): Item[] => [

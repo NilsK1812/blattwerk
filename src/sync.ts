@@ -1,7 +1,7 @@
 /** Works out what changed between two states and puts those changes onto a third one, so two open tabs can both write. */
 import { LINKS, mergeFiles as mergeLinks } from './links'
 import { COMMENTS, mergeFiles } from './remarks'
-import type { Data, FileEntry, Project, Tag } from './store'
+import type { Collection, Data, FileEntry, Project, Tag } from './store'
 
 export interface TextChange { from: number; to: number; insert: string }
 
@@ -75,11 +75,16 @@ interface ProjectChange { id: string; meta: Meta; tagsOn: string[]; tagsOff: str
 export interface Patch {
   added: Project[]; gone: string[]; changed: ProjectChange[]
   tags: { was: Tag | null; now: Tag | null }[]
+  /** Not there in changes that version 1.0 left behind. */
+  collections?: { was: Collection | null; now: Collection | null }[]
   library: { was: string; now: string } | null
 }
-const META = ['title', 'created', 'modified', 'archived', 'trashed', 'place', 'away'] as const
+const META = ['title', 'created', 'modified', 'archived', 'trashed', 'shelves', 'quiet', 'place', 'away'] as const
+/** The same value, also for a list of names. */
+const equal = (a: unknown, b: unknown) => (a ?? null) === (b ?? null) || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]))
 const sameFile = (a: FileEntry, b: FileEntry) => a === b || (a.content === b.content && a.data === b.data)
 const sameTag = (a: Tag, b: Tag) => a.name === b.name && a.color === b.color
+const sameCollection = (a: Collection, b: Collection) => a === b || (a.name === b.name && equal(a.keys, b.keys))
 const by = <T,>(list: T[], key: (x: T) => string) => new Map(list.map((x) => [key(x), x]))
 
 /** Everything that has to be done to get from one state to the other. It is plain data and can be stored as text. */
@@ -90,7 +95,7 @@ export function diff(from: Data, to: Data): Patch {
     if (!o || o === p) continue
     const meta: Record<string, unknown> = {}
     // `null` stands for “not set”, which would vanish when the change is stored as text.
-    for (const k of META) if ((o[k] ?? null) !== (p[k] ?? null)) meta[k] = p[k] ?? null
+    for (const k of META) if (!equal(o[k], p[k])) meta[k] = p[k] ?? null
     const a = by(o.files, (f) => f.name), b = by(p.files, (f) => f.name), files: FileChange[] = []
     for (const f of p.files) { const w = a.get(f.name); if (!w || !sameFile(w, f)) files.push({ name: f.name, was: w ?? null, now: f }) }
     for (const f of o.files) if (!b.has(f.name)) files.push({ name: f.name, was: f, now: null })
@@ -100,7 +105,11 @@ export function diff(from: Data, to: Data): Patch {
   const ta = by(from.tags, (t) => t.id), tb = by(to.tags, (t) => t.id), tags: Patch['tags'] = []
   for (const t of to.tags) { const w = ta.get(t.id); if (!w || !sameTag(w, t)) tags.push({ was: w ?? null, now: t }) }
   for (const t of from.tags) if (!tb.has(t.id)) tags.push({ was: t, now: null })
+  const ca = by(from.collections, (c) => c.id), cb = by(to.collections, (c) => c.id), collections: NonNullable<Patch['collections']> = []
+  for (const c of to.collections) { const w = ca.get(c.id); if (!w || !sameCollection(w, c)) collections.push({ was: w ?? null, now: c }) }
+  for (const c of from.collections) if (!cb.has(c.id)) collections.push({ was: c, now: null })
   return {
+    collections,
     added: to.projects.filter((p) => !old.has(p.id)), gone: from.projects.filter((p) => !now.has(p.id)).map((p) => p.id), changed, tags,
     library: from.library === to.library ? null : { was: from.library, now: to.library },
   }
@@ -145,10 +154,17 @@ export function apply(to: Data, patch: Patch): Data {
     else if (tags.some((t) => t.id === id)) tags = tags.map((t) => (t.id === id ? now : t))
     else if (!was) tags.push(now)
   }
-  return { projects: [...patch.added.filter((p) => !have.has(p.id)), ...projects], tags, library: patch.library ? mergeText(patch.library.was, patch.library.now, to.library) : to.library }
+  let collections = to.collections
+  for (const { was, now } of patch.collections ?? []) {
+    const id = (now ?? was)!.id, old = collections.find((c) => c.id === id)
+    if (!now) collections = collections.filter((c) => c !== old)
+    else if (!old) collections = [...collections, now]
+    else { const had = new Set(was?.keys), has = new Set(now.keys), next = { id, name: was?.name === now.name ? old.name : now.name, keys: [...new Set([...old.keys.filter((k) => has.has(k) || !had.has(k)), ...now.keys.filter((k) => !had.has(k))])] }; collections = collections.map((c) => (c === old ? next : c)) }
+  }
+  return { projects: [...patch.added.filter((p) => !have.has(p.id)), ...projects], tags, collections, library: patch.library ? mergeText(patch.library.was, patch.library.now, to.library) : to.library }
 }
 
-export const isEmpty = (p: Patch) => !p.added.length && !p.gone.length && !p.changed.length && !p.tags.length && !p.library
+export const isEmpty = (p: Patch) => !p.added.length && !p.gone.length && !p.changed.length && !p.tags.length && !p.library && !p.collections?.length
 
 /**
  * Brings the open state up to what the disk holds. `ref` is what both had before, so everything that differs from it was typed since.
@@ -161,7 +177,7 @@ export function follow(data: Data, ref: Data, patch: Patch): { data: Data; held:
     const c = changed.get(p.id), o = old.get(p.id)
     if (!c) return p
     const next: Project = { ...p, tags: [...p.tags.filter((t) => !c.tagsOff.includes(t)), ...c.tagsOn.filter((t) => !p.tags.includes(t))], files: [...p.files] }
-    for (const k of META) if (k in c.meta && (p[k] ?? null) === (o?.[k] ?? null)) (next as unknown as Record<string, unknown>)[k] = c.meta[k] ?? undefined
+    for (const k of META) if (k in c.meta && equal(p[k], o?.[k])) (next as unknown as Record<string, unknown>)[k] = c.meta[k] ?? undefined
     for (const { name, now } of c.files) {
       const i = next.files.findIndex((f) => f.name === name), mine = next.files[i], was = o?.files.find((f) => f.name === name)
       if (!mine) { if (now) next.files.push(now) }
@@ -174,8 +190,8 @@ export function follow(data: Data, ref: Data, patch: Patch): { data: Data; held:
     }
     return next
   })
-  const { tags, library } = apply({ projects: [], tags: data.tags, library: data.library }, { added: [], gone: [], changed: [], tags: patch.tags, library: patch.library })
-  return { data: { projects: [...patch.added.filter((p) => !have.has(p.id)), ...projects], tags, library }, held }
+  const { tags, library, collections } = apply({ ...data, projects: [] }, { ...patch, added: [], gone: [], changed: [] })
+  return { data: { projects: [...patch.added.filter((p) => !have.has(p.id)), ...projects], tags, library, collections }, held }
 }
 
 /** `next` with every part that did not change taken from `prev`, so the page only redraws what is really new. */
@@ -187,9 +203,10 @@ export function share(prev: Data, next: Data): Data {
     const names = by(o.files, (f) => f.name), files = p.files.map((f) => { const w = names.get(f.name); return w && sameFile(w, f) ? w : f })
     const all = files.length === o.files.length && files.every((f, i) => f === o.files[i]) ? o.files : files
     const tags = p.tags.join() === o.tags.join() ? o.tags : p.tags
-    return all === o.files && tags === o.tags && META.every((k) => (o[k] ?? undefined) === (p[k] ?? undefined)) ? o : { ...p, files: all, tags }
+    return all === o.files && tags === o.tags && META.every((k) => equal(o[k], p[k])) ? o : { ...p, files: all, tags }
   })
   const same = projects.length === prev.projects.length && projects.every((p, i) => p === prev.projects[i])
   const tags = next.tags.length === prev.tags.length && next.tags.every((t, i) => t.id === prev.tags[i].id && sameTag(t, prev.tags[i])) ? prev.tags : next.tags
-  return same && tags === prev.tags && next.library === prev.library ? prev : { projects: same ? prev.projects : projects, tags, library: next.library }
+  const own = by(prev.collections, (c) => c.id), list = next.collections.map((c) => { const o = own.get(c.id); return o && sameCollection(o, c) ? o : c }), collections = equal(list, prev.collections) ? prev.collections : list
+  return same && tags === prev.tags && next.library === prev.library && collections === prev.collections ? prev : { projects: same ? prev.projects : projects, tags, library: next.library, collections }
 }

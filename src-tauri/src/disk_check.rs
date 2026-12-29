@@ -224,6 +224,85 @@ fn strange_files() {
     assert_eq!(own_file(&b.own.join("nothing.json")), None);
 }
 
+fn shelf(library: &str, all: Value) -> Patch { serde_json::from_value(json!({ "added": [], "gone": [], "changed": [], "tags": null, "library": library, "collections": all })).unwrap() }
+fn coll(id: &str, name: &str, keys: &[&str]) -> Value { json!({ "id": id, "name": name, "keys": keys }) }
+fn kept(o: &Outcome) -> Vec<(String, Vec<String>)> { o.collections.iter().map(|c| (c.name.clone(), c.keys.clone())).collect() }
+fn named(x: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> { x.iter().map(|(n, k)| (n.to_string(), k.iter().map(|k| k.to_string()).collect())).collect() }
+
+/// Collections and what a project uses of them stay on this computer, and "nothing chosen" is not "none".
+#[test]
+fn collections() {
+    let b = bench();
+    let (mut d, _) = b.open();
+    assert!(!b.own.join("collections.json").exists());
+    d.save(fresh("p1", "Eins", None), &none()).unwrap();
+    assert!(!b.own.join("collections.json").exists() && !read(b.own.join("projects.json")).contains("shelves"));
+    d.save(shelf("@book{a}", json!([coll("c1", "Geheimname", &["a"]), coll("c2", "Zwei", &[])])), &none()).unwrap();
+    for (now, want) in [(json!(["c1", "c2"]), Some(vec!["c1".to_string(), "c2".into()])), (json!([]), Some(vec![])), (Value::Null, None), (json!(["c1"]), Some(vec!["c1".into()]))] {
+        d.save(change("p1", json!({ "shelves": now, "quiet": ["x"] }), json!([])), &none()).unwrap();
+        let got = b.open().1;
+        assert_eq!((&titled(&got, "Eins").shelves, &titled(&got, "Eins").quiet), (&want, &vec!["x".to_string()]));
+        assert_eq!(kept(&got), named(&[("Geheimname", &["a"]), ("Zwei", &[])]));
+    }
+    for (name, raw, _) in tree(&b.root) { assert!(!name.contains("collections") && !String::from_utf8_lossy(&raw).contains("Geheimname")) }
+    // In the Trash of the system and back again, or with another name
+    let (dir, away) = (b.root.join("Eins"), b.home.join("weg"));
+    fs::rename(&dir, &away).unwrap(); assert!(!d.scan().projects.iter().any(|p| !p.away.unwrap_or(false)));
+    fs::rename(&away, &dir).unwrap(); assert_eq!(titled(&d.scan(), "Eins").shelves, Some(vec!["c1".into()]));
+    fs::rename(&dir, b.root.join("Anders")).unwrap(); assert_eq!(titled(&d.scan(), "Anders").shelves, Some(vec!["c1".into()]));
+    // A copy of the folder is a new project.
+    make(&b.root.join("Kopie"), &[("main.tex", "x")]); assert_eq!(titled(&d.scan(), "Kopie").shelves, None);
+    for bad in [json!({ "shelves": ["../x"] }), json!({ "shelves": "c1" }), json!({ "quiet": [1] })] { assert!(d.save(change("p1", bad, json!([])), &none()).is_err()) }
+    assert!(d.save(shelf("", json!([coll("../x", "X", &[])])), &none()).is_err());
+}
+
+/// Wherever a crash comes between the three files, the collections fit the library that is there.
+#[test]
+fn collections_after_a_crash() {
+    let b = bench();
+    let names = ["collections.json", "projects.json", "library.bib"];
+    let all = || names.map(|n| fs::read(b.own.join(n)).ok());
+    let (mut d, _) = b.open();
+    let old = json!([coll("c1", "Eins", &["alt"])]);
+    d.save(shelf("@book{alt}", old.clone()), &none()).unwrap();
+    let was = all();
+    d.save(shelf("@book{neu}", json!([coll("c1", "Eins", &["neu"]), coll("c2", "Zwei", &["neu"])])), &none()).unwrap();
+    let now = all();
+    drop(d);
+    for done in 0..=3 {
+        for (i, n) in names.iter().enumerate() { fs::write(b.own.join(n), if i < done { &now } else { &was }[i].as_ref().unwrap()).unwrap() }
+        let got = b.open().1;
+        let want = if done == 3 { ("@book{neu}", named(&[("Eins", &["neu"]), ("Zwei", &["neu"])])) } else { ("@book{alt}", named(&[("Eins", &["alt"])])) };
+        assert_eq!((got.library.as_str(), kept(&got)), want, "{done}");
+        // And again, once everything was written anew.
+        let (mut d, _) = b.open();
+        d.save(shelf(&got.library, serde_json::to_value(&got.collections).unwrap()), &none()).unwrap();
+        assert_eq!(kept(&b.open().1), want.1);
+        d.save(shelf("@book{egal}", serde_json::to_value(&got.collections).unwrap()), &none()).unwrap();
+        assert_eq!(kept(&b.open().1), want.1);
+    }
+    // The library can not be written: the next try still knows what belongs to the old one.
+    d = b.open().0;
+    d.save(shelf("@book{alt}", old), &none()).unwrap();
+    let lib = b.own.join("library.bib");
+    fs::remove_file(&lib).unwrap(); fs::create_dir_all(lib.join("x")).unwrap();
+    for keys in [["b"], ["c"]] { assert!(d.save(shelf("@book{b}", json!([coll("c1", "Eins", &keys)])), &none()).unwrap().problem.is_some()) }
+    fs::remove_dir_all(&lib).unwrap(); fs::write(&lib, "@book{alt}").unwrap();
+    assert_eq!(kept(&b.open().1), named(&[("Eins", &["alt"])]));
+    // An older version changed the library in the meantime, or there is no file at all.
+    fs::write(&lib, "@book{alt}\n@book{mehr}").unwrap(); assert_eq!(b.open().1.collections.len(), 1);
+    fs::remove_file(b.own.join("collections.json")).unwrap(); let got = b.open().1; assert!(got.collections.is_empty() && got.library.contains("mehr"));
+    // What is broken is put aside and never written over; what makes sense is used.
+    for (raw, n) in [("{", 0), (r#"{"version":2,"collections":[{"id":"c1","name":"Eins","keys":[]}]}"#, 1), (r#"{"version":1,"collections":[{"id":"c1","name":"Eins","keys":[]},{"id":7}]}"#, 1)] {
+        let b = bench();
+        fs::write(b.own.join("collections.json"), raw).unwrap();
+        let (mut d, got) = b.open();
+        assert_eq!((got.problem, got.collections.len()), (None, n), "{raw}");
+        d.save(shelf("x", json!([coll("c9", "Neu", &[])])), &none()).unwrap();
+        assert_eq!(b.aside("collections"), [raw.as_bytes()]);
+    }
+}
+
 /// The lists of file kinds stand in two languages and have to stay the same.
 #[test]
 fn same_kinds_as_the_page() {

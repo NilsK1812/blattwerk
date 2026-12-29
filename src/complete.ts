@@ -5,7 +5,7 @@ import type { FileEntry } from './store'
 import { german, fold, parseBib, plain, searchable, shortAuthor, year } from './latex/bib'
 import { folderOf, labelsIn, ownIn, pathFrom } from './latex/project'
 
-export interface Around { files: FileEntry[]; library: string; name: string; root?: string; t: (s: string) => string }
+export interface Around { files: FileEntry[]; library: string; /** The keys of the library that are suggested, or null for all. */ only: Set<string> | null; name: string; root?: string; t: (s: string) => string }
 
 // ---- Commands. `{}` is a place to fill in, <x> one with a suggestion, and what follows @ is the package a command needs.
 const CORE = `section{} subsection{} subsubsection{} chapter{} textbf{} textit{} emph{} underline{} texttt{} footnote{} label{} ref{} eqref{}@amsmath cite{} url{}@hyperref input{} usepackage{} caption{} title{} author{} date{} bibliography{} setstretch{}@setspace geometry{}@geometry vspace{}
@@ -74,9 +74,9 @@ const sources = (bib: string): Offer[] => parseBib(bib).map((e) => {
   const who = plain(shortAuthor(e)), title = plain(e.fields.title ?? ''), when = e.fields.year ?? e.fields.date ? year(e) : ''
   return { label: e.key, detail: [[who !== title ? who : '', when].filter(Boolean).join(', '), cut(title, 90)].filter(Boolean).join(' · '), text: searchable(`${e.key} ${plain(e.fields.author ?? e.fields.editor ?? '')} ${when} ${title}`) }
 })
-const cited = ({ files, library }: Around) => {
+const cited = ({ files, library, only }: Around) => {
   if (shelf?.library !== library) shelf = { library, offers: sources(library) }
-  return [...files.filter((f) => !f.data && /\.bib$/i.test(f.name)).flatMap((f) => { if (!known.has(f)) known.set(f, sources(f.content)); return known.get(f)! }), ...shelf.offers]
+  return [...files.filter((f) => !f.data && /\.bib$/i.test(f.name)).flatMap((f) => { if (!known.has(f)) known.set(f, sources(f.content)); return known.get(f)! }), ...(only ? shelf.offers.filter((o) => only.has(o.label)) : shelf.offers)]
 }
 const marks = ({ files, t }: Around): Offer[] => files.flatMap((f) => labelsIn(f).map((l) => ({
   label: l.name, detail: [[l.kind && t(l.kind), cut(l.text, 60)].filter(Boolean).join(': '), f.name].filter(Boolean).join(' · '), text: searchable(`${l.name} ${l.kind && t(l.kind)} ${l.text} ${f.name}`),

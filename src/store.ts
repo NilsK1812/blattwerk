@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { createStore } from 'idb-keyval'
 import { seed } from './seed'
 import { apply, diff, follow, freeName, isEmpty, share, type Patch } from './sync'
+import { tidied } from './collections'
 import { mac, type Outcome, type Placed, type Problem } from './mac'
 import { tidy } from './names'
 import { followUndo, forgetSteps } from './links'
@@ -21,6 +22,10 @@ export interface Project {
   archived?: boolean
   trashed?: boolean
   tags: string[]
+  /** The collections of the library it uses. Not there: nothing was chosen yet. Empty: none, on purpose. */
+  shelves?: string[]
+  /** Cited sources from other collections that nobody has to be told about any more. */
+  quiet?: string[]
   files: FileEntry[]
   /** Only in the app, and only told by it. `place`: where the folder is, if not where new ones go. `away`: it can not be reached. */
   place?: string
@@ -29,7 +34,9 @@ export interface Project {
   into?: string
 }
 export interface Tag { id: string; name: string; color: string }
-export interface Data { projects: Project[]; tags: Tag[]; library: string }
+/** `keys`: those of its sources in the library. */
+export interface Collection { id: string; name: string; keys: string[] }
+export interface Data { projects: Project[]; tags: Tag[]; library: string; collections: Collection[] }
 export type Theme = 'light' | 'system' | 'dark'
 export interface Prefs {
   lang: 'en' | 'de'
@@ -46,7 +53,7 @@ const PREFS = 'blattwerk-prefs'
 const JOURNAL = 'blattwerk-unsaved-'
 export const uid = () => crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36)
 
-let data: Data = { projects: [], tags: [], library: '' }
+let data: Data = { projects: [], tags: [], library: '', collections: [] }
 /** What the browser's storage held when this tab last looked. The difference to `data` still has to be saved. */
 let base = data
 let rev = ''
@@ -75,6 +82,8 @@ interface Step { id: string; patch: Patch }
 const db = createStore('keyval-store', 'keyval')
 const channel = mac || typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('blattwerk')
 
+/** Version 1.0 did not know collections. */
+const whole = (d?: Data): Data | undefined => d && (d.collections ? d : { ...d, collections: [] })
 /** Reads and writes in one go: while this runs, no other tab gets in between. */
 const change = (work: (stored: () => Promise<Data | undefined>, state: State) => Promise<{ data: Data; id: string; seen?: string[] } | null>, quick?: (state: State) => { data: Data; id: string } | null) =>
   db('readwrite', (s) => new Promise<{ data: Data; rev: string } | null>((ok, no) => {
@@ -82,7 +91,7 @@ const change = (work: (stored: () => Promise<Data | undefined>, state: State) =>
     let out: { data: Data; rev: string } | null = null
     tx.oncomplete = () => ok(out)
     tx.onerror = tx.onabort = () => no(tx.error)
-    const stored = () => new Promise<Data | undefined>((r) => { const q = s.get(KEY); q.onsuccess = () => r(q.result) })
+    const stored = () => new Promise<Data | undefined>((r) => { const q = s.get(KEY); q.onsuccess = () => r(whole(q.result)) })
     const q = s.get(STATE)
     q.onsuccess = async () => {
       const state: State = q.result ?? { rev: '', seen: [] }
@@ -117,7 +126,7 @@ async function recover() {
 }
 const look = () => db('readonly', (s) => new Promise<{ data?: Data; rev: string }>((ok, no) => {
   const a = s.get(STATE), b = s.get(KEY)
-  s.transaction.oncomplete = () => ok({ data: b.result, rev: (a.result as State | undefined)?.rev ?? '' })
+  s.transaction.oncomplete = () => ok({ data: whole(b.result), rev: (a.result as State | undefined)?.rev ?? '' })
   s.transaction.onerror = s.transaction.onabort = () => no(s.transaction.error)
 }))
 
@@ -134,6 +143,7 @@ export async function load() {
     rev = got.rev
   } catch { data = seed(); failed = 'browser' }
   base = data
+  update(tidied)
 }
 
 // Saving, fetching and recovering run one after the other.
@@ -202,6 +212,7 @@ async function loadMac(m: NonNullable<typeof mac>) {
   prefs = { ...prefs, ...got.prefs }
   data = base = got.data
   failed = got.problem ?? ''
+  update(tidied)
   m.onChange(() => queue(async () => { const from = base; settle(await m.scan(), from, from) }))
   m.onFlush(async () => {
     queue(save)
@@ -328,9 +339,10 @@ export const dropProjects = (ids: string[]) => {
   update((d) => ({ ...d, projects: d.projects.filter((x) => !ids.includes(x.id)) }))
   forgetDrafts(ids)
 }
-export function addProject(title: string, files: FileEntry[], into?: string) {
+/** `like`: a project whose choice of collections comes along. */
+export function addProject(title: string, files: FileEntry[], into?: string, like?: Project) {
   const now = Date.now()
-  const p: Project = { id: uid(), title, created: now, modified: now, tags: [], files, ...(into ? { into } : {}) }
+  const p: Project = { id: uid(), title, created: now, modified: now, tags: [], files, ...(into ? { into } : {}), ...(like?.shelves ? { shelves: like.shelves } : {}), ...(like?.quiet ? { quiet: like.quiet } : {}) }
   update((d) => ({ ...d, projects: [p, ...d.projects] }))
   return p.id
 }

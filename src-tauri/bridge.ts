@@ -4,7 +4,7 @@ import { fromCrossref, fromDatacite, fromDnb, fromOpenLibrary, readId, type Look
 import { readAnswer } from '../src/latex/prose'
 import { handOver, targetOf } from '../src/latex/shelf'
 import type { Bridge, GitNo, GrammarState, History, No, Outcome, Placed, Problem } from '../src/mac'
-import type { Data, FileEntry, Prefs, Project, Tag } from '../src/store'
+import type { Collection, Data, FileEntry, Prefs, Project, Tag } from '../src/store'
 import { apply, diff, type Patch } from '../src/sync'
 import type { Built, Compiled, Kind, Step } from '../src/tex'
 
@@ -13,10 +13,10 @@ const call = <T,>(name: string, args = {}): Promise<T> => (window as unknown as 
 
 type Files = Record<string, FileEntry | null>
 /** What Rust tells: the projects without their files, and only those files this side does not know yet. */
-interface Told { projects: Omit<Project, 'files'>[]; files: Record<string, Files>; later: [string, string][]; wrote: [string, string][]; tags: Tag[]; library: string; problem?: Problem; id?: string; no?: No; left?: string }
+interface Told { projects: Omit<Project, 'files'>[]; files: Record<string, Files>; later: [string, string][]; wrote: [string, string][]; tags: Tag[]; library: string; collections: Collection[]; problem?: Problem; id?: string; no?: No; left?: string }
 
 /** The only copy of the projects. The page works with the very same texts, so they lie in the memory once. */
-let data: Data = { projects: [], tags: [], library: '' }
+let data: Data = { projects: [], tags: [], library: '', collections: [] }
 function withFiles(files: FileEntry[], news: Files): FileEntry[] {
   const left = new Map(Object.entries(news)), out = files.flatMap((f) => { const x = left.get(f.name); left.delete(f.name); return x === undefined ? [f] : x ? [x] : [] })
   return [...out, ...[...left.values()].filter((f) => f !== null)]
@@ -37,12 +37,12 @@ async function take(got: Told, expected = data, patch?: Patch): Promise<Placed> 
     if (wrote.length) files = withFiles(files, Object.fromEntries(wrote))
     return { ...p, files }
   })
-  data = { projects, tags: got.tags, library: got.library }
+  data = { projects, tags: got.tags, library: got.library, collections: got.collections }
   return { patch: diff(expected, data), problem: got.problem, id: got.id, no: got.no, left: got.left }
 }
 async function save(patch: Patch): Promise<Outcome> {
   const expected = apply(data, patch)
-  return take(await call<Told>('save', { patch: { ...patch, tags: patch.tags.length ? expected.tags : null, library: patch.library ? expected.library : null } }), expected, patch)
+  return take(await call<Told>('save', { patch: { ...patch, tags: patch.tags.length ? expected.tags : null, library: patch.library ? expected.library : null, collections: patch.collections?.length ? expected.collections : null } }), expected, patch)
 }
 const placed = async (name: string, args = {}) => take(await call<Told>(name, args))
 
@@ -96,7 +96,7 @@ const dressed = (prefs: Partial<Prefs>) => { barless = !MAC && prefs.look === 'n
 const bridge: Bridge = {
   load: async () => {
     const [outcome, prefs] = await call<[Told, Partial<Prefs>]>('load')
-    data = { projects: [], tags: [], library: '' }
+    data = { projects: [], tags: [], library: '', collections: [] }
     const { problem } = await take(outcome)
     dressed(prefs)
     return { data, prefs, problem }

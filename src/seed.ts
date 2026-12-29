@@ -220,5 +220,6 @@ This is sample text. Replace it with your own.
     })),
     tags: [],
     library: '',
+    collections: [],
   }
 }

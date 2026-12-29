@@ -80,7 +80,7 @@ eq(need('\\input{../anders} \\zit ab.', LIB), 'ab?')
   assert(got.library.startsWith(mine)); eq([got.added, got.kept], [2, 1]); eq([of(got.library, 'n').publisher, of(got.library, 'm').publisher, of(got.library, 'a').title, of(got.library, 'c').title], ['Verlag Zwei', 'Verlag Eins', 'Andere', 'Danach'])
   for (const x of ['@book{kaputt,\n  title = {Klammer fehlt\n}', '@comment{wichtig}', '\\newcommand{\\x}{y}', 'Beispielverlag']) assert(got.library.includes(x), x)
   eq(S.restored(got.library, `${V2}${FULL}${book('n', 'N', 'publisher = v')}\n`).library, got.library)
-  S.update((d) => ({ ...d, library: mine })); const done = S.restore({ projects: [], tags: [], library: FULL }, 'x'); eq([done.sources, done.kept], [1, 1]); assert(S.getData().library.includes('Klammer fehlt'))
+  S.update((d) => ({ ...d, library: mine })); const done = S.restore({ projects: [], tags: [], library: FULL, collections: [] }, 'x'); eq([done.sources, done.kept], [1, 1]); assert(S.getData().library.includes('Klammer fehlt'))
 }
 
 // ---- By chance: whatever goes where, everybody says afterwards what they said before
