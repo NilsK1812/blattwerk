@@ -58,6 +58,9 @@ const page = async (report, { more, first, wrong, evil, last, cites, moved, mess
     let gesture; addEventListener('blattwerk-change', () => { gesture ??= navigator.userActivation.isActive }); report({ at: 'outside' }); await until('the file from outside is there', () => document.body.innerText.includes('sources.bib')); out.watched = true; await until('a change is told', () => gesture !== undefined); out.gesture = gesture
     // A source that only stands in the app's library
     type(cites); await until('the source is cited', () => saved(cites)); await idle(); out.cites = await typeset(id).then((x) => ({ state: x.state, notes: x.notes }))
+    // The table of sources changes one value on the disk and nothing else
+    const file = (n) => click(n, () => [...document.querySelectorAll('.tree-file')].find((b) => b.textContent.includes(n)))
+    await file('sources.bib'); await click('the source is listed', () => document.querySelector('.bib-row')); await name('Das {Beet}'); await send(); await shut(); await until('the table shows it', () => document.querySelector('.bib-row').innerText.includes('Das Beet')); await idle(); await file('main.tex'); await until('the text is back', () => !document.querySelector('.bib') && view())
     // Both end up in the folder for downloads
     menu('zip'); menu('pdf'); report({ at: 'files' }); await until('the files were looked for', () => document.body.innerText.includes('gesucht.txt'))
     // The other interface and back, with text that is not saved yet and while LaTeX works
@@ -361,7 +364,7 @@ try {
     },
     // Just what the Dock does, and logging out. Elsewhere the page asks for the same as the menu.
     quit: () => { if (MAC) spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${app.pid}).terminate`]) },
-    outside: () => writeFileSync(join(project, 'sources.bib'), '% leer\n'),
+    outside: () => writeFileSync(join(project, 'sources.bib'), '% leer\n@book{kraut, title = {Das {Kraut}}}\n'),
     moved: () => { seen.moved = existsSync(join(home, 'Ziel/Balkon/main.tex')) && !existsSync(project) && readdirSync(join(home, 'Trash')).length === 1; writeFileSync(join(home, 'pick.json'), JSON.stringify({ folder: join(home, 'Uni/Fremd') })) },
   }
   let over; const ended = new Promise((ok) => { over = ok })
@@ -387,7 +390,7 @@ try {
   assert.ok(seen.dismissed, 'There was no dialog.'); assert.equal(seen.held, 2, 'It closed or ended although not everything was saved.'); assert.ok(seen.closed); assert.equal(seen.stays, MAC, 'Only on the Mac the app stays when its window is closed.'); if (!MAC) assert.deepEqual([seen.code, seen.second, seen.front], [0, 0, true], 'A second start does not bring the first one forward.');
   assert.equal(said.includes('{"at":"shielded"}'), process.platform === 'linux'); assert.equal(seen.last, texts.last, 'What was typed last is lost.')
   assert.equal(readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'), after, 'What was typed before quitting is lost.')
-  assert.equal(readFileSync(join(home, 'Uni/Fremd/main.tex'), 'utf8'), tex('Fremd')); assert.match(readFileSync(join(home, 'Ziel/Balkon/sources.bib'), 'utf8'), /^% leer\n$/)
+  assert.equal(readFileSync(join(home, 'Uni/Fremd/main.tex'), 'utf8'), tex('Fremd')); assert.match(readFileSync(join(home, 'Ziel/Balkon/sources.bib'), 'utf8'), /^% leer\n@book\{kraut, title = \{Das \{Beet\}\}\}\n$/)
   assert.deepEqual(old.map((f) => readFileSync(f, 'utf8')), old, 'The files of an earlier app were touched.')
   assert.deepEqual(readdirSync(own).filter((f) => /-damaged-\d+\./.test(f)).map((f) => [f.split('-')[0], readFileSync(join(own, f), 'utf8')]).sort(), Object.entries(BROKEN).sort(), 'A broken file was not put aside.')
   await hard()

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePrefs } from './store'
 import { useT } from './i18n'
 import { mac, type GitChange, type GitPage, type GitPast } from './mac'
-import { Dialog, Icon } from './ui'
+import { Dialog, Hit, Icon, useRows } from './ui'
 import { useWhy, when } from './Git'
 import { nameOf } from './Comments'
 import { lanes, type Row } from './lanes'
@@ -26,20 +26,14 @@ function Lines({ row: { at, by, into, out }, gap, here }: { row: Row; gap: numbe
 }
 const Dot = ({ here }: { here: boolean }) => <svg className="past-dot" aria-hidden><circle cx={6} cy={6} r={5} stroke={colour(0)} fill={here ? 'none' : colour(0)} /></svg>
 
-/** Marks what was searched for. */
-function Hit({ text, find }: { text: string; find: string }) {
-  const low = text.toLowerCase(), i = find && low.length === text.length ? low.indexOf(find.toLowerCase()) : -1
-  return i < 0 ? <>{text}</> : <>{text.slice(0, i)}<mark>{text.slice(i, i + find.length)}</mark>{text.slice(i + find.length)}</>
-}
-
 /** All states of all branches this computer knows. It only shows them; a click opens one. */
 export function Timeline({ id, onOpen, onClose }: { id: string; onOpen: (s: GitPast) => void; onClose: () => void }) {
   const t = useT(), { lang } = usePrefs(), { why } = useWhy(), de = lang === 'de'
   const [typed, setTyped] = useState(''), [find, setFind] = useState('')
   /** `all` belongs to the page that came last, `first` to the list without a search. */
   const [got, setGot] = useState<{ find: string; all: number; states: GitPast[] } | null>(null), [first, setFirst] = useState<GitPage | null>(null)
-  const [bad, setBad] = useState(''), [sel, setSel] = useState(0), [top, setTop] = useState(0)
-  const box = useRef<HTMLDivElement>(null), turn = useRef(0), busy = useRef(false)
+  const [bad, setBad] = useState('')
+  const turn = useRef(0), busy = useRef(false)
 
   const load = async (more: GitPast[], ends: string[]) => {
     const mine = ++turn.current
@@ -54,11 +48,11 @@ export function Timeline({ id, onOpen, onClose }: { id: string; onOpen: (s: GitP
     if (mine === turn.current) busy.current = false
   }
   useEffect(() => { const wait = setTimeout(() => setFind(typed.trim()), 200); return () => clearTimeout(wait) }, [typed])
-  useEffect(() => { setSel(0); setTop(0); box.current?.scrollTo(0, 0); void load([], first?.ends ?? []) }, [find])
+  useEffect(() => { reset(); void load([], first?.ends ?? []) }, [find])
   useEffect(() => () => { turn.current++ }, [])
 
   const states = got?.states ?? [], plain = !got?.find, high = plain ? HIGH : TWO
-  const from = Math.max(0, Math.floor(top / high) - 6), to = Math.min(states.length, from + 32)
+  const { box, sel, setSel, from, to, keys, reset, onScroll } = useRows(states.length, high, () => open())
   const left = !!got && states.length < got.all
   useEffect(() => { if (left && !bad && !busy.current && got.find === find && to > states.length - 30) void load(states, first!.ends) }, [got, to, bad])
   const drawn = useMemo(() => (plain ? lanes(states, first?.head ?? null) : null), [got, first])
@@ -66,17 +60,7 @@ export function Timeline({ id, onOpen, onClose }: { id: string; onOpen: (s: GitP
   const gap = drawn ? Math.min(18, 180 / drawn.wide) : 0
   const tips = useMemo(() => { const m = new Map<string, string[]>(); for (const x of first?.tips ?? []) m.set(x.id, [...(m.get(x.id) ?? []), x.there ? `GitHub: ${x.name}` : x.name]); return m }, [first])
 
-  const go = (i: number) => {
-    const n = Math.max(0, Math.min(states.length - 1, i)), b = box.current
-    setSel(n)
-    if (b) b.scrollTop = Math.min(n * high, Math.max(b.scrollTop, (n + 1) * high - b.clientHeight + 8))
-  }
   const open = () => { if (states[sel]) onOpen(states[sel]) }
-  const keys = (e: KeyboardEvent) => {
-    const inText = e.target instanceof HTMLInputElement
-    const to = { ArrowDown: sel + 1, ArrowUp: sel - 1, PageDown: sel + 10, PageUp: sel - 10, ...(inText ? {} : { Home: 0, End: states.length - 1 }) }[e.key]
-    if (to !== undefined) { e.preventDefault(); go(to) } else if (e.key === 'Enter' && e.target === box.current) { e.preventDefault(); open() }
-  }
   const num = (n: number) => n.toLocaleString(lang), branches = new Set(first?.tips.map((x) => x.name)).size
   const total = first && (plain ? `${num(first.all)} ${de ? (first.all === 1 ? 'Stand' : 'Stände') : first.all === 1 ? 'state' : 'states'}, ${branches} ${de ? (branches === 1 ? 'Zweig' : 'Zweige') : branches === 1 ? 'branch' : 'branches'}` : de ? `${num(got!.all)} von ${num(first.all)} ${first.all === 1 ? 'Stand' : 'Ständen'}` : `${num(got!.all)} of ${num(first.all)} ${first.all === 1 ? 'state' : 'states'}`)
   const files = (all: GitChange[]) => (['changed', 'new', 'gone'] as const).map((s) => ({ s, some: all.filter((f) => f.state === s) })).filter((x) => x.some.length)
@@ -92,7 +76,7 @@ export function Timeline({ id, onOpen, onClose }: { id: string; onOpen: (s: GitP
           {first?.remote && <p className="past-key" title={t('As it was when you last uploaded or got something')}><span><Dot here={false} />{t('on GitHub')}</span><span><Dot here />{t('only here')}</span></p>}
           <p className="past-all" role="status">{total}</p>
         </div>
-        <div className="past-list" id="past-list" ref={box} role="listbox" tabIndex={0} aria-label={t('All states')} aria-activedescendant={active} data-found={!plain || undefined} onScroll={(e) => setTop(e.currentTarget.scrollTop)} style={{ ['--lines' as string]: `${drawn ? 20 + drawn.wide * gap : 32}px` }}>
+        <div className="past-list" id="past-list" ref={box} role="listbox" tabIndex={0} aria-label={t('All states')} aria-activedescendant={active} data-found={!plain || undefined} onScroll={onScroll} style={{ ['--lines' as string]: `${drawn ? 20 + drawn.wide * gap : 32}px` }}>
           <div role="presentation" style={{ height: states.length * high }}>
             {states.slice(from, to).map((s, k) => {
               const i = from + k, names = tips.get(s.id) ?? [], on = colour(drawn?.rows[i].at ?? 0)

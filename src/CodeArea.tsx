@@ -191,7 +191,9 @@ const follow = (state: EditorState, value: string, trace: Trace) => {
   return changes.length ? state.update({ changes, annotations: [outside.of(true), own ? isolateHistory.of('full') : Transaction.addToHistory.of(false)] }) : null
 }
 
-export default function CodeArea({ value, name, trace, notes, jump, label, api, around, grammar, look: dress, marks, onChange, onCompile, onPictures, onPlace, onMark, onComment }: {
+export default function CodeArea({ value, name, trace, notes, jump, label, api, around, grammar, look: dress, marks, onChange, onCompile, onPictures, onPlace, onMark, onComment, hidden }: {
+  /** The table of sources lies above it. The text and its steps to undo stay. */
+  hidden?: boolean
   value: string; name: string; trace: Trace; notes: Note[]; jump: Jump | null; label: string; api: Ref<CodeApi>; around: () => Around
   /** Without it, macOS checks the spelling. */
   grammar: Check | null
@@ -311,7 +313,7 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
     })))
   }, [notes])
 
-  useEffect(() => { void document.fonts.ready.then(() => view.current?.requestMeasure()) }, [dress])
+  useEffect(() => { void document.fonts.ready.then(() => view.current?.requestMeasure()) }, [dress, hidden])
 
   const checked = useRef(!!grammar)
   useEffect(() => {
@@ -333,5 +335,5 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
     v.focus()
   }, [jump])
 
-  return <div className="code" ref={host} />
+  return <div className="code" hidden={hidden} ref={host} />
 }

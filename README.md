@@ -25,7 +25,7 @@ Blattwerk is an independent project. It is not affiliated with, endorsed by or c
 - **One search** for files, commands and text (⌘K or Ctrl+K) and an overview with the first page of every project, both in the new interface.
 - **Comments** on places in the text, for yourself. They stay in the project and never appear in the PDF.
 - **Suggestions** for commands, labels and sources, search in all files, word count, code formatting.
-- **Sources by DOI or ISBN**, and a library that all projects can use.
+- **Sources by DOI or ISBN**, and a library that all projects can use. A .bib file can be read, checked and edited as a table or as text.
 - **A grammar and spelling check** for German and English with LanguageTool, on your computer. It is set up only if you want it.
 - Import from .zip, Word and Markdown, export as .zip, a backup of everything, two interfaces, light and dark, German and English.
 

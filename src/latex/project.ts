@@ -29,7 +29,7 @@ export function fileAt(files: FileEntry[], folder: string, path: string, endings
 
 /** The text without comments. Every other letter stays at its place. */
 export const uncomment = (s: string) => s.replace(/(^|[^\\])((?:\\\\)*)%[^\n]*/gm, (all, a: string, b: string) => (a + b).padEnd(all.length))
-const remember = <T,>(make: (f: FileEntry) => T) => { const known = new WeakMap<FileEntry, T>(); return (f: FileEntry) => { if (!known.has(f)) known.set(f, make(f)); return known.get(f)! } }
+export const remember = <T,>(make: (f: FileEntry) => T) => { const known = new WeakMap<FileEntry, T>(); return (f: FileEntry) => { if (!known.has(f)) known.set(f, make(f)); return known.get(f)! } }
 
 export interface Label { name: string; kind: '' | 'Figure' | 'Table' | 'Formula' | 'Code'; text: string }
 const KINDS: [RegExp, Label['kind']][] = [[/^(sub|wrap|SC|sideways)?figure\*?$/, 'Figure'], [/^((sub|wrap|sideways)?table|longtable|xltabular)\*?$/, 'Table'], [/^(equation|align|alignat|gather|multline|eqnarray|flalign|subequations)\*?$/, 'Formula'], [/^(lstlisting|listing|algorithm)$/, 'Code']]

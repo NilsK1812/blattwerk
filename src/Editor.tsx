@@ -25,6 +25,8 @@ import { GrammarPanel, GrammarSettings, useGrammar } from './Grammar'
 import type { Check } from './checker'
 import { languageOf, type Hit } from './latex/prose'
 import { join, Lookup, type Target } from './Lookup'
+import { EditSource, Sources } from './Sources'
+import type { Entry } from './latex/sources'
 import { asCommands, FindButton, Finder, linesWith, useFind, type Row } from './Finder'
 import { forget } from './Cover'
 import { before, type Place } from './latex/place'
@@ -35,11 +37,11 @@ const History = lazy(() => import('./History'))
 
 type View = 'both' | 'code' | 'preview' | 'files'
 type Side = 'files' | 'search' | 'grammar' | 'git' | 'comments' | null
-type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'git' | 'comments' | 'zip' | 'find' | 'about' } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | null
+type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'git' | 'comments' | 'zip' | 'find' | 'about' } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | { kind: 'source'; file: string; entry: Entry; before: Entry[] } | null
 const KEEP = 'blattwerk-editor'
 /** `room` and `share`: like `side` and `split`, for the new interface. */
-interface Kept extends Style { side: number; split: number; room: number; share: number; outline: number; auto: boolean; real: boolean; tidy: boolean }
-const kept = (): Kept => { const s: Style = { indent: 2, wrap: 0 }, d = { side: 170, split: 0.5, room: 232, share: 0.474, outline: 0.5, auto: true, real: true, tidy: false, ...s }; try { const x: Kept = { ...d, ...JSON.parse(localStorage.getItem(KEEP) ?? '{}') }; return goodStyle({ indent: x.indent, wrap: x.wrap }) ? x : { ...x, ...s } } catch { return d } }
+interface Kept extends Style { side: number; split: number; room: number; share: number; outline: number; auto: boolean; real: boolean; tidy: boolean; table: boolean }
+const kept = (): Kept => { const s: Style = { indent: 2, wrap: 0 }, d = { side: 170, split: 0.5, room: 232, share: 0.474, outline: 0.5, auto: true, real: true, tidy: false, table: true, ...s }; try { const x: Kept = { ...d, ...JSON.parse(localStorage.getItem(KEEP) ?? '{}') }; return goodStyle({ indent: x.indent, wrap: x.wrap }) ? x : { ...x, ...s } } catch { return d } }
 
 /** The steps to undo, per project and file, for as long as the page is open. */
 const traces = new Map<string, Map<string, Trace>>()
@@ -84,6 +86,8 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const [jump, setJump] = useState<Jump | null>(at ? { line: at.line, n: 1 } : null)
   const [showNotes, setShowNotes] = useState(false)
   const [ask, setAsk] = useState<Ask>(null)
+  /** A .bib file that shows its text for now, because something led to a place in it. */
+  const [bared, setBared] = useState(at?.file ?? '')
   const [spot, setSpot] = useState<Place>({ from: 0, to: 0 })
   const upload = useRef<HTMLInputElement>(null)
   const panes = useRef<HTMLDivElement>(null)
@@ -214,7 +218,8 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const mode: View = small ? (view === 'both' ? 'code' : view) : view === 'files' ? 'both' : view
   /** `loose`: a text that was not written here takes the place of another. */
   const setFiles = (change: (f: FileEntry[]) => FileEntry[], loose = false) => patchProjects([project.id], (p) => ({ files: change(p.files), modified: Date.now() }), loose)
-  const show = (name: string) => { setTabs((all) => (all.includes(name) ? all : [...all, name])); setCurrent(name) }
+  const isBib = !!file && file.data === undefined && /\.bib$/i.test(file.name), table = isBib && dims.table && bared !== current
+  const show = (name: string) => { if (name !== current) setBared(''); setTabs((all) => (all.includes(name) ? all : [...all, name])); setCurrent(name) }
   const shut = (name: string) => {
     const rest = open.filter((x) => x !== name)
     setTabs(rest)
@@ -223,6 +228,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const goto = (name: string, line: number) => {
     if (!project.files.some((f) => f.name === name)) return
     show(name)
+    setBared(name)
     setJump((j) => ({ line, n: (j?.n ?? 0) + 1 }))
     if (mode !== 'both') setView(small ? 'code' : 'both')
   }
@@ -279,11 +285,18 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
     setFiles(() => next, true)
     if (!next.some((f) => f.name === current)) show(mainFile(next)?.name ?? papers(next)[0].name)
   }
-  const targets = (): Target[] => [...project.files.filter((f) => !f.data && /\.bib$/i.test(f.name)).map((f) => ({ id: f.name, name: f.name, text: f.content })), { id: '', name: t('Library'), text: library }]
+  /** The open file comes first. */
+  const targets = (): Target[] => [...project.files.filter((f) => !f.data && /\.bib$/i.test(f.name)).sort((a, b) => Number(b.name === current) - Number(a.name === current)).map((f) => ({ id: f.name, name: f.name, text: f.content })), { id: '', name: t('Library'), text: library }]
   const addSource = (to: string, entry: string) => {
     if (!to) return update((d) => ({ ...d, library: join(d.library, entry) }))
     if (past.has(to)) trace(to).replaced = true
     setFiles((all) => all.map((f) => (f.name === to ? { ...f, content: join(f.content, entry) } : f)))
+  }
+  const saveSource = (name: string, was: string, next: string) => {
+    if (latest().files.find((f) => f.name === name)?.content !== was) return false
+    if (past.has(name)) trace(name).replaced = true
+    setFiles((all) => all.map((f) => (f.name === name ? { ...f, content: next } : f)))
+    return true
   }
   const resting = useDeferredValue(project.files), tally = useMemo(() => count(resting, rootOf(resting, current)), [resting, current])
   const [goal, setGoal] = useGoal(project.id)
@@ -298,14 +311,17 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const remarks = useComments(project)
   const openComments = () => { if (small) setAsk({ kind: 'comments' }); else setSide('comments') }
   const [bare, setBare] = useState(false)
+  const picked = () => (file && !file.data && !table ? code.current?.picked() ?? null : null)
   const comment = () => {
-    const at = file && !file.data ? code.current?.picked() : null
+    const at = picked()
     setBare(!at)
+    if (table) setBared(current)
     if (at) { remarks.start(current, at); openComments() }
   }
   const goComment = (c: Comment, span: Span) => {
     setAsk(null)
     show(c.file)
+    setBared(c.file)
     setJump((j) => ({ line: 1, span, n: (j?.n ?? 0) + 1 }))
     if (mode !== 'both') setView(small ? 'code' : 'both')
   }
@@ -331,7 +347,8 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   useCommand('settings', () => setAsk({ kind: 'settings' }))
   useCommand('undo', () => code.current?.undo())
   useCommand('redo', () => code.current?.redo())
-  useCommand('find', () => code.current?.search())
+  const search = () => { if (table) document.querySelector<HTMLInputElement>('.bib .past-find input')?.focus(); else code.current?.search() }
+  useCommand('find', search)
   /** Small windows of the new interface have no panel for it. */
   const searchAll = () => (small && fresh ? setAsk({ kind: 'find' }) : setSide('search'))
   useCommand('searchAll', searchAll)
@@ -355,8 +372,9 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const find = () => setAsk({ kind: 'find' })
   useFind(fresh, find)
 
-  const type = (text: string) => () => code.current?.insert(text)
-  const wrap = (a: string, b = '}') => () => code.current?.wrap(a, b)
+  // Nothing is written into a text that is not to be seen.
+  const type = (text: string) => () => { if (table) setBared(current); else code.current?.insert(text) }
+  const wrap = (a: string, b = '}') => () => { if (table) setBared(current); else code.current?.wrap(a, b) }
   const lists: Item[] = [
     { label: t('Bulleted list'), onPick: type('\\begin{itemize}\n\t\\item ${}\n\\end{itemize}\n') }, { label: t('Numbered list'), onPick: type('\\begin{enumerate}\n\t\\item ${}\n\\end{enumerate}\n') },
   ]
@@ -379,7 +397,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
       { label: t('New file'), keys: key('newFile'), onPick: () => setAsk({ kind: 'new' }) }, { label: t('Upload files'), keys: key('upload'), onPick: () => upload.current?.click() }, { kind: 'line' },
       ...projectItems, ...(mac ? [{ label: t('Version history'), onPick: () => setAsk({ kind: 'history' }) }, { label: t('Git: states and GitHub'), onPick: openGit }] : []), { kind: 'line' }, { label: t('Back to your projects'), href: '#/' },
     ]],
-    ['Edit', [{ label: t('Undo'), keys: key('undo'), onPick: () => code.current?.undo() }, { label: t('Redo'), keys: key('redo'), onPick: () => code.current?.redo() }, { kind: 'line' }, ...clip, { label: t('Find and replace'), keys: key('find'), onPick: () => code.current?.search() }, { label: t('Search all files'), keys: key('searchAll'), onPick: searchAll }, { kind: 'line' }, { label: t('Comments'), onPick: openComments }, { label: t('Count words'), onPick: () => setAsk({ kind: 'words' }) }, ...(mac ? [{ label: t('Grammar check'), onPick: openGrammar }] : [])]],
+    ['Edit', [{ label: t('Undo'), keys: key('undo'), onPick: () => code.current?.undo() }, { label: t('Redo'), keys: key('redo'), onPick: () => code.current?.redo() }, { kind: 'line' }, ...clip, { label: t('Find and replace'), keys: key('find'), onPick: search }, { label: t('Search all files'), keys: key('searchAll'), onPick: searchAll }, { kind: 'line' }, { label: t('Comments'), onPick: openComments }, { label: t('Count words'), onPick: () => setAsk({ kind: 'words' }) }, ...(mac ? [{ label: t('Grammar check'), onPick: openGrammar }] : [])]],
     ['Insert', inserts],
     ['View', [...layouts, { kind: 'line' }, { label: t('File tree'), selected: side === 'files', onPick: () => setSide(side === 'files' ? null : 'files') }]],
     ['Format', [
@@ -462,7 +480,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
       {gitBody}
     </section>
   )
-  const commentsBody = <CommentsPanel k={remarks} project={project} onGoto={goComment} onStart={comment} picked={() => ({ file: current, at: file && !file.data ? code.current?.picked() ?? null : null })} />
+  const commentsBody = <CommentsPanel k={remarks} project={project} onGoto={goComment} onStart={comment} picked={() => ({ file: current, at: picked() })} />
   const commentsPanel = (
     <section className="side-part search-all">
       <div className="side-head"><h2>{t('Comments')}</h2>{!fresh && <button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setSide('files')}><Icon name="close" size={20} /></button>}</div>
@@ -471,6 +489,12 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   )
   const unsolved = remarks.list.filter((c) => !c.done).length
   const showSide = small || side !== null
+  const shapes = isBib && (
+    <div className="shapes" role="group" aria-label={t('View')}>
+      <button type="button" aria-pressed={table} onClick={() => { setBared(''); setDims({ ...dims, table: true }) }}>{t('Table')}</button>
+      <button type="button" aria-pressed={!table} onClick={() => { setBared(''); setDims({ ...dims, table: false }) }}>{t('Text')}</button>
+    </div>
+  )
 
   return (
     <div className={`editor show-${mode}`}>
@@ -524,21 +548,22 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
           <div className="tabs">
             {open.map((name) => (
               <div key={name} className="tab" data-on={name === current || undefined}>
-                <button type="button" className="tab-name" aria-current={name === current ? 'true' : undefined} onClick={() => { setCurrent(name); setJump(null) }}><Icon name="file" size={16} /><span>{name}</span></button>
+                <button type="button" className="tab-name" aria-current={name === current ? 'true' : undefined} onClick={() => { show(name); setJump(null) }}><Icon name="file" size={16} /><span>{name}</span></button>
                 <button type="button" className="tab-close" aria-label={`${t('Close')}: ${name}`} onClick={() => shut(name)}><XIcon size={11} /></button>
               </div>
             ))}
           </div>
-          {file && !file.data && (fresh ? (
+          {table ? <div className="tools-bar"><span className="grow" />{shapes}</div> : file && !file.data && (fresh ? (
             <div className="tools-bar" role="toolbar" aria-label={t('Format')}>
               <button type="button" className="tool" aria-label={t('Bold')} title={t('Bold')} onClick={wrap('\\textbf{')}><Icon name="bold" /></button>
               <button type="button" className="tool" aria-label={t('Italic')} title={t('Italic')} onClick={wrap('\\textit{')}><Icon name="italic" /></button>
               <Menu className="tool" place="right" label={t('List')} items={lists}><ListBulletsIcon size={16} /></Menu>
               <button type="button" className="tool" aria-label={t('Comment on the selected text')} title={t('Comment on the selected text')} onClick={comment}><Icon name="comment" /></button>
               <Menu className="tool" place="right" label={t('More')} items={[
-                { label: t('Undo'), onPick: () => code.current?.undo() }, { label: t('Redo'), onPick: () => code.current?.redo() }, { label: t('Find and replace'), onPick: () => code.current?.search() },
+                { label: t('Undo'), onPick: () => code.current?.undo() }, { label: t('Redo'), onPick: () => code.current?.redo() }, { label: t('Find and replace'), onPick: search },
                 ...(mac ? [{ label: t('Format code'), disabled: !can, onPick: () => void tidy() }] : []), { kind: 'line' }, ...inserts,
               ]}><Icon name="dots" /></Menu>
+              {shapes}
             </div>
           ) : (
             <div className="tools-bar" role="toolbar" aria-label={t('Format')}>
@@ -554,13 +579,16 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
               <span className="grow" />
               <button type="button" className="tool words" title={t('Count words')} onClick={() => setAsk({ kind: 'words' })}>{tally.total.toLocaleString(lang)}{goal > 0 ? ` / ${goal.toLocaleString(lang)}` : ''} {t(tally.total === 1 && !goal ? 'word' : 'words')}</button>
               <span className="tools-line" />
-              <button type="button" className="tool" aria-label={t('Find and replace')} title={t('Find and replace')} onClick={() => code.current?.search()}><Icon name="search" size={18} /></button>
+              <button type="button" className="tool" aria-label={t('Find and replace')} title={t('Find and replace')} onClick={search}><Icon name="search" size={18} /></button>
+              {shapes}
             </div>
           ))}
           {bare && <p className="said" role="alert"><span>{t('Select the text you want to comment on first.')}</span><button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setBare(false)}><Icon name="close" size={18} /></button></p>}
           {said?.file === current && <p className="said" role={said.bad ? 'alert' : 'status'}><span>{said.text}</span><button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setSaid(null)}><Icon name="close" size={18} /></button></p>}
+          {table && <Sources key={`table ${file.name}`} files={project.files} library={library} name={file.name} onOpen={(entry, before) => setAsk({ kind: 'source', file: file.name, entry, before })} onAdd={mac && (() => setAsk({ kind: 'lookup' }))}
+            onText={(line) => goto(file.name, line)} onUndo={() => code.current?.undo()} onRedo={() => code.current?.redo()} />}
           {file && !file.data
-            ? <CodeArea key={file.name} value={file.content} name={file.name} trace={trace(file.name)} notes={notes} jump={jump} label={file.name} api={code} grammar={check} look={fresh ? 'new' : 'classic'} onPlace={setSpot} onPictures={pictures} around={() => ({ files: files.current, library, name: file.name, root: rootOf(files.current, file.name)?.name, t })} onCompile={() => void compile()}
+            ? <CodeArea hidden={table} key={file.name} value={file.content} name={file.name} trace={trace(file.name)} notes={notes} jump={jump} label={file.name} api={code} grammar={check} look={fresh ? 'new' : 'classic'} onPlace={setSpot} onPictures={pictures} around={() => ({ files: files.current, library, name: file.name, root: rootOf(files.current, file.name)?.name, t })} onCompile={() => void compile()}
                 marks={marks} onComment={comment} onMark={(ids) => { setBare(false); if (!ids.includes(remarks.on)) remarks.setOn(ids[0] ?? '') }}
                 onChange={(content) => { setSaid(null); setFiles((all) => all.map((f) => (f.name === file.name ? { ...f, content } : f))) }} />
             : <div className="binary">{file?.data?.startsWith('data:image/') ? <img src={file.data} alt={file.name} /> : <p>{t(file ? 'This file can’t be edited as text.' : 'Pick a file on the left to write.')}</p>}</div>}
@@ -638,6 +666,8 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
       {ask?.kind === 'git' && <Dialog title="Git" onClose={() => setAsk(null)} actions={<button className="button">OK</button>}>{gitBody}</Dialog>}
       {ask?.kind === 'comments' && <Dialog title={t('Comments')} onClose={() => setAsk(null)} actions={<button type="button" className="button" onClick={() => setAsk(null)}>OK</button>}>{commentsBody}</Dialog>}
       {ask?.kind === 'zip' && <ZipDialog list={[project]} onClose={() => setAsk(null)} onOk={(along) => void downloadZip(project.title, [project], along)} />}
+      {ask?.kind === 'source' && <EditSource files={project.files} library={library} name={ask.file} entry={ask.entry} before={ask.before} onClose={() => setAsk(null)} onSave={(was, next) => saveSource(ask.file, was, next)}
+        onNew={(source) => { if (project.files.some((f) => f.name === ask.file)) addSource(ask.file, source); else put([{ name: ask.file, content: `${source}\n` }]) }} />}
       {ask?.kind === 'lookup' && mac && <Lookup targets={targets()} onAdd={addSource} onClose={() => setAsk(null)} />}
       {ask?.kind === 'settings' && (
         <Dialog title={t('Settings')} onClose={() => setAsk(null)} actions={<button className="button">OK</button>}>

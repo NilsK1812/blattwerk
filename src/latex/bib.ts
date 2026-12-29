@@ -58,7 +58,7 @@ export const fold = (s: string) => s.toLowerCase().replace(/ß/g, 'ss').normaliz
 export const german = (s: string) => s.toLowerCase().normalize('NFC').replace(/[äöüæœø]/g, (c) => ({ ä: 'ae', ö: 'oe', ü: 'ue', æ: 'ae', œ: 'oe', ø: 'o' })[c]!)
 export const searchable = (s: string) => `${fold(s)} ${fold(german(s))}`
 
-function people(s = '') {
+export function people(s = '') {
   return s.split(/\s+and\s+/i).filter(Boolean).map((n) => {
     if (n.startsWith('{')) return { last: n, first: '' }
     if (n.includes(',')) { const [last, first = ''] = n.split(/,\s*/); return { last, first } }

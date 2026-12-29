@@ -80,7 +80,7 @@ export function Library() {
 const HELP: [string, string][] = [
   ['Start', 'Create a blank project, pick a template, or import a .zip, Word or Markdown file with “New project”.'],
   ['Write', 'Open a project to see its files on the left, the code in the middle and the finished pages on the right. The pages follow while you type; “Recompile” refreshes them at once.'],
-  ['Sources', 'Keep BibTeX entries in the library and cite them by key in every project.'],
+  ['Sources', 'Keep BibTeX entries in the library and cite them by key in every project. A .bib file of a project opens as a table: sort it by a click on a column, search it, and see what is there twice, incomplete or not cited. A click on a source edits it; everything else in the file stays as it is. “Text” at the top shows the file itself.'],
   ['Suggestions', 'After \\cite{ you see your sources with author, year and title, after \\ref{ all labels, and after \\includegraphics{ or \\input{ the matching files. Just keep typing to search. Your own commands are suggested as well.'],
   ['Pictures', 'Paste a picture with ⌘V or Ctrl+V, or drag it into the text. It is stored in the folder “images”, and the code for it is written for you.'],
   ['Words', 'The number above the text shows the words of the whole document. Click it to see them per chapter and to set a goal.'],

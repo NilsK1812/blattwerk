@@ -8,7 +8,8 @@ import { findSame, goodKey, makeKey, readId, show, toBib, type Source } from './
 /** A place sources can go to: a .bib file of the project, or the library. */
 export interface Target { id: string; name: string; text: string }
 
-const KINDS: Record<string, string> = { article: 'Article', book: 'Book', incollection: 'Chapter in a book', inproceedings: 'Conference paper', proceedings: 'Conference volume', phdthesis: 'Dissertation', techreport: 'Report', misc: 'Other' }
+export const KINDS: Record<string, string> = { article: 'Article', book: 'Book', incollection: 'Chapter in a book', inproceedings: 'Conference paper', proceedings: 'Conference volume', phdthesis: 'Dissertation', techreport: 'Report', misc: 'Other',
+  report: 'Report', thesis: 'Thesis', mastersthesis: 'Thesis', inbook: 'Chapter in a book', conference: 'Conference paper', collection: 'Collection', online: 'Website', electronic: 'Website', www: 'Website', manual: 'Manual', unpublished: 'Unpublished' }
 const SAY = {
   none: 'No catalogue knows this number. Please check it, or paste the entry as BibTeX in your library.',
   offline: 'There is no connection to the catalogues. Are you online?',

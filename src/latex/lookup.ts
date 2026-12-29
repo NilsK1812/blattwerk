@@ -105,8 +105,8 @@ export function makeKey({ fields }: Source, taken: Set<string>) {
   for (let n = 0; ; n++) { const key = base + (n < 26 ? String.fromCharCode(97 + n) : `-${n}`); if (!taken.has(key)) return key }
 }
 
-const bare = (doi = '') => doi.replace(/^(https?:\/\/)?(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '').replace(/\\(?=[_&%#])/g, '').toLowerCase().trim()
-const simple = (s = '') => fold(plain(s)).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+export const bare = (doi = '') => doi.replace(/^(https?:\/\/)?(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '').replace(/\\(?=[_&%#])/g, '').toLowerCase().trim()
+export const simple = (s = '') => fold(plain(s)).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 export interface Shelf { name: string; text: string }
 /** The same work among the sources that are already there: the same number, or the same title from the same year. */
 export function findSame({ fields }: Source, shelves: Shelf[]): { entry: BibEntry; where: string } | null {

@@ -256,7 +256,7 @@ input[type="checkbox"]:indeterminate { background: var(--green) url("data:image/
 .dialog header { display: flex; justify-content: space-between; align-items: center; padding: 16px 16px 0 20px }
 .dialog h2 { font-size: 20px; line-height: 28px; font-weight: 600 }
 .dialog-body { padding: 16px 20px 0 }
-.dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 20px }
+.dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 20px }
 .field { display: block; margin-bottom: 12px; font-weight: 600 }
 .field input, .field textarea { display: block; width: 100%; margin-top: 6px; padding: 8px 12px; font-weight: 400; background: var(--bg); border: 1px solid var(--field); border-radius: var(--round-s) }
 .field textarea { font: 13px/20px "DM Mono", monospace; resize: vertical }
@@ -288,7 +288,7 @@ input[type="checkbox"]:indeterminate { background: var(--green) url("data:image/
 .history-pictures { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; text-align: center } .history-pictures img { max-width: 100% }
 .history-none { padding: 32px 16px; text-align: center; color: var(--text-soft) } .history-done { color: var(--link-green) }
 .history-sure { flex: 1; min-width: 0; text-align: left; align-self: center }
-@media (max-width: 720px) { .history { grid-template-columns: minmax(0, 1fr); grid-template-rows: 30% minmax(0, 1fr); height: min(620px, calc(100dvh - 270px)) } .dialog.wide footer { flex-wrap: wrap } .history-sure { flex-basis: 100% } }
+@media (max-width: 720px) { .history { grid-template-columns: minmax(0, 1fr); grid-template-rows: 30% minmax(0, 1fr); height: min(620px, calc(100dvh - 270px)) } .history-sure { flex-basis: 100% } }
 .names { margin: 0 0 12px; padding-left: 20px; list-style: disc; overflow-wrap: anywhere }
 .setting { display: flex; align-items: center; justify-content: space-between; min-height: 40px; font-weight: 600 }
 .setting > span:last-child { font-weight: 400 }
@@ -517,6 +517,24 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; border: 1px solid var(--
 .past mark { background: #f5c84b66; color: var(--text); border-radius: 2px } .past-row > :is(.past-who, time) { overflow: hidden; text-overflow: ellipsis; color: var(--text-soft) }
 .past-where { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-soft) } .past-where:not(:has(.icon, svg)) { color: var(--text) } .past-keys { flex: 1; align-self: center; text-align: left }
 @media (max-width: 767.98px) { .past-row { grid-template-columns: var(--lines) minmax(0, 1fr) auto } .past-who, .past-where, .past-keys { display: none } .past-find { flex-basis: 100% } }
+
+/* Sources as a table */
+.shapes { flex: none; display: flex; gap: 2px; font-size: 13px } .shapes button { height: 24px; padding: 0 10px; border-radius: var(--round-s); color: var(--text-soft) } .shapes button:hover { background: var(--hover) } .shapes [aria-pressed="true"] { background: var(--on); color: var(--on-text); font-weight: 500 }
+.bib { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font-size: 14px; line-height: 20px }
+.bib-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px 10px } .bib-bar .past-find { flex: 1 1 200px }
+.bib-chips { flex: 0 0 100%; display: flex; flex-wrap: wrap; gap: 4px } .bib-chips button { padding: 3px 10px; border: 1px solid var(--line); border-radius: var(--round-full); font-size: 13px; color: var(--text-soft) } .bib-chips button:hover { background: var(--hover) } .bib-chips [aria-pressed="true"], .bib-chips [aria-pressed="true"]:hover { background: var(--on); color: var(--on-text); border-color: transparent; font-weight: 500 }
+.bib-broken { flex: none; padding: 0 16px 10px; font-size: 13px; line-height: 18px } .bib-broken button { margin-right: 6px }
+.bib-head, .bib-row { display: grid; grid-template-columns: minmax(80px, 3fr) minmax(0, 7fr) 48px; gap: 0 12px; padding: 0 16px }
+.bib-head { flex: none; border-top: 1px solid var(--line); font-size: 13px } .bib-head button { display: flex; align-items: center; gap: 4px; min-width: 0; height: 32px; color: var(--text-soft) } .bib-head button:hover, .bib-head [aria-pressed="true"] { color: var(--text) } .bib-head [aria-pressed="true"] { font-weight: 600 } .bib-head button:last-child { justify-content: flex-end }
+.bib-head button:not([data-down]) svg { transform: rotate(180deg) }
+.bib-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; border-top: 1px solid var(--line) } .bib-list:focus-visible { outline: 2px solid var(--link); outline-offset: -2px } .bib-list > div { position: relative } .bib-list > p { padding: 12px 16px; color: var(--text-soft) }
+.bib-row, .bib-why { position: absolute; left: 0; right: 0; height: 56px; border-bottom: 1px solid var(--line) } .bib-row { align-content: center; cursor: pointer } .bib-row:hover { background: var(--hover) } .bib-row[aria-selected="true"] { background: var(--sel, var(--hover)) }
+.bib-why { padding: 0 16px 6px; display: flex; align-items: flex-end; font-size: 13px; font-weight: 600 }
+.bib-row > span, .bib-row small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .bib-row small { display: block; font-size: 13px; line-height: 18px; color: var(--text-soft) } .bib-row em { font-style: normal; color: var(--danger) } .bib-row > span:last-child { text-align: right; font-variant-numeric: tabular-nums } .bib-row mark { background: #f5c84b66; color: inherit; border-radius: 2px }
+.dialog:has(.bib-fields) { width: min(620px, calc(100vw - 32px)) } .bib-kind { margin-bottom: 12px } .bib-gone { margin-right: auto }
+.bib-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px } .bib-field { margin-bottom: 12px; min-width: 0 } .bib-field[data-wide] { grid-column: 1 / -1 } .bib-field .field { margin: 0; overflow-wrap: anywhere } .bib-field small { display: block; margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--text-soft); overflow-wrap: anywhere }
+.bib-field [readonly] { background: var(--panel); color: var(--text-soft) } .bib-field[data-no] :is(input, textarea) { border-color: var(--danger) } .bib-field[data-no] small, .bib-field small[role="alert"] { color: var(--danger) } .bib-field textarea { font: inherit; font-weight: 400 }
+@media (max-width: 480px) { .bib-fields { grid-template-columns: minmax(0, 1fr) } .bib-gone { flex-basis: 100%; margin: 0 } }
 
 /* Comments */
 .rail .rail-git.rail-notes b { color: var(--text-soft) }

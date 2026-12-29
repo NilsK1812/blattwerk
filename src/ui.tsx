@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent as Pressed, type ReactNode } from 'react'
 import {
   ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUUpLeftIcon, ArrowUUpRightIcon, CaretDownIcon, CaretLeftIcon, CaretRightIcon, ChatCenteredTextIcon, CheckIcon, CircleHalfIcon, CloudCheckIcon, ClockCounterClockwiseIcon, CopyIcon, DotsThreeIcon, DotsThreeVerticalIcon,
   DownloadSimpleIcon, FilePdfIcon, FilesIcon, FileTextIcon, GearIcon, GitBranchIcon, ArrowUpIcon, LayoutIcon, LinkBreakIcon, MagnifyingGlassIcon, PlusIcon, QuestionIcon, TextAaIcon, TextBIcon, TextIndentIcon, TextItalicIcon, UploadSimpleIcon, XIcon,
@@ -149,6 +149,29 @@ export function Menu({ items, label, className = '', place = 'left', children }:
       )}
     </div>
   )
+}
+
+/** A long list of rows of one height, of which only those that can be seen are drawn. Arrow keys choose, also from the search field above it. */
+export function useRows(count: number, high: number, open: (i: number) => void) {
+  const box = useRef<HTMLDivElement>(null), [sel, setSel] = useState(0), [top, setTop] = useState(0)
+  const from = Math.max(0, Math.floor(top / high) - 6), to = Math.min(count, from + 32)
+  const go = (i: number) => {
+    const n = Math.max(0, Math.min(count - 1, i)), b = box.current
+    setSel(n)
+    if (b) b.scrollTop = Math.min(n * high, Math.max(b.scrollTop, (n + 1) * high - b.clientHeight + 8))
+  }
+  const keys = (e: Pressed) => {
+    const inText = e.target instanceof HTMLInputElement
+    const to = { ArrowDown: sel + 1, ArrowUp: sel - 1, PageDown: sel + 10, PageUp: sel - 10, ...(inText ? {} : { Home: 0, End: count - 1 }) }[e.key]
+    if (to !== undefined) { e.preventDefault(); go(to) } else if (e.key === 'Enter' && e.target === box.current) { e.preventDefault(); open(sel) }
+  }
+  const reset = () => { setSel(0); setTop(0); box.current?.scrollTo(0, 0) }
+  return { box, sel, setSel, from, to, keys, reset, onScroll: (e: { currentTarget: HTMLElement }) => setTop(e.currentTarget.scrollTop) }
+}
+/** Marks what was searched for. */
+export function Hit({ text, find }: { text: string; find: string }) {
+  const low = text.toLowerCase(), i = find && low.length === text.length ? low.indexOf(find.toLowerCase()) : -1
+  return i < 0 ? <>{text}</> : <>{text.slice(0, i)}<mark>{text.slice(i, i + find.length)}</mark>{text.slice(i + find.length)}</>
 }
 
 export function Dialog({ title, onClose, children, actions, onSubmit, wide = false, busy = false }: {
