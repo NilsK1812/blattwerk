@@ -640,3 +640,58 @@ fn nothing_goes_wrong_without_words() {
     assert!(kinds.len() > 30, "{kinds:?}");
     for k in kinds { assert!(page.contains(&format!("\n  {k}: [")), "{k}") }
 }
+#[test]
+fn all_states() {
+    let b = bench();
+    let other = b.shared(&[("main.tex", "x\n"), ("Größe/Gießen.tex", "x\n")]);
+    let past = |ends: &[String], skip, find: &str| b.git.past(&b.dir, ends.to_vec(), skip, find).unwrap();
+    let names = |p: &Page| p.states.iter().map(|s| s.saved.name.clone()).collect::<Vec<_>>();
+    // Both sides go on and come together, and next to that there is a branch.
+    put(other.join("ben.tex"), "ben\n"); b.send(&other);
+    b.plain(&b.dir, &["branch", "winter"]);
+    b.write("main.tex", "y\n"); b.save("Wärme").unwrap();
+    let n = b.fetch().unwrap(); b.take(&n, &[]).unwrap(); b.upload().unwrap();
+    b.write("main.tex", "z\n"); b.save("Nur hier \u{1f}\u{1e} <b>").unwrap();
+    b.plain(&b.dir, &["checkout", "-q", "winter"]); b.write("Größe/Gießen.tex", "kalt\n"); b.save("Kälte").unwrap(); b.plain(&b.dir, &["checkout", "-q", "main"]);
+    let p = past(&[], 0, "");
+    assert_eq!((p.all, p.states.len(), p.remote, p.head.clone()), (6, 6, true, Some(b.head())));
+    let mut tips: Vec<_> = p.tips.iter().map(|t| (t.name.as_str(), t.there)).collect(); tips.sort();
+    assert_eq!(tips, [("main", false), ("main", true), ("winter", false)]);
+    let one = |n: &str| p.states.iter().find(|s| s.saved.name.starts_with(n)).unwrap();
+    assert_eq!((one("Nur hier").there, one("Kälte").there, one("Geholt").there, one("Von Ben").there, one("Anfang").there), (false, false, true, true, true));
+    assert_eq!((one("Geholt").from.clone(), one("Anfang").from.len()), (vec![one("Wärme").saved.id.clone(), one("Von Ben").saved.id.clone()], 0));
+    // Every state comes before those it was made of.
+    for (i, s) in p.states.iter().enumerate() { for f in &s.from { assert!(p.states.iter().position(|x| x.saved.id == *f).unwrap() > i) } }
+    // Upper and lower case and the way an umlaut is written make no difference.
+    assert_eq!((names(&past(&[], 0, "WA\u{308}rme")), names(&past(&[], 0, "ben")).len(), names(&past(&[], 0, " größe/ ")), past(&[], 0, "gibt es nicht").all), (vec!["Wärme".into()], 2, vec!["Kälte".to_string(), "Anfang".into()], 0));
+    assert_eq!(past(&[], 0, "geholt").states[0].files.iter().map(|f| (f.name.as_str(), f.state)).collect::<Vec<_>>(), [("ben.tex", "new")]);
+    // A state that comes in between shifts nothing.
+    b.write("main.tex", "neu\n"); b.save("Danach").unwrap();
+    assert_eq!((names(&past(&p.ends, 2, "")), past(&[], 0, "").all), (names(&p)[2..].to_vec(), 7));
+    // Nothing but the names of states gets to Git, and foreign settings end it here as well.
+    for x in ["--all", "HEAD", "^HEAD", ""] { assert_eq!(kind(b.git.past(&b.dir, vec![x.into()], 0, "")).0, "other") }
+    b.plain(&b.dir, &["checkout", "-q", "--detach"]); assert_eq!(past(&[], 0, "").all, 7);
+    b.plain(&b.dir, &["config", "core.sshCommand", "touch böse"]);
+    assert_eq!(kind(b.git.past(&b.dir, vec![], 0, "")), ("setting", "core.sshcommand".into()));
+}
+#[test]
+fn thousands_of_states() {
+    let b = bench();
+    // A larger folder in which most states have nothing to do with the project.
+    let top = b.home.join("Uni");
+    b.plain(&top, &["init", "-q", "-b", "main"]);
+    assert_eq!(b.git.past(&b.dir, vec![], 0, "").unwrap().all, 0);
+    let mut all = String::new();
+    for i in 0..5000 { all += &format!("commit refs/heads/main\ncommitter Mia <mia@example.com> {} +0000\ndata <<E\nStand {i}\nE\nM 100644 inline {}\ndata <<E\n{i}\nE\n\n", 1_700_000_000 + i, if i % 2 == 0 { "Arbeit über Größe/main.tex" } else { "anderes.tex" }) }
+    let mut c = Command::new(b.git.program().unwrap()).args(["fast-import", "--quiet"]).current_dir(&top).stdin(Stdio::piped()).spawn().unwrap();
+    c.stdin.take().unwrap().write_all(all.as_bytes()).unwrap(); assert!(c.wait().unwrap().success());
+    let began = Instant::now();
+    let p = b.git.past(&b.dir, vec![], 0, "").unwrap();
+    assert_eq!((p.all, p.states.len(), p.states[0].saved.name.as_str(), p.head.as_ref(), p.tips[0].id.as_str(), p.remote), (2500, 200, "Stand 4998", Some(&p.states[0].saved.id), p.states[0].saved.id.as_str(), false));
+    assert!(p.states.windows(2).all(|x| x[0].from == [x[1].saved.id.clone()]));
+    let q = b.git.past(&b.dir, p.ends.clone(), 2400, "").unwrap();
+    assert_eq!((q.states.len(), q.states[99].saved.name.as_str(), q.states[99].from.len()), (100, "Stand 0", 0));
+    let f = b.git.past(&b.dir, p.ends.clone(), 200, "main.TEX").unwrap();
+    assert_eq!((f.all, f.states.len(), f.states[0].saved.name.as_str(), f.states[0].files[0].name.as_str()), (2500, 200, "Stand 4598", "main.tex"));
+    println!("three pages of 5000 states: {:?}", began.elapsed());
+}

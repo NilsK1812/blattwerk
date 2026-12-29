@@ -136,6 +136,15 @@ pub struct Change { pub name: String, pub state: &'static str, #[serde(skip_seri
 pub struct Left { pub name: String, pub why: &'static str }
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Saved { pub id: String, pub at: i64, pub name: String, pub who: String }
+/// A branch and the newest state in it. `there`: as it was on the other side when that was last looked at.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Tip { pub name: String, pub id: String, pub there: bool }
+/// A state among all of them. `from`: the states it was made of. `there`: it is known to be on the other side. `files`: only what a search has looked at.
+#[derive(Clone, Debug, Serialize)]
+pub struct Past { #[serde(flatten)] pub saved: Saved, pub from: Vec<String>, pub there: bool, #[serde(skip_serializing_if = "Vec::is_empty")] pub files: Vec<Change> }
+/// `ends`: where the next page has to begin again, so that nothing shifts when a state comes in between. `all`: how many there are, of those searched for.
+#[derive(Debug, Serialize)]
+pub struct Page { pub ends: Vec<String>, pub head: Option<String>, pub tips: Vec<Tip>, pub remote: bool, pub all: usize, pub states: Vec<Past> }
 #[derive(Debug, Serialize)]
 pub struct Shown {
     /// `none`: no Git here. `own`: the project has its own. `above`: it lies in a larger folder that has one.
@@ -539,6 +548,74 @@ impl Git {
         if !state_name(state) || !writable(name) { return no("other") }
         let _one = self.turn.lock().unwrap();
         Ok(decode(name, self.git(&r, &["cat-file", "blob", &format!("{state}{}:{}{name}", if before { "^1" } else { "" }, r.before)])?).0)
+    }
+    /// All states of all branches this computer knows, newest first, one page at a time. Nothing is loaded from anywhere.
+    /// `ends`: those of the first page, or none for that one. `find`: only states with this in their note, name or files.
+    pub fn past(&self, dir: &Path, ends: Vec<String>, skip: usize, find: &str) -> Done<Page> {
+        const PAGE: usize = 200;
+        let r = self.find(dir).ok_or(No { kind: "other", what: String::new() })?;
+        if !ends.iter().all(|x| state_name(x)) { return no("other") }
+        let _one = self.turn.lock().unwrap();
+        let below = |args: &[&'static str]| -> Vec<String> { let mut a: Vec<String> = args.iter().map(|x| x.to_string()).collect(); if !r.before.is_empty() { a.extend(["--".into(), r.before.clone()]) } a };
+        let ask = |args: Vec<String>, input: &[String]| self.call(&r, &args.iter().map(String::as_str).collect::<Vec<_>>(), Call { input: input.iter().flat_map(|x| format!("{x}\n").into_bytes()).collect(), ..Call::default() });
+        let mut out = Page { ends, head: None, tips: vec![], remote: false, all: 0, states: vec![] };
+        // Only the place states are sent to counts as the other side. Others are shown under their whole name.
+        let branch = self.one(&r, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+        let far = self.remote(&r, branch.as_deref())?.map(|x| format!("refs/remotes/{}/", x.0));
+        out.remote = far.is_some();
+        for x in String::from_utf8_lossy(&self.git(&r, &["for-each-ref", "--format=%(objecttype)%00%(symref)%00%(objectname)%00%(refname)", "refs/heads", "refs/remotes"])?).lines() {
+            let ["commit", "", id, name] = x.split('\0').collect::<Vec<_>>()[..] else { continue };
+            let there = far.as_deref().and_then(|f| name.strip_prefix(f));
+            if let Some(n) = there.or(name.strip_prefix("refs/heads/")).or(name.strip_prefix("refs/remotes/")) { out.tips.push(Tip { name: n.into(), id: id.into(), there: there.is_some() }) }
+        }
+        let head = self.one(&r, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?.filter(|x| state_name(x));
+        if out.ends.is_empty() { out.ends = out.tips.iter().map(|t| t.id.clone()).chain(head.clone()).collect::<BTreeSet<_>>().into_iter().collect() }
+        if out.ends.is_empty() { return Ok(out) }
+        let known: Vec<&Tip> = out.tips.iter().filter(|t| t.there).collect();
+        // Without anything known over there, everything is only here.
+        let here: Option<HashSet<String>> = if known.is_empty() { None } else {
+            let input: Vec<String> = out.ends.iter().cloned().chain(known.iter().map(|t| format!("^{}", t.id))).collect();
+            Some(String::from_utf8_lossy(&ask(vec!["rev-list".into(), "--stdin".into()], &input)?).lines().map(Into::into).collect())
+        };
+        // In a larger folder the newest state of a branch may have nothing to do with the project. Then the one before it counts that does.
+        // shortcut: asks once for each branch; ask for all at once when someone has more than some dozens in such a folder.
+        out.head = head;
+        if !r.before.is_empty() {
+            let near = |id: &str| -> Done<Option<String>> { Ok(Some(String::from_utf8_lossy(&self.git(&r, &["rev-list", "--max-count=1", id, "--", &r.before])?).trim().to_string()).filter(|x| state_name(x))) };
+            if let Some(h) = out.head.take() { out.head = near(&h)? }
+            let mut tips = vec![];
+            for t in out.tips.drain(..) { if let Some(id) = near(&t.id)? { tips.push(Tip { id, ..t }) } }
+            out.tips = tips;
+        }
+        let (find, page) = (fold(find.trim()), [format!("--skip={skip}"), format!("--max-count={PAGE}")]);
+        // `--parents`: where states are left out, those around them are joined.
+        let mut args = below(&["log", "--stdin", "--date-order", "--parents", "--no-follow", "--root", "-z", "--format=%x1e%H%x1f%P%x1f%ct%x1f%an%x1f%s"]);
+        if find.is_empty() {
+            out.all = String::from_utf8_lossy(&ask(below(&["rev-list", "--stdin", "--count", "--parents"]), &out.ends)?).trim().parse().unwrap_or(0);
+            args.splice(1..1, page);
+        } else { args.splice(1..1, ["--name-status", "--no-renames", "--diff-merges=first-parent", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all"].map(String::from)); }
+        let text = ask(args, &out.ends)?;
+        let mut parts = text.split(|b| *b == 0).map(String::from_utf8_lossy);
+        while let Some(x) = parts.next() {
+            let x = x.trim_start_matches('\n');
+            if let Some(x) = x.strip_prefix('\x1e') {
+                let f: Vec<&str> = x.splitn(5, '\x1f').collect();
+                let [id, from, at, who, name] = f[..] else { continue };
+                out.states.push(Past { saved: Saved { id: id.into(), at: at.parse::<i64>().unwrap_or(0) * 1000, name: name.into(), who: who.into() }, from: from.split(' ').filter(|x| !x.is_empty()).map(Into::into).collect(), there: here.as_ref().is_some_and(|h| !h.contains(id)), files: vec![] });
+            } else if !x.is_empty() {
+                let (Some(name), Some(s)) = (parts.next(), out.states.last_mut()) else { continue };
+                if let Some(n) = name.strip_prefix(&r.before) { s.files.push(Change { name: n.into(), state: match x { "A" => "new", "D" => "gone", _ => "changed" }, plus: None, minus: None }) }
+            }
+        }
+        if !find.is_empty() {
+            let hit = |x: &str| fold(x).contains(&find);
+            out.states.retain(|s| hit(&s.saved.name) || hit(&s.saved.who) || s.files.iter().any(|f| hit(&f.name)));
+            out.all = out.states.len();
+            out.states = out.states.into_iter().skip(skip).take(PAGE).collect();
+            // Only a few are shown, and first those that were looked for.
+            for s in &mut out.states { s.files.sort_by_key(|f| !hit(&f.name)); s.files.truncate(5) }
+        }
+        Ok(out)
     }
     fn nothing(&self, r: &Repo) -> Done<String> { Ok(String::from_utf8_lossy(&self.call(r, &["hash-object", "-t", "tree", "--stdin"], Call::default())?).trim().into()) }
 

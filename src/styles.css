@@ -500,6 +500,24 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; border: 1px solid var(--
 .git-count { font-size: 13px; font-weight: 600; white-space: nowrap }
 @media (max-width: 767.98px) { .git-look { height: auto; display: flex; flex-direction: column } .git-look .history-files { max-height: 112px } .git-look .history-text { min-height: 200px } }
 
+/* All states */
+:root { --lane-1: #5fcf8b; --lane-2: #82b4ee; --lane-3: #d99ad4; --lane-4: #e5a468 } :root[data-theme="light"] { --lane-1: #0b7a3b; --lane-2: #2f6fb5; --lane-3: #a04f9b; --lane-4: #b5651d }
+.dialog:has(.past) { width: min(1180px, calc(100vw - 32px)) } .dialog-body:has(.past) { padding: 16px 0 0 }
+.past { display: flex; flex-direction: column; height: min(620px, calc(100dvh - 180px)) }
+.past-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 0 20px 12px; font-size: 13px; color: var(--text-soft) }
+.past-find { flex: 0 1 420px; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 4px 0 12px; border: 1px solid var(--field); border-radius: var(--round-s); font-size: 14px } .past-find:focus-within { outline: 2px solid var(--link); outline-offset: -1px } .past-find input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text) }
+.past-key, .past-key span { display: flex; align-items: center; gap: 6px } .past-key { gap: 16px } .past-all { margin-left: auto }
+.past-dot { width: 12px; height: 12px } :is(.past-row > svg, .past-dot) :is(path, circle) { stroke-width: 2 } .past-row > svg path { fill: none }
+.past-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 4px 8px; border-block: 1px solid var(--line) } .past-list:focus-visible { outline: 2px solid var(--link); outline-offset: -2px } .past-list > div { position: relative } .past-list > p { padding: 8px 12px; text-align: center; font-size: 13px; color: var(--text-soft) } .past-list > .error { color: var(--danger) }
+.past-row { position: absolute; left: 0; right: 0; height: 44px; display: grid; grid-template-columns: var(--lines) minmax(0, 1fr) 150px 170px 108px; align-items: center; gap: 0 12px; padding-right: 12px; border-radius: var(--round-m); cursor: pointer; white-space: nowrap }
+.past-list[data-found] .past-row { height: 56px } .past-row:hover { background: var(--hover) } .past-row[aria-selected="true"] { background: var(--sel, var(--hover)) } .past-row > svg:not(.past-dot) { width: 100%; height: 44px; overflow: visible } .past-row > .past-dot { margin-left: 10px }
+.past-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; max-height: 44px; overflow: hidden } .past-row:not([data-now]) .past-note > span { font-weight: 400 } .past-row[data-now] .past-note > span { font-weight: 600 }
+.past-note > span { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis } .past-list:not([data-found]) .past-note { flex-wrap: nowrap }
+.past-note b { flex: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 18px; font-weight: 500; padding: 1px 8px; border: 1px solid; border-radius: var(--round-full) } .past-note small { flex: 0 0 100%; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 18px; color: var(--text-soft) }
+.past mark { background: #f5c84b66; color: var(--text); border-radius: 2px } .past-row > :is(.past-who, time) { overflow: hidden; text-overflow: ellipsis; color: var(--text-soft) }
+.past-where { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-soft) } .past-where:not(:has(.icon, svg)) { color: var(--text) } .past-keys { flex: 1; align-self: center; text-align: left }
+@media (max-width: 767.98px) { .past-row { grid-template-columns: var(--lines) minmax(0, 1fr) auto } .past-who, .past-where, .past-keys { display: none } .past-find { flex-basis: 100% } }
+
 /* Comments */
 .rail .rail-git.rail-notes b { color: var(--text-soft) }
 .remarks { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere }

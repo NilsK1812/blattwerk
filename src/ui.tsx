@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
-  ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUUpLeftIcon, ArrowUUpRightIcon, CaretDownIcon, CaretLeftIcon, CaretRightIcon, ChatCenteredTextIcon, CheckIcon, CircleHalfIcon, ClockCounterClockwiseIcon, CopyIcon, DotsThreeIcon, DotsThreeVerticalIcon,
+  ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUUpLeftIcon, ArrowUUpRightIcon, CaretDownIcon, CaretLeftIcon, CaretRightIcon, ChatCenteredTextIcon, CheckIcon, CircleHalfIcon, CloudCheckIcon, ClockCounterClockwiseIcon, CopyIcon, DotsThreeIcon, DotsThreeVerticalIcon,
   DownloadSimpleIcon, FilePdfIcon, FilesIcon, FileTextIcon, GearIcon, GitBranchIcon, ArrowUpIcon, LayoutIcon, LinkBreakIcon, MagnifyingGlassIcon, PlusIcon, QuestionIcon, TextAaIcon, TextBIcon, TextIndentIcon, TextItalicIcon, UploadSimpleIcon, XIcon,
 } from '@phosphor-icons/react'
 import copy from '@material-symbols/svg-400/rounded/content_copy-fill.svg?raw'
@@ -33,16 +33,17 @@ import spelling from '@material-symbols/svg-400/rounded/spellcheck.svg?raw'
 import comment from '@material-symbols/svg-400/rounded/comment.svg?raw'
 import check from '@material-symbols/svg-400/rounded/check.svg?raw'
 import lost from '@material-symbols/svg-400/rounded/link_off.svg?raw'
+import cloud from '@material-symbols/svg-400/rounded/cloud_done.svg?raw'
 import invert from '@material-symbols/svg-400/rounded/invert_colors.svg?raw'
 import { useT } from './i18n'
 import { useNew, usePrefs } from './store'
 
-const shapes = { copy, download, pdf, more, search, down, close, add, upload, file, fileFull, chevron, dots, undo, redo, tidy, bold, italic, right, left, layout, help, settings, invert, history, spelling, git, up, comment, check, lost, log: fileFull }
+const shapes = { copy, download, pdf, more, search, down, close, add, upload, file, fileFull, chevron, dots, undo, redo, tidy, bold, italic, right, left, layout, help, settings, invert, history, spelling, git, up, comment, check, lost, cloud, log: fileFull }
 /** The same signs for the new interface. */
 const drawn = {
   copy: CopyIcon, download: DownloadSimpleIcon, pdf: FilePdfIcon, more: DotsThreeVerticalIcon, search: MagnifyingGlassIcon, down: ArrowDownIcon, close: XIcon, add: PlusIcon, upload: UploadSimpleIcon, file: FileTextIcon, fileFull: FilesIcon,
   chevron: CaretDownIcon, dots: DotsThreeIcon, undo: ArrowUUpLeftIcon, redo: ArrowUUpRightIcon, tidy: TextIndentIcon, bold: TextBIcon, italic: TextItalicIcon, right: ArrowRightIcon, left: ArrowLeftIcon, layout: LayoutIcon, help: QuestionIcon,
-  settings: GearIcon, invert: CircleHalfIcon, history: ClockCounterClockwiseIcon, spelling: TextAaIcon, git: GitBranchIcon, up: ArrowUpIcon, comment: ChatCenteredTextIcon, check: CheckIcon, lost: LinkBreakIcon, log: FileTextIcon,
+  settings: GearIcon, invert: CircleHalfIcon, history: ClockCounterClockwiseIcon, spelling: TextAaIcon, git: GitBranchIcon, up: ArrowUpIcon, comment: ChatCenteredTextIcon, check: CheckIcon, lost: LinkBreakIcon, cloud: CloudCheckIcon, log: FileTextIcon,
 }
 export function Icon({ name, size = 20, className = '' }: { name: keyof typeof shapes; size?: number; className?: string }) {
   const Drawn = drawn[name]
@@ -165,8 +166,9 @@ export function Dialog({ title, onClose, children, actions, onSubmit, wide = fal
     // The browser would take the first button, the one for closing: typing at once would do nothing, and Enter would close.
     d.querySelector<HTMLElement>('.dialog-body input:is(:not([type]), [type=email], [type=radio]:checked), .dialog-body textarea, footer button')?.focus()
   }, [])
+  // React also tells of a dialog that was opened from inside this one. That one closes alone.
   return (
-    <dialog ref={ref} className={`dialog${wide ? ' wide' : ''}`} aria-labelledby={id} onClose={onClose} onCancel={(e) => { if (busy) e.preventDefault() }} onKeyDown={(e) => { if (busy && e.key === 'Escape') e.preventDefault() }} onPointerDown={(e) => { if (e.target === ref.current && !busy) ref.current.close() }}>
+    <dialog ref={ref} className={`dialog${wide ? ' wide' : ''}`} aria-labelledby={id} onClose={(e) => { if (e.target === ref.current) onClose() }} onCancel={(e) => { if (busy) e.preventDefault() }} onKeyDown={(e) => { if (busy && e.key === 'Escape') e.preventDefault() }} onPointerDown={(e) => { if (e.target === ref.current && !busy) ref.current.close() }}>
       <form method="dialog" onSubmit={(e) => { if (onSubmit) { e.preventDefault(); onSubmit() } }}>
         <header>
           <h2 id={id}>{title}</h2>

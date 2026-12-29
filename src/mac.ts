@@ -30,10 +30,15 @@ export interface GrammarState { state: 'none' | 'loading' | 'ready' | 'unsupport
 /** Why Git could not do something, see git.rs. `what`: the name of a file or a setting, never an address. */
 export interface GitNo { kind: string; what?: string }
 export interface GitChange { name: string; state: 'new' | 'gone' | 'changed'; plus?: number; minus?: number }
+export interface GitSaved { id: string; at: number; name: string; who: string }
+/** A state among all of them. `from`: the states it was made of. `there`: it is known to be on GitHub. `files`: some of what has changed, only when something is searched for. */
+export interface GitPast extends GitSaved { from: string[]; there: boolean; files?: GitChange[] }
+/** `ends`: what the next page has to ask with. `tips`: the branches and their newest states. `all`: how many states there are, of those searched for. */
+export interface GitPage { ends: string[]; head: string | null; tips: { name: string; id: string; there: boolean }[]; remote: boolean; all: number; states: GitPast[] }
 /** `found`: whether the project has Git of its own, lies in a larger folder that has it, or neither. `left`: files that are not saved, and why. `no`: why nothing can be changed right now. */
 export interface GitState {
   found: 'none' | 'own' | 'above'; on: boolean; no: GitNo | null; changes: GitChange[]; left: { name: string; why: 'big' | 'filter' | 'link' }[]
-  states: { id: string; at: number; name: string; who: string }[]; remote: string | null; ahead: number; behind: number; there: string | null; who: [string, string] | null; signs: boolean
+  states: GitSaved[]; remote: string | null; ahead: number; behind: number; there: string | null; who: [string, string] | null; signs: boolean
 }
 /** What an upload would send. `old`: files that only earlier states hold. */
 export interface GitUpload { to: string; head: string; first: boolean; count: number; files: string[]; old: string[]; who: string[]; signs: boolean }
@@ -50,6 +55,8 @@ export interface GitBridge {
   name(id: string, name: string, mail: string): Promise<void>
   save(id: string, note: string): Promise<void>
   rows(id: string, state: string, now: boolean): Promise<GitChange[]>
+  /** All states of all branches this computer knows, 200 at a time. */
+  past(id: string, ends: string[], skip: number, find: string): Promise<GitPage>
   /** `before`: as it was one state earlier. */
   file(id: string, state: string, before: boolean, name: string): Promise<FileEntry>
   connect(id: string, url: string): Promise<void>

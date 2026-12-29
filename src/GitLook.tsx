@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getData, isPending, settled, usePrefs, type FileEntry, type Project } from './store'
 import { useT } from './i18n'
-import { mac, type GitAnswer, type GitAsk, type GitChange, type GitNews, type GitState } from './mac'
+import { mac, type GitAnswer, type GitAsk, type GitChange, type GitNews, type GitSaved, type GitState } from './mac'
 import { Dialog } from './ui'
 import { Pair } from './History'
 import { agreed, clash, mergeParts, type Part } from './sync'
@@ -12,8 +12,8 @@ import { nameOf } from './Comments'
 const git = mac?.git!
 
 /** What differs: between the last state and now, or between a saved state and the one before it or now. From a saved state a file can come back. */
-export function Look({ project, state, file, id, onClose, onRestore }: { project: Project; state: GitState; file?: string; id?: string; onClose: () => void; onRestore?: (files: FileEntry[]) => void }) {
-  const t = useT(), { why } = useWhy(), { lang } = usePrefs()
+export function Look({ project, state, file, saved, onClose, onRestore }: { project: Project; state: GitState; file?: string; saved?: GitSaved; onClose: () => void; onRestore?: (files: FileEntry[]) => void }) {
+  const t = useT(), { why } = useWhy(), { lang } = usePrefs(), id = saved?.id
   const [now, setNow] = useState(false)
   const [rows, setRows] = useState<GitChange[] | null>(id ? null : state.changes)
   const [name, setName] = useState(file ?? '')
@@ -38,7 +38,6 @@ export function Look({ project, state, file, id, onClose, onRestore }: { project
     Promise.all([a, b]).then(([x, y]) => { if (live) setPair({ key, a: x, b: y }) }, (e) => { if (live) setPair({ key, bad: why(e) }) })
     return () => { live = false }
   }, [key])
-  const saved = state.states.find((s) => s.id === id)
   const restore = async () => {
     if (busy || !row || !id) return
     setBusy(true); setSay(null); setSure(false)

@@ -203,6 +203,8 @@ fn git_save(app: Here, id: &str, note: &str) -> Value { git::told(app.git.save(i
 #[tauri::command(async)]
 fn git_rows(app: Here, id: &str, state: &str, now: bool) -> Answer<Value> { Ok(git::told(app.git.rows(&app.dir(id)?, state, now))) }
 #[tauri::command(async)]
+fn git_past(app: Here, id: &str, ends: Vec<String>, skip: usize, find: &str) -> Answer<Value> { Ok(git::told(app.git.past(&app.dir(id)?, ends, skip, find))) }
+#[tauri::command(async)]
 fn git_file(app: Here, id: &str, state: &str, before: bool, name: &str) -> Answer<Value> { Ok(git::told(app.git.file(&app.dir(id)?, state, before, name))) }
 #[tauri::command(async)]
 fn git_connect(app: Here, id: &str, url: &str) -> Answer<Value> { Ok(git::told(app.git.connect(&app.dir(id)?, url))) }
@@ -322,7 +324,7 @@ fn main() {
     let builder = builder.on_web_content_process_terminate(|w| { let _ = w.reload(); });
     let app = builder
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, git_show, git_counts, git_on, git_name, git_save, git_rows, git_file, git_connect, git_plan, git_upload, git_fetch, git_take, git_stop, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, flushed, here, formattable, zoom, keys, menu, save_pdf, report])
+        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, git_show, git_counts, git_on, git_name, git_save, git_rows, git_past, git_file, git_connect, git_plan, git_upload, git_fetch, git_take, git_stop, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, flushed, here, formattable, zoom, keys, menu, save_pdf, report])
         .on_menu_event(|h, e| window::picked(h, e.id().as_ref()))
         .setup(move |app| {
             let (own, parts, work) = (sys::below(&home, sys::PLACES[0]), real(&app.path().resource_dir()?)?, sys::below(&home, sys::PLACES[1]));

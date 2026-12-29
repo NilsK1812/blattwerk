@@ -2,13 +2,14 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isPending, onDisk, settled, usePrefs, type FileEntry, type Project } from './store'
 import { ago, here, useT } from './i18n'
-import { mac, type GitAnswer, type GitAsk, type GitNews, type GitNo, type GitState, type GitUpload } from './mac'
+import { mac, type GitAnswer, type GitAsk, type GitNews, type GitNo, type GitSaved, type GitState, type GitUpload } from './mac'
 import { Dialog, Icon, Menu, type Item } from './ui'
 import { COMMENTS, fresher, joined, read } from './remarks'
 import { howManySay, nameOf } from './Comments'
 
 /** What differs is only shown on request, so its tools are loaded then. */
 const Look = lazy(() => import('./GitLook').then((m) => ({ default: m.Look })))
+const Timeline = lazy(() => import('./Timeline').then((m) => ({ default: m.Timeline })))
 const Decide = lazy(() => import('./GitLook').then((m) => ({ default: m.Decide })))
 
 const git = mac?.git
@@ -88,7 +89,7 @@ export function useWhy() {
 /** “1 state” or “3 states”, in the language of the page. */
 export const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`
 
-type Ask = { kind: 'look'; file: string } | { kind: 'state'; id: string } | { kind: 'who'; then?: () => void } | { kind: 'connect' | 'off' } | { kind: 'upload'; plan: GitUpload } | { kind: 'decide'; news: GitNews; notes: GitAnswer[] } | null
+type Ask = { kind: 'look'; file: string } | { kind: 'state'; saved: GitSaved } | { kind: 'past'; saved?: GitSaved } | { kind: 'who'; then?: () => void } | { kind: 'connect' | 'off' } | { kind: 'upload'; plan: GitUpload } | { kind: 'decide'; news: GitNews; notes: GitAnswer[] } | null
 
 /** If one side can not be read, it stays in its own state. Mine is saved there as well, because nothing is fetched before that. */
 const together = ({ name, base, mine, theirs }: GitAsk): GitAnswer => {
@@ -210,13 +211,15 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
       {state.states.length > 0 && <>
         <h3>{t('Last states')}</h3>
         <ul className="git-states">
-          {state.states.map((s) => <li key={s.id}><button type="button" onClick={() => setAsk({ kind: 'state', id: s.id })}><span title={s.name}>{s.name}</span><small title={`${new Date(s.at).toLocaleString(lang)}, ${s.who}`}>{when(s.at, lang)}{s.who !== state.who?.[0] && `, ${s.who}`}</small></button></li>)}
+          {state.states.slice(0, 10).map((s) => <li key={s.id}><button type="button" onClick={() => setAsk({ kind: 'state', saved: s })}><span title={s.name}>{s.name}</span><small title={`${new Date(s.at).toLocaleString(lang)}, ${s.who}`}>{when(s.at, lang)}{s.who !== state.who?.[0] && `, ${s.who}`}</small></button></li>)}
         </ul>
+        <button type="button" className="button plain git-wide" onClick={() => setAsk({ kind: 'past' })}>{t('Show all states')}</button>
       </>}
       {/* The panel can itself lie in a window, and forms must not lie in each other. */}
       {createPortal(<>
         {ask?.kind === 'look' && <Suspense><Look project={project} state={state} file={ask.file} onClose={shut} /></Suspense>}
-        {ask?.kind === 'state' && <Suspense><Look project={project} state={state} id={ask.id} onClose={shut} onRestore={onRestore} /></Suspense>}
+        {ask?.kind === 'past' && <Suspense><Timeline id={id} onOpen={(saved) => setAsk({ kind: 'past', saved })} onClose={shut} /></Suspense>}
+        {(ask?.kind === 'state' || ask?.kind === 'past') && ask.saved && <Suspense><Look project={project} state={state} saved={ask.saved} onClose={() => setAsk(ask.kind === 'past' ? { kind: 'past' } : null)} onRestore={onRestore} /></Suspense>}
         {ask?.kind === 'decide' && <Suspense><Decide news={ask.news} onClose={() => { shut(); setSay({ text: t('Cancelled. Your files are as they were.') }) }} onOk={(answers) => { const { news, notes } = ask; shut(); void take(news, [...answers, ...notes]) }} /></Suspense>}
         {ask?.kind === 'who' && <Who now={state.who} onClose={shut} onOk={(name, mail) => { shut(); void run('work', async () => { await git.name(id, name, mail); return t('The name counts for this project from now on.') }) }} />}
         {ask?.kind === 'connect' && <Connect onClose={shut} onOk={async (url) => { await git.connect(id, url); await refresh() }} />}

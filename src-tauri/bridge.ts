@@ -151,6 +151,7 @@ const bridge: Bridge = {
     name: (id, name, mail) => git('name', { id, name, mail }),
     save: (id, note) => git('save', { id, note }),
     rows: (id, state, now) => git('rows', { id, state, now }),
+    past: (id, ends, skip, find) => git('past', { id, ends, skip, find }),
     file: (id, state, before, name) => git('file', { id, state, before, name }),
     connect: (id, url) => git('connect', { id, url }),
     plan: (id) => git('plan', { id }),
