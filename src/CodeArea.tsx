@@ -43,8 +43,9 @@ export const look = EditorView.theme({
   '.cm-button': { background: '#f4f5f6', color: '#1b222c', border: '1px solid #afb5c0' },
   '.cm-foldPlaceholder': { background: '#e7e9ee', color: '#495365', border: '0' },
   '.cm-escaped, .cm-escaped span': { color: '#833fba' },
-  '.cm-comment': { backgroundColor: 'var(--note, #fbe9b7)', borderBottom: '1px solid var(--note-edge, #b98a12)' },
-  '.cm-comment-on': { backgroundColor: 'var(--note-on, #f6d67a)' },
+  // They lie above what is selected, so their colours let that through.
+  '.cm-comment': { backgroundColor: 'var(--note, #f5c84b66)', borderBottom: '1px solid var(--note-edge, #b98a12)' },
+  '.cm-comment-on': { backgroundColor: 'var(--note-on, #f1c032a6)' },
   '.cm-envname, .cm-envname span': { color: '#328495' },
 })
 export const colors = HighlightStyle.define([

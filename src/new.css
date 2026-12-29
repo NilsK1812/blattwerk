@@ -1,13 +1,13 @@
 /* The new interface. Code and pages lie on a desk like two sheets, without frames. Everything both interfaces share keeps its place in styles.css and only gets other values here. */
 :root[data-look="new"] {
   --table: #1b1e1f; --sheet: #262a2b; --text: #e8ebea; --soft: #a3adaa; --hair: #ffffff17; --sel: #303536; --well: #282c2d;
-  --accent: #5fcf8b; --on-accent: #10231a; --here: #2c3a33; --mark: #c9f0d7; --lift: none;
+  --accent: #5fcf8b; --on-accent: #10231a; --here: #5fcf8b1a; --mark: #c9f0d7; --lift: none;
   --bg: var(--sheet); --panel: var(--table); --text-soft: var(--soft); --muted: var(--soft); --border: #ffffff2b; --field: #ffffff4d; --line: var(--hair); --hover: #363c3d; --on: var(--sel); --on-text: var(--text);
   --green: var(--accent); --green-hover: #7bdba0; --link: var(--accent); --link-green: var(--accent); --danger: #ef8d86; --round-s: 6px;
 }
 :root[data-look="new"][data-theme="light"] {
   --table: #e4e7e6; --sheet: #fff; --text: #1d2422; --soft: #525c59; --hair: #1d242217; --sel: #d3d9d6; --well: #d9dedc;
-  --accent: #0b7a3b; --on-accent: #fff; --here: #e9f4ed; --mark: #d9eee1; --lift: 0 1px 2px #1d24221f;
+  --accent: #0b7a3b; --on-accent: #fff; --here: #48a3691f; --mark: #d9eee1; --lift: 0 1px 2px #1d24221f;
   --border: #1d24222b; --field: #1d242280; --hover: #edf0ef; --green-hover: #086530; --danger: #b3372f;
 }
 [data-look="new"] body { background: var(--table); font-family: "Instrument Sans Variable", sans-serif; font-variant-numeric: tabular-nums }
@@ -95,6 +95,7 @@
 [data-look="new"] .cm-editor .cm-gutters { background: var(--sheet); color: var(--code-number) } [data-look="new"] .cm-editor .cm-lineNumbers .cm-gutterElement { min-width: 36px; padding: 0 }
 [data-look="new"] .cm-editor .cm-foldGutter .cm-gutterElement { width: 16px; color: var(--code-number) } [data-look="new"] .cm-foldGutter span { opacity: 0 } [data-look="new"] .cm-gutters:hover .cm-foldGutter span, [data-look="new"] .cm-foldGutter span[title="Unfold line"] { opacity: 1 }
 [data-look="new"] .cm-editor :is(.cm-activeLine, .cm-activeLineGutter) { background: none }
+/* It lies above what is selected, so its colour lets that through. */
 [data-look="new"] .cm-editor .cm-here { background: var(--here) } [data-look="new"] .cm-editor .cm-gutterElement.cm-here { color: var(--accent) }
 [data-look="new"] .source .cm-escaped, [data-look="new"] .source .cm-escaped span { color: var(--code-command) } [data-look="new"] .source .cm-envname, [data-look="new"] .source .cm-envname span { color: var(--code-name) }
 [data-look="new"] .source .cm-quiet, [data-look="new"] .source .cm-quiet span { color: var(--code-quiet) } [data-look="new"] .source .cm-heading { font-weight: 500 }
@@ -190,7 +191,7 @@
 .shelf-more .git-count { font-weight: 500 }
 
 /* Comments */
-:root[data-theme="dark"][data-look="new"] { --note: #4a4024; --note-on: #6b5a26; --note-edge: #d9b24a }
+:root[data-theme="dark"][data-look="new"] { --note: #a6791247; --note-on: #b08a2180; --note-edge: #d9b24a }
 [data-look="new"] .side-head:has(+ .remarks) { display: none } [data-look="new"] .side .remarks { padding: 0 0 12px }
 [data-look="new"] .remarks-head [aria-pressed="true"] { background: var(--sel); color: var(--text) } [data-look="new"] .remarks-head { padding-right: 4px }
 [data-look="new"] .remarks h3 { font-weight: 500; color: var(--soft) } [data-look="new"] .side .remarks :is(h3, .remarks-say, .remarks-none) { padding-left: 12px }
