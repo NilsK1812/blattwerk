@@ -10,6 +10,10 @@
 - Git: a file can take the place of a folder of the same name, and the other way round, when saving a state and when getting what is new
 - Sources: a .bib file opens as a table that can be sorted and searched. It shows what is there twice, incomplete or not cited. Editing a source only touches the value that was changed; comments, order and unknown fields stay. New ones can be added by hand or by DOI or ISBN. The text view is one click away
 - Sources from Zotero on the same computer, single ones or a whole collection, with a preview of everything that has changed there since. Nothing is overwritten without your choice, and only details of the source come along: no files, notes, abstracts or tags
+- Library: the same table as for a .bib file, with search, sorting, editing, pasting and Zotero. When a source is already there, you see both and choose. Deleting names the projects that need the source and can be undone
+- Library: a project gets what it really cites, also through commands of your own. Before a .zip file or an upload, Blattwerk says which sources are only in the library and offers to take them into the project
+- An abbreviation (@string) that has another value in the library no longer changes other sources
+- A look of its own in both interfaces, light and dark: dark red like a copper beech, with a new symbol. In the dark, the code of the classic interface is dark, too. Pages without a use, such as “Shared with you”, are gone
 - Small windows: closing a state no longer closes the Git window behind it
 - New interface: selected text can be seen in the paragraph of the cursor, too
 - Windows and Linux: the menu bar of the classic interface follows the theme chosen in Blattwerk

@@ -21,10 +21,12 @@ Blattwerk ist ein unabhängiges Projekt. Es gehört nicht zu Overleaf, wird nich
 - **Fehler in einfachen Worten**, auf Deutsch oder Englisch, mit einem Klick zur Zeile.
 - **Eigene Ordner**: Projekte liegen im Ordner `Blattwerk` in deinen Dokumenten oder wo du willst. Andere Programme können dieselben Dateien öffnen.
 - **Frühere Versionen** jedes Projekts zum Vergleichen und Zurückholen.
-- **Git**, nur wenn du es für ein Projekt einschaltest: Stände mit Notiz sichern, Dateien zurückholen, zu GitHub hochladen und Neues holen. Hochgeladen wird nur, wenn du klickst, und nichts wird überschrieben, wenn sich beide Seiten geändert haben. Dafür nutzt die App das Git auf deinem Computer (ab 2.31).
+- **Git**, nur wenn du es für ein Projekt einschaltest: Stände mit Notiz sichern, alle mit ihren Zweigen sehen und durchsuchen, Dateien zurückholen, zu GitHub hochladen und Neues holen. Du kannst Zweige anlegen, wechseln, zusammenführen und löschen; ein Zweig, der als einziger einen Stand enthält, lässt sich nicht löschen. Hochgeladen wird nur, wenn du klickst, und nichts wird überschrieben, wenn sich beide Seiten geändert haben. Dafür nutzt die App das Git auf deinem Computer (ab 2.31).
 - **Eine Suche** für Dateien, Befehle und Text (⌘K oder Strg+K) und eine Übersicht mit der ersten Seite jedes Projekts, beides in der neuen Oberfläche.
+- **Kommentare** an Stellen im Text, für dich selbst. Sie bleiben im Projekt und stehen nie im PDF.
 - **Vorschläge** für Befehle, Labels und Quellen, Suche in allen Dateien, Wörter zählen, Code formatieren.
-- **Quellen per DOI oder ISBN** und eine Bibliothek, die alle Projekte nutzen können.
+- **Quellen per DOI oder ISBN** und eine Bibliothek, die alle Projekte nutzen können. Die Bibliothek und .bib-Dateien kannst du als Tabelle oder als Text lesen, prüfen und bearbeiten. Bevor du ein Projekt weitergibst, sagt dir die App, welche Quellen nur in deiner Bibliothek liegen.
+- **Quellen aus Zotero** (ab Version 7) auf demselben Computer: einzelne oder eine ganze Sammlung, und später nur, was sich geändert hat. Du entscheidest über jede Änderung, deine eigenen bleiben, und in Zotero wird nie etwas geändert. Dafür brauchst du kein Konto, keinen Schlüssel und kein Internet.
 - **Rechtschreib- und Grammatikprüfung** für Deutsch und Englisch mit LanguageTool, auf deinem Computer. Sie wird nur eingerichtet, wenn du das willst.
 - Import aus .zip, Word und Markdown, Export als .zip, ein Backup von allem, zwei Oberflächen, hell und dunkel, Deutsch und Englisch.
 
@@ -131,8 +133,10 @@ Blattwerk hat kein Konto, keine Statistik, keine Werbung und keine automatischen
 | --- | --- | --- |
 | **Von selbst:** Ein Dokument braucht ein LaTeX-Paket, das noch nicht in der App ist. Jede Datei wird nur einmal geladen. | Paketserver des Tectonic-Projekts (`relay.fullyjustified.net` und die Server, auf die er verweist) | Welche Paketdateien gebraucht werden |
 | Du klickst auf das Einrichten der Grammatikprüfung | `repo1.maven.org` (Maven Central) und `github.com` (Java von Adoptium) | Nur die Anfrage nach den Dateien |
-| Du klickst mit Git auf Hochladen oder auf Holen | Die Adresse, die du für dieses Projekt eingetragen hast, zum Beispiel `github.com` | Beim Hochladen: die gesicherten Stände mit Dateien, Notizen, Namen und E-Mail-Adressen. Vor dem ersten Mal zeigt dir die App das alles. Beim Holen: nur die Anfrage |
+| Du klickst mit Git auf Hochladen, auf Holen oder auf die Suche nach Zweigen, oder du löschst einen Zweig, dessen Stände sonst nirgends auf deinem Computer liegen | Die Adresse, die du für dieses Projekt eingetragen hast, zum Beispiel `github.com` | Beim Hochladen: die gesicherten Stände mit Dateien, Notizen, Namen und E-Mail-Adressen. Vor dem ersten Mal zeigt dir die App das alles, vor dem ersten Hochladen eines Zweigs seinen Namen. Sonst: nur die Anfrage |
 | Du suchst eine DOI oder ISBN | `api.crossref.org` und `api.datacite.org` oder `services.dnb.de` (Deutsche Nationalbibliothek) und `openlibrary.org` | Nur die Nummer |
+
+Zotero steht nicht in dieser Liste: Blattwerk fragt nur das Zotero, das auf deinem Computer läuft, und nur, wenn du klickst.
 
 Wie bei jeder Verbindung sehen diese Server deine Internetadresse. Links, die du anklickst, öffnen sich in deinem Browser. Die Browser-Fassung baut selbst keine Verbindungen auf.
 
@@ -145,7 +149,7 @@ Liegt dein Projektordner in iCloud, OneDrive oder einer anderen Cloud, behandelt
 - Unter Linux und Windows werden falsch geschriebene Wörter erst markiert, wenn du die Grammatikprüfung eingerichtet hast. Der Mac hat eine eigene Rechtschreibprüfung.
 - Der Schutz um LaTeX ist auf jedem System anders gebaut. Was er abhält und wo er Lücken hat, steht auf Englisch in [SECURITY.md](SECURITY.md).
 - Kein gleichzeitiges Arbeiten mehrerer Personen und kein eigener Abgleich zwischen Geräten.
-- Mit Git: kein Wechsel zwischen Zweigen, keine Submodule und kein Git LFS. Dateien über 100 MB bleiben draußen, weil GitHub sie nicht annimmt. Liegt ein Projekt in einem größeren Git-Ordner, lassen sich Stände sichern, aber nicht hochladen. Die App speichert keine Passwörter; sie nutzt die Anmeldung vom Git auf deinem Computer.
+- Mit Git: Zweige auf GitHub werden nicht umbenannt oder gelöscht, und es gibt keine Pull Requests, keine Submodule und kein Git LFS. Dateien über 100 MB bleiben draußen, weil GitHub sie nicht annimmt. Liegt ein Projekt in einem größeren Git-Ordner, lassen sich Stände sichern, aber nicht hochladen, und sein Zweig wird nur angezeigt. Die App speichert keine Passwörter; sie nutzt die Anmeldung vom Git auf deinem Computer.
 - Die Pakete sind die von TeX Live 2022. Ein Dokument, das neuere braucht, geht eventuell nicht.
 - Pakete, die andere Programme starten, etwa `minted`, gehen nicht. Das ist Absicht: Dokumente können keine Programme starten und deine anderen Dateien nicht lesen.
 - Die schnelle Vorschau ist kein vollständiges LaTeX. Zeilen und Seiten können anders umbrechen; es zählt das PDF.

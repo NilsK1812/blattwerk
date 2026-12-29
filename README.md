@@ -25,7 +25,7 @@ Blattwerk is an independent project. It is not affiliated with, endorsed by or c
 - **One search** for files, commands and text (⌘K or Ctrl+K) and an overview with the first page of every project, both in the new interface.
 - **Comments** on places in the text, for yourself. They stay in the project and never appear in the PDF.
 - **Suggestions** for commands, labels and sources, search in all files, word count, code formatting.
-- **Sources by DOI or ISBN**, and a library that all projects can use. A .bib file can be read, checked and edited as a table or as text.
+- **Sources by DOI or ISBN**, and a library that all projects can use. The library and .bib files can be read, checked and edited as a table or as text. Before you pass a project on, the app says which sources are only in your library.
 - **Sources from Zotero** (7 or newer) on the same computer: single ones or a whole collection, and later only what has changed. You decide about every change, your own ones stay, and nothing is ever changed in Zotero. It needs no account, no key and no internet.
 - **A grammar and spelling check** for German and English with LanguageTool, on your computer. It is set up only if you want it.
 - Import from .zip, Word and Markdown, export as .zip, a backup of everything, two interfaces, light and dark, German and English.
