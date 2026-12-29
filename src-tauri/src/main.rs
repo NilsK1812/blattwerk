@@ -55,7 +55,7 @@ type Here<'a> = State<'a, App>;
 /// Only what the settings know, and only in words they know.
 fn taken(p: &Value) -> Value {
     let mut out = json!({});
-    for (k, fine) in [("lang", matches!(p["lang"].as_str(), Some("de" | "en"))), ("theme", matches!(p["theme"].as_str(), Some("light" | "dark" | "system"))), ("look", matches!(p["look"].as_str(), Some("classic" | "new"))), ("banner", p["banner"].is_boolean()),
+    for (k, fine) in [("lang", matches!(p["lang"].as_str(), Some("de" | "en"))), ("theme", matches!(p["theme"].as_str(), Some("light" | "dark" | "system"))), ("look", matches!(p["look"].as_str(), Some("classic" | "new"))),
         ("name", p["name"].as_str().is_some_and(|x| x.len() < 500)), ("mail", p["mail"].as_str().is_some_and(|x| x.len() < 500))] { if fine { out[k] = p[k].clone() } }
     out
 }

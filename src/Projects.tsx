@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowDownIcon, ArrowUpIcon, BookBookmarkIcon, CaretRightIcon, FilesIcon, ListIcon, SquaresFourIcon, TrashIcon } from '@phosphor-icons/react'
 import { addProject, dropProjects, patchProjects, useData, useNew, usePrefs, type Project } from './store'
 import { ago, useT } from './i18n'
@@ -11,8 +11,8 @@ import { Cover, only } from './Cover'
 import { useChanges } from './Git'
 import { withFile, zipAsks, ZipDialog } from './Comments'
 
-type Key = 'title' | 'owner' | 'modified'
-const KEYS: [Key, string][] = [['title', 'Title'], ['owner', 'Owner'], ['modified', 'Last modified']]
+type Key = 'title' | 'modified'
+const KEYS: [Key, string][] = [['title', 'Title'], ['modified', 'Last modified']]
 const SHOWN = 'blattwerk-overview'
 const listed = () => { try { return localStorage.getItem(SHOWN) === 'list' } catch { return false } }
 type Ask = { kind: 'rename' | 'move' | 'away'; p: Project } | { kind: 'remove'; list: Project[]; then?: string[] } | { kind: 'erase' | 'tag'; ids: string[] } | { kind: 'zip'; list: Project[] } | null
@@ -20,7 +20,7 @@ function Caret() { return useNew() ? <Icon name="chevron" /> : <span className="
 
 export function Projects({ view }: { view: string }) {
   const t = useT()
-  const { lang, name } = usePrefs()
+  const { lang } = usePrefs()
   const { projects, tags, library } = useData()
   const phone = useMedia('(max-width: 767.98px)')
   const wide = useMedia('(min-width: 992px)')
@@ -40,11 +40,11 @@ export function Projects({ view }: { view: string }) {
   const tag = tags.find((x) => `tag-${x.id}` === view)
   const title = tag?.name ?? t(view === 'trash' ? 'Trashed projects' : VIEWS.find((v) => v.id === view)?.title ?? 'All projects')
   const inView = useMemo(() => projects.filter((p) =>
-    view === 'trash' ? p.trashed : p.trashed ? false : view === 'archive' ? p.archived : p.archived ? false : view === 'shared' ? false : tag ? p.tags.includes(tag.id) : true,
+    view === 'trash' ? p.trashed : p.trashed ? false : view === 'archive' ? p.archived : p.archived ? false : tag ? p.tags.includes(tag.id) : true,
   ), [projects, view, tag])
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase(), hit = q ? inView.filter((p) => p.title.toLowerCase().includes(q)) : [...inView]
-    hit.sort((a, b) => (sort.key === 'title' ? a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) : sort.key === 'owner' ? 0 : a.modified - b.modified) || a.modified - b.modified)
+    hit.sort((a, b) => (sort.key === 'title' ? a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) : a.modified - b.modified) || a.modified - b.modified)
     return sort.up ? hit : hit.reverse()
   }, [inView, query, sort])
   const chosen = rows.filter((p) => picked.includes(p.id)), ids = chosen.map((p) => p.id)
@@ -93,7 +93,7 @@ export function Projects({ view }: { view: string }) {
       {query && <button type="button" aria-label={t('Clear search')} onClick={() => setQuery('')}><Icon name="close" size={18} /></button>}
     </form>
   )
-  const empty = query ? t('No projects match your search.') : view === 'shared' ? t('Sharing isn’t part of this version: your projects stay in this browser.') : t('No projects here yet.')
+  const empty = query ? t('No projects match your search.') : t('No projects here yet.')
   const count = lang === 'de' ? `${rows.length} von ${inView.length} Projekten` : `${rows.length} of ${inView.length} projects`
   const chips = (p: Project) => tags.filter((x) => p.tags.includes(x.id)).map((x) => <a key={x.id} className="chip" href={`#/list/tag-${x.id}`}><span className="dot" style={{ background: x.color }} />{x.name}</a>)
   const name1 = (p: Project) => p.away ? <button type="button" className="gone" onClick={() => setAsk({ kind: 'away', p })}>{p.title}</button> : <a href={`#/project/${p.id}`}>{p.title}</a>
@@ -124,13 +124,13 @@ export function Projects({ view }: { view: string }) {
       ...KEYS.map(([k, l]): Item => ({
         label: t(l), end: sort.key === k ? (sort.up ? <ArrowUpIcon size={12} weight="bold" /> : <ArrowDownIcon size={12} weight="bold" />) : undefined, onPick: () => by(k),
       })),
-    ]}>{t(sort.key === 'title' ? 'Title' : sort.key === 'owner' ? 'Owner' : 'Last modified')}<Caret /></Menu>
+    ]}>{t(sort.key === 'title' ? 'Title' : 'Last modified')}<Caret /></Menu>
   )
   const phoneRows = (
     <ul className="phone-list">
       {rows.map((p) => (
         <li key={p.id}>
-          <div>{name1(p)}{chips(p)}{place(p)}<small>{ago(p.modified, lang)} {t('by You')} — {t('owned by You')} {changes(p.id)}</small></div>
+          <div>{name1(p)}{chips(p)}{place(p)}<small>{ago(p.modified, lang)} {changes(p.id)}</small></div>
           <Menu className="icon-button" place="right" label={`${t('Actions')}: ${p.title}`} items={actions(p)}><Icon name="more" size={20} /></Menu>
         </li>
       ))}
@@ -143,11 +143,12 @@ export function Projects({ view }: { view: string }) {
           <th className="c-check"><input type="checkbox" aria-label={t('Select all projects')} checked={chosen.length === rows.length}
             ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < rows.length }}
             onChange={(e) => setPicked(e.target.checked ? rows.map((p) => p.id) : [])} /></th>
-          {KEYS.map(([k, l]) => (
-            <th key={k} className={`c-${k}`} aria-sort={sort.key === k ? (sort.up ? 'ascending' : 'descending') : undefined}>
-              <button type="button" onClick={() => by(k)}>{t(l).split(' ').slice(0, -1).join(' ')} <span>{t(l).split(' ').at(-1)}{arrow(k)}</span></button>
+          {KEYS.map(([k, l]) => <Fragment key={k}>
+            {k === 'modified' && <th className="c-tags">{t('Tags')}</th>}
+            <th className={`c-${k}`} aria-sort={sort.key === k ? (sort.up ? 'ascending' : 'descending') : undefined}>
+              <button type="button" onClick={() => by(k)}>{t(l)}{arrow(k)}</button>
             </th>
-          ))}
+          </Fragment>)}
           <th className="c-actions"><span className="hidden">{t('Actions')}</span></th>
         </tr>
       </thead>
@@ -156,9 +157,9 @@ export function Projects({ view }: { view: string }) {
           <tr key={p.id} className={picked.includes(p.id) ? 'on' : ''}
             onDoubleClick={(e) => { if (!(e.target as Element).closest('a, button, input')) e.currentTarget.querySelector<HTMLElement>('.c-title > :first-child')!.click() }}>
             <td className="c-check">{check(p)}</td>
-            <td className="c-title">{name1(p)}{chips(p)}{place(p)}</td>
-            <td title={name}>{t('You')}</td>
-            <td title={new Date(p.modified).toLocaleString(lang)}>{ago(p.modified, lang)} {t('by You')} {changes(p.id)}</td>
+            <td className="c-title">{name1(p)}{place(p)}</td>
+            <td>{chips(p)}</td>
+            <td title={new Date(p.modified).toLocaleString(lang)}>{ago(p.modified, lang)} {changes(p.id)}</td>
             <td className="c-actions"><div>
               {wide && !p.trashed && !p.away && <>
                 <button type="button" className="icon-button" title={t('Copy')} aria-label={`${t('Copy')}: ${p.title}`} onClick={() => copy(p)}><Icon name="copy" /></button>

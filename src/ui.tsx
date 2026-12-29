@@ -227,26 +227,3 @@ export function Note({ title, text, onClose }: { title: string; text: string; on
 export function Leaf() {
   return <svg width="22" height="25" viewBox="0 0 30 34" aria-hidden><path d="M3 30C0 15 9 4 29 2c1 17-8 28-22 26" fill="currentColor" /><path d="M2 33C7 22 13 15 21 10" stroke="var(--bg)" strokeWidth="2.4" fill="none" strokeLinecap="round" /></svg>
 }
-/** Neutral placeholder mark: a simple leaf and the name of this version. */
-export function Logo({ tagline = true }: { tagline?: boolean }) {
-  const { lang } = usePrefs()
-  return (
-    <span className="logo">
-      <span className="logo-name">
-        <svg width="30" height="34" viewBox="0 0 30 34" aria-hidden><path d="M3 30C0 15 9 4 29 2c1 17-8 28-22 26" fill="currentColor" /><path d="M2 33C7 22 13 15 21 10" stroke="var(--bg)" strokeWidth="2.4" fill="none" strokeLinecap="round" /></svg>
-        Blattwerk
-      </span>
-      {tagline && <span className="logo-line">{lang === 'de' ? <>Dein Platz für <b>LaTeX-Texte</b></> : <>Your <b>LaTeX writing</b> space</>}</span>}
-    </span>
-  )
-}
-
-export function Flag({ lang }: { lang: 'en' | 'de' }) {
-  return (
-    <svg className="flag" width="24" height="24" viewBox="0 0 24 24" aria-hidden>
-      {lang === 'de'
-        ? <><path fill="#262626" d="M1 4h22v6H1z" /><path fill="#d8232a" d="M1 9.3h22v6H1z" /><path fill="#f6c51b" d="M1 14.7h22V20H1z" /></>
-        : <><path fill="#27468f" d="M1 4h22v16H1z" /><path stroke="#fff" strokeWidth="3" d="m1 4 22 16M23 4 1 20" /><path stroke="#fff" strokeWidth="5" d="M12 4v16M1 12h22" /><path stroke="#d8232a" strokeWidth="3" d="M12 4v16M1 12h22" /></>}
-    </svg>
-  )
-}

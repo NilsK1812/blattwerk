@@ -178,16 +178,16 @@ export const recheck = (v: EditorView) => running.get(v)?.()
 
 const line = (style: string) => ({ textDecoration: `underline ${style}`, textDecorationSkipInk: 'none', textUnderlineOffset: '3px', cursor: 'pointer' })
 const looks = EditorView.baseTheme({
-  '.cm-found-word': line('wavy #d4002a 1px'),
-  '.cm-found-grammar': line('double #1a5fd0 2px'),
-  '.cm-found-style': line('dotted #0a7a3c 2px'),
-  '.cm-tooltip.cm-card, .cm-card': { maxWidth: 'min(340px, 90vw)', padding: '10px 12px', font: '14px/1.45 "Noto Sans", sans-serif', borderRadius: '6px', boxShadow: '0 4px 16px rgb(0 0 0 / .18)' },
+  '.cm-found-word': line('wavy var(--danger) 1px'),
+  '.cm-found-grammar': line('double var(--code-command) 2px'),
+  '.cm-found-style': line('dotted var(--add) 2px'),
+  '.cm-tooltip.cm-card, .cm-card': { maxWidth: 'min(340px, 90vw)', padding: '10px 12px', font: '14px/1.45 "Instrument Sans Variable", sans-serif', borderRadius: '6px', boxShadow: '0 4px 16px rgb(0 0 0 / .18)' },
   '.cm-card p': { margin: '4px 0 8px' },
-  '.cm-card-word': { color: '#b00024' }, '.cm-card-grammar': { color: '#1a5fd0' }, '.cm-card-style': { color: '#0a6b35' },
+  '.cm-card-word': { color: 'var(--danger)' }, '.cm-card-grammar': { color: 'var(--code-command)' }, '.cm-card-style': { color: 'var(--add)' },
   '.cm-card div': { display: 'flex', flexWrap: 'wrap', gap: '6px' },
-  '.cm-card button': { font: 'inherit', padding: '3px 10px', borderRadius: '6px', border: '1px solid #677283', background: '#fff', color: '#1b222c', cursor: 'pointer' },
-  '.cm-card-fixes button': { background: '#098842', borderColor: '#098842', color: '#fff', fontWeight: '600' },
-  '.cm-card-more': { marginTop: '10px', paddingTop: '8px', borderTop: '1px solid #d5d9e0' },
+  '.cm-card button': { font: 'inherit', padding: '3px 10px', borderRadius: '6px', border: '1px solid var(--field)', background: 'none', color: 'var(--text)', cursor: 'pointer' },
+  '.cm-card-fixes button': { background: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--on-accent)', fontWeight: '600' },
+  '.cm-card-more': { marginTop: '10px', paddingTop: '8px', borderTop: '1px solid var(--hair)' },
   '.cm-card-more button': { border: '0', padding: '3px 4px', textDecoration: 'underline' },
-  '.cm-card button:focus-visible': { outline: '2px solid #1a5fd0', outlineOffset: '2px' },
+  '.cm-card button:focus-visible': { outline: '2px solid var(--accent)', outlineOffset: '2px' },
 })

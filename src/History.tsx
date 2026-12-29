@@ -15,13 +15,13 @@ import { nameOf } from './Comments'
 
 const tints = EditorView.theme({
   '&': { height: 'auto', minHeight: '100%' },
-  '.cm-changedLine, .cm-inlineChangedLine': { backgroundColor: '#e3f6ea !important' },
-  '.cm-changedText': { background: '#a9e2bd !important' },
-  '.cm-deletedChunk': { backgroundColor: '#fdeaea !important', paddingLeft: '6px' },
-  '.cm-deletedChunk .cm-deletedText, .cm-deletedText': { background: '#f5b9b9 !important', textDecoration: 'none' },
-  '.cm-changedLineGutter': { background: '#098842 !important' },
-  '.cm-deletedLineGutter': { background: '#b3261e !important' },
-  '.cm-collapsedLines': { background: '#f0f0f0', color: '#495365', padding: '3px 6px' },
+  '.cm-changedLine, .cm-inlineChangedLine': { backgroundColor: 'var(--came) !important' },
+  '.cm-changedText': { background: 'var(--came-word) !important' },
+  '.cm-deletedChunk': { backgroundColor: 'var(--went) !important', paddingLeft: '6px' },
+  '.cm-deletedChunk .cm-deletedText, .cm-deletedText': { background: 'var(--went-word) !important', textDecoration: 'none' },
+  '.cm-changedLineGutter': { background: 'var(--add) !important' },
+  '.cm-deletedLineGutter': { background: 'var(--danger) !important' },
+  '.cm-collapsedLines': { background: 'var(--sel)', color: 'var(--soft)', padding: '3px 6px' },
 })
 /** Two states of a text in one: what went is red, what came is green. */
 export function Compare({ before, after, name, label }: { before: string; after: string; name: string; label: string }) {

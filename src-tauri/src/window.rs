@@ -215,7 +215,7 @@ fn new_window(h: &AppHandle) -> tauri::Result<()> {
     let mut script = include_str!("../../dist-tauri/bridge.js").to_string();
     if let Some(f) = crate::sys::switch("BLATTWERK_SCRIPT") { script += &std::fs::read_to_string(f)? }
     let mut b = WebviewWindowBuilder::new(h, "main", WebviewUrl::App("index.html".into())).title("Blattwerk").inner_size(1360.0, 880.0).min_inner_size(480.0, 400.0)
-        .background_color(Color(0x1b, 0x22, 0x2c, 255))
+        .background_color(Color(0x1c, 0x18, 0x1a, 255))
         // macOS draws nothing in a window behind others, and a check would wait for ever.
         .always_on_top(cfg!(feature = "testing")).visible_on_all_workspaces(cfg!(feature = "testing")).focused(!cfg!(feature = "testing")).disable_drag_drop_handler().initialization_script(script)
         // On Linux a file the page has made itself comes here too, before it becomes a download.

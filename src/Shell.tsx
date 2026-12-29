@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  ArchiveIcon, BookBookmarkIcon, CaretDownIcon, CaretUpIcon, DotsThreeVerticalIcon, FilesIcon, DesktopIcon, MoonIcon, PlusIcon,
-  GearIcon, QuestionIcon, SignOutIcon, SunIcon, TagSimpleIcon, TranslateIcon, TrashIcon, UserCircleIcon, UserIcon, UsersIcon, XIcon,
+  ArchiveIcon, BookBookmarkIcon, CaretDownIcon, CaretUpIcon, DotsThreeVerticalIcon, FilesIcon, DesktopIcon, ListIcon, MoonIcon, PlusIcon,
+  GearIcon, QuestionIcon, SignOutIcon, SquaresFourIcon, SunIcon, TranslateIcon, TrashIcon, UserCircleIcon, XIcon,
 } from '@phosphor-icons/react'
 import { setPrefs, uid, update, useData, useNew, usePrefs, useStorageFailed, type Project, type Theme } from './store'
 import { useT } from './i18n'
@@ -11,22 +11,7 @@ import { useNewProject } from './NewProject'
 import { asCommands, FindButton, Finder, linesWith, useFind, type Row } from './Finder'
 import { version } from '../package.json'
 import { DefaultPlace } from './Places'
-import { AskDialog, Dialog, Flag, Icon, Leaf, Logo, Menu, Note, useMedia, type Item } from './ui'
-
-export function Banner() {
-  const { lang, banner } = usePrefs()
-  const t = useT()
-  if (!banner) return null
-  const other = lang === 'en' ? 'de' : 'en'
-  return (
-    <div className="banner">
-      <button type="button" className="banner-link" lang={lang} onClick={() => setPrefs({ lang: other })}>
-        <span>{lang === 'en' ? <>Use Blattwerk in <b>German</b></> : <>Blattwerk auf <b>Englisch</b> verwenden</>}</span> <Flag lang={other} />
-      </button>
-      <button type="button" className="banner-close" aria-label={t('Close')} onClick={() => setPrefs({ banner: false })}><Icon name="close" size={20} /></button>
-    </div>
-  )
-}
+import { AskDialog, Dialog, Icon, Leaf, Menu, Note, useMedia, type Item } from './ui'
 
 function useAccountMenu() {
   const t = useT()
@@ -75,7 +60,6 @@ function Fold({ label, children }: { label: string; children: ReactNode }) {
 type Account = ReturnType<typeof useAccountMenu>
 function TopNav({ account }: { account: Account }) {
   const t = useT()
-  const wide = useMedia('(min-width: 992px)')
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!open) return
@@ -85,19 +69,9 @@ function TopNav({ account }: { account: Account }) {
   }, [open])
   return (
     <nav className="topnav" aria-label={t('Menu')}>
-      <a className="brand" href="#/" aria-label="Blattwerk" onClick={() => setOpen(false)}><Logo /></a>
-      {wide ? (
-        <ul className="nav-items">
-          <li><a className="nav-item" href="#/templates">{t('Templates')}</a></li>
-        </ul>
-      ) : (
-        <div className="nav-small">
-          <button type="button" className="burger" aria-label={t('Menu')} aria-expanded={open} aria-controls="big-menu" onClick={() => setOpen(!open)}>
-            {open ? <XIcon size={28} /> : <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden><path d="M1.5 2h19M1.5 8h19M1.5 14h19" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" /></svg>}
-          </button>
-        </div>
-      )}
-      {!wide && open && (
+      <a className="side-brand" href="#/" onClick={() => setOpen(false)}><Leaf />Blattwerk</a>
+      <button type="button" className="burger" aria-label={t('Menu')} aria-expanded={open} aria-controls="big-menu" onClick={() => setOpen(!open)}>{open ? <XIcon size={24} /> : <ListIcon size={24} />}</button>
+      {open && (
         <div className="big-menu" id="big-menu">
           <ul>
             <li><a className="big-item" href="#/templates" onClick={() => setOpen(false)}>{t('Templates')}</a></li>
@@ -180,8 +154,6 @@ export function TagDialog({ id, onClose, onDone }: { id?: string; onClose: () =>
 
 export const VIEWS = [
   { id: 'all', label: 'All projects', title: 'All projects', icon: <FilesIcon size={18} /> },
-  { id: 'own', label: 'Your workspace', title: 'Your workspace', icon: <UserIcon size={18} /> },
-  { id: 'shared', label: 'Shared with you', title: 'Shared with you', icon: <UsersIcon size={18} /> },
   { id: 'archive', label: 'Archive', title: 'Archived projects', icon: <ArchiveIcon size={18} /> },
 ]
 
@@ -235,33 +207,33 @@ function Sidebar({ at, account }: { at: string; account: Account }) {
   )
   return (
     <aside className="sidebar">
+      <a className="side-brand" href="#/"><Leaf />Blattwerk</a>
       <nav className="side-top" aria-label={t('All projects')}><div>
         <ul>
           <li>{item('all', t('All projects'), VIEWS[0].icon, '#/')}</li>
-          <li className="side-line" />
           {VIEWS.slice(1).map((v) => <li key={v.id}>{item(v.id, t(v.label), v.icon, `#/list/${v.id}`)}</li>)}
+          <li>{item('trash', t('Trash'), <TrashIcon size={18} />, '#/list/trash')}</li>
           <li className="side-line" />
           <li>
-            <div className="side-tags"><TagSimpleIcon size={18} className="flip" /><span>{t('Project tags')}</span>
+            <div className="side-tags"><span>{t('Project tags')}</span>
               <button type="button" aria-label={t('New tag')} onClick={() => setDialog('')}><PlusIcon size={14} /></button></div>
             {!tags.length && <p className="side-hint">{t('Sort your projects with tags of your own.')}</p>}
           </li>
           {tagRows}
         </ul>
-        <div className={`side-line${tags.length ? '' : ' far'}`} />
-        {item('library', t('Library'), <BookBookmarkIcon size={18} />, '#/library', <span className="badge">{t('New')}</span>)}
-        {item('trash', t('Trash'), <TrashIcon size={18} />, '#/list/trash')}
+        <div className="side-line" />
+        {item('library', t('Library'), <BookBookmarkIcon size={18} />, '#/library')}
+        {item('templates', t('Templates'), <SquaresFourIcon size={18} />, '#/templates')}
       </div></nav>
       <nav className="side-bottom" aria-label={t('Account')}>
         <div className="side-account">
           <Menu className="side-item" place="side" items={account.items}><UserCircleIcon size={18} /><span>{name === 'Your name' ? t(name) : name}</span><DotsThreeVerticalIcon size={18} /></Menu>
         </div>
         <div className="side-tools">
-          <Menu className="side-help" place="above" label={t('Help')} items={[{ label: t('How it works'), href: '#/help' }, { label: t('Templates'), href: '#/templates' }]}><QuestionIcon size={18} /></Menu>
+          <a className="side-help" href="#/help" aria-label={t('How it works')} title={t('How it works')} aria-current={at === 'help' ? 'page' : undefined}><QuestionIcon size={18} /></a>
           <ThemeSwitch />
         </div>
       </nav>
-      <div className="side-sign">{t('LaTeX workspace')}</div>
       {edit}
     </aside>
   )
@@ -344,8 +316,7 @@ export function Shell({ at, children }: { at: string; children: ReactNode }) {
   return (
     <div className="shell">
       <button type="button" className="skip-link" onClick={() => document.getElementById('content')?.focus()}>{t('Skip to content')}</button>
-      <Banner />
-      {fresh ? <Top phone={phone} account={account} /> : <TopNav account={account} />}
+      {fresh ? <Top phone={phone} account={account} /> : phone && <TopNav account={account} />}
       <div className="under">
         {!phone && <Sidebar at={at} account={account} />}
         <div className="right-side">

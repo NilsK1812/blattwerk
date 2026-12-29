@@ -1,5 +1,5 @@
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { CaretLeftIcon, CaretRightIcon, CheckCircleIcon, CodeIcon, FileIcon, FileTextIcon, FolderIcon, ImageIcon, ListBulletsIcon, XIcon } from '@phosphor-icons/react'
+import { CheckCircleIcon, CodeIcon, FileIcon, FileTextIcon, FolderIcon, ImageIcon, ListBulletsIcon, XIcon } from '@phosphor-icons/react'
 import 'katex/dist/katex.min.css'
 import './paper.css'
 import { getData, mainFile, update, patchProjects, settled, turnOf, useTurn, useData, useNew, usePending, usePrefs, type FileEntry, type Project } from './store'
@@ -570,7 +570,6 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
         {showSide && <aside className="side" ref={sideRef} style={small ? undefined : { width: side === 'grammar' || side === 'git' || side === 'comments' ? Math.max(240, dims[sideKey]) : dims[sideKey] }}>{!small && side === 'search' ? searchPanel : !small && side === 'grammar' ? grammarPanel : !small && side === 'git' ? gitPanel : !small && side === 'comments' ? commentsPanel : tree}</aside>}
         {!small && (
           <Splitter label={t('Move the divider')} value={dims[sideKey]} onMove={move(sideKey)}>
-            <button type="button" className="notch" aria-label={t('File tree')} title={t('File tree')} onClick={() => setSide(side ? null : 'files')}>{side ? <CaretLeftIcon size={8} weight="bold" /> : <CaretRightIcon size={8} weight="bold" />}</button>
           </Splitter>
         )}
         <section className="source" aria-label={t('Code')} style={{ flexGrow: mode === 'both' ? dims[splitKey] : 1 }}>
@@ -639,7 +638,6 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
                 <button type="button" aria-label={t('Show this place in the code')} title={t('Show this place in the code')} onClick={() => { const p = preview.current?.where(); if (p) goto(p.file, p.line) }}><Icon name="left" size={18} /></button>
               </div>
             )}
-            <button type="button" className="notch" aria-label={t('Preview')} title={t('Preview')} onClick={() => setView(mode === 'both' ? 'code' : 'both')}>{mode === 'both' ? <CaretRightIcon size={8} weight="bold" /> : <CaretLeftIcon size={8} weight="bold" />}</button>
           </Splitter>
         )}
         <Preview api={preview} result={result} notes={all.length} busy={!real && dims.auto && stale}

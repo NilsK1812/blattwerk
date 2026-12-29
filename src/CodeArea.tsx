@@ -18,43 +18,42 @@ import type { Hit } from './latex/prose'
 import { placeAt, type Place } from './latex/place'
 import { picturesIn, spotFor } from './pictures'
 
-// The writing area stays light in both colour modes, like the paper next to it. The new interface has its own colours, in new.css.
+// Its colours are those of the rest, in styles.css.
 export const look = EditorView.theme({
-  '&': { height: '100%', fontSize: 'var(--code-size, 12px)', backgroundColor: 'var(--code-bg, #fff)', color: 'var(--code-text, #000)', colorScheme: 'var(--code-scheme, light)' },
+  '&': { height: '100%', fontSize: 'var(--code-size)', backgroundColor: 'var(--bg)', color: 'var(--text)' },
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { fontFamily: 'var(--code-font, "Noto Sans Mono"), monospace', lineHeight: 'var(--code-line, 19.2px)' },
-  '.cm-content': { padding: '0' },
-  '.cm-line': { padding: '0 var(--code-pad, 6px)' },
-  '.cm-gutters': { backgroundColor: '#f0f0f0', color: '#333', border: '0' },
+  '.cm-scroller': { fontFamily: '"Commit Mono", monospace', lineHeight: 'var(--code-line)' },
+  '.cm-content': { padding: '0', caretColor: 'var(--text)' },
+  '.cm-line': { padding: '0 var(--code-pad)' },
+  '.cm-gutters': { backgroundColor: 'var(--bg)', color: 'var(--soft)', border: '0', borderRight: '1px solid var(--hair)' },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '35px', padding: '0 0 0 5px' },
-  '.cm-foldGutter .cm-gutterElement': { width: '12px', color: '#777', textAlign: 'center', padding: '0' },
-  '.cm-activeLine': { backgroundColor: 'rgb(0 0 0 / .07)' },
-  '.cm-activeLineGutter': { backgroundColor: '#dcdcdc' },
-  '.cm-cursor': { borderLeftColor: 'var(--code-text, #000)' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--code-select, #b5d5ff) !important' },
-  '.cm-tooltip, .cm-panels': { backgroundColor: '#fff', color: '#1b222c', border: '1px solid #afb5c0' },
-  '.cm-panels': { border: '0', borderBottom: '1px solid #afb5c0' },
-  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: '#098842', color: '#fff' },
-  '.cm-tooltip.cm-tooltip-autocomplete > ul': { maxWidth: 'min(640px, 92vw)', maxHeight: '15em' },
-  '.cm-tooltip-autocomplete ul li .cm-completionDetail': { fontStyle: 'normal', color: '#495365' },
-  '.cm-completionIcon-text': { display: 'none' },
-  '.cm-tooltip-autocomplete ul li[aria-selected] .cm-completionDetail': { color: '#fff' },
-  '.cm-textfield': { backgroundColor: '#fff', color: '#1b222c', border: '1px solid #677283' },
-  '.cm-button': { background: '#f4f5f6', color: '#1b222c', border: '1px solid #afb5c0' },
-  '.cm-foldPlaceholder': { background: '#e7e9ee', color: '#495365', border: '0' },
-  '.cm-escaped, .cm-escaped span': { color: '#833fba' },
+  '.cm-foldGutter .cm-gutterElement': { width: '12px', textAlign: 'center', padding: '0' },
+  '.cm-activeLine, .cm-activeLineGutter': { background: 'none' },
   // They lie above what is selected, so their colours let that through.
-  '.cm-comment': { backgroundColor: 'var(--note, #f5c84b66)', borderBottom: '1px solid var(--note-edge, #b98a12)' },
-  '.cm-comment-on': { backgroundColor: 'var(--note-on, #f1c032a6)' },
-  '.cm-envname, .cm-envname span': { color: '#328495' },
+  '.cm-here': { background: 'var(--here)' }, '.cm-gutterElement.cm-here': { color: 'var(--accent)' },
+  '.cm-cursor': { borderLeftColor: 'var(--text)' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--select) !important' },
+  '.cm-tooltip, .cm-panels': { backgroundColor: 'var(--bg)', color: 'var(--text)', border: '1px solid var(--field)' },
+  '.cm-panels': { border: '0', borderBottom: '1px solid var(--hair)' },
+  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--sel)', color: 'var(--text)' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': { maxWidth: 'min(640px, 92vw)', maxHeight: '15em' },
+  '.cm-tooltip-autocomplete ul li .cm-completionDetail': { fontStyle: 'normal', color: 'var(--soft)' },
+  '.cm-completionIcon-text': { display: 'none' },
+  '.cm-textfield': { backgroundColor: 'var(--bg)', color: 'var(--text)', border: '1px solid var(--field)' },
+  '.cm-button': { background: 'var(--sel)', color: 'var(--text)', border: '0', borderRadius: '4px' },
+  '.cm-foldPlaceholder': { background: 'var(--sel)', color: 'var(--soft)', border: '0' },
+  '.cm-escaped, .cm-escaped span': { color: 'var(--code-command)' },
+  '.cm-comment': { backgroundColor: 'var(--note)', borderBottom: '1px solid var(--note-edge)' },
+  '.cm-comment-on': { backgroundColor: 'var(--note-on)' },
+  '.cm-envname, .cm-envname span': { color: 'var(--code-name)' },
+  '.cm-quiet, .cm-quiet span': { color: 'var(--code-comment)' },
 })
 export const colors = HighlightStyle.define([
-  { tag: k.tagName, color: 'var(--code-command, #0000ff)' },
-  { tag: k.keyword, color: 'var(--code-math, #0000ff)' },
-  { tag: k.atom, color: 'var(--code-plain, #0000ff)' },
-  { tag: k.comment, color: 'var(--code-comment, #4c876b)' },
-  { tag: k.string, color: 'var(--code-string, #036a07)' },
-  { tag: k.special(k.variableName), color: 'var(--code-math, inherit)' },
+  { tag: k.tagName, color: 'var(--code-command)' },
+  { tag: k.keyword, color: 'var(--code-math)' },
+  { tag: k.comment, color: 'var(--code-comment)' },
+  { tag: k.string, color: 'var(--code-string)' },
+  { tag: k.special(k.variableName), color: 'var(--code-math)' },
 ])
 const escapes = new MatchDecorator({
   regexp: /\\\\|\\[&%$#_{}]|\\(?:begin|end)\{([^}\n]+)\}/g,
@@ -66,7 +65,7 @@ export const escaped = ViewPlugin.fromClass(class {
   update(u: ViewUpdate) { this.marks = escapes.updateDeco(u, this.marks) }
 }, { decorations: (p) => p.marks })
 
-/** Headings and the columns of a table. Only the new interface shows them in their own way. */
+/** Headings and the columns of a table. */
 const heads = new MatchDecorator({
   regexp: /(\\(?:part|chapter|(?:sub){0,2}section|(?:sub)?paragraph)\*?\{)([^{}]*)\}|(?<!\\)&/g,
   decorate: (add, from, to, m) => {
@@ -82,7 +81,7 @@ const headings = ViewPlugin.fromClass(class {
   update(u: ViewUpdate) { this.marks = heads.updateDeco(u, this.marks) }
 }, { decorations: (p) => p.marks })
 
-/** The paragraph someone writes in. The new interface shows it, here and in the PDF. */
+/** The paragraph someone writes in. It is shown here, and in the new interface in the PDF too. */
 interface Here { place: Place; start: number; text: DecorationSet; numbers: RangeSet<GutterMarker> }
 const HERE = Decoration.line({ class: 'cm-here' }), HERE_TOO = new (class extends GutterMarker { elementClass = 'cm-here' })()
 const placed = (s: EditorState, old?: Here): Here => {
@@ -108,7 +107,7 @@ const hang = ViewPlugin.fromClass(class {
     const out = []
     for (const { from, to } of v.visibleRanges) for (let at = from; at <= to;) {
       const line = v.state.doc.lineAt(at), n = Math.min(24, /^\s*/.exec(line.text)![0].replace(/\t/g, '    ').length)
-      if (n && line.length > n) out.push(Decoration.line({ attributes: { style: `text-indent:-${n}ch;padding-left:calc(${n}ch + var(--code-pad, 6px))` } }).range(line.from))
+      if (n && line.length > n) out.push(Decoration.line({ attributes: { style: `text-indent:-${n}ch;padding-left:calc(${n}ch + var(--code-pad))` } }).range(line.from))
       at = line.to + 1
     }
     return Decoration.set(out, true)

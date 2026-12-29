@@ -35,7 +35,6 @@ export interface Prefs {
   lang: 'en' | 'de'
   theme: Theme
   look: 'classic' | 'new'
-  banner: boolean
   name: string
   mail: string
 }
@@ -51,7 +50,8 @@ let data: Data = { projects: [], tags: [], library: '' }
 /** What the browser's storage held when this tab last looked. The difference to `data` still has to be saved. */
 let base = data
 let rev = ''
-let prefs: Prefs = { lang: 'en', theme: 'dark', look: 'classic', banner: true, name: 'Your name', mail: 'name@example.com' }
+/** The language is that of the system, until the person chooses one. */
+let prefs: Prefs = { lang: /^de\b/i.test(globalThis.navigator?.language ?? '') ? 'de' : 'en', theme: 'dark', look: 'classic', name: 'Your name', mail: 'name@example.com' }
 let failed: '' | 'browser' | Problem = ''
 let pending = false
 const subs = new Set<() => void>()
