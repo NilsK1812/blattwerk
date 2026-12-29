@@ -27,3 +27,22 @@ const all = ['CmdOrCtrl+K', 'Shift+CmdOrCtrl+S', 'F11', 'zoom 1'], bar = ['zoom 
 assert.deepEqual([await run('win32', 'classic'), await run('win32', 'new')], [[all, k], [all, k]])
 assert.deepEqual([await run('linux', 'classic'), await run('linux', 'new')], [[bar, k], [all, []]])
 assert.deepEqual([await run('darwin', 'classic'), await run('darwin', 'new')], [[[], []], [[], []]])
+
+// ---- What LaTeX gets from the library: what is cited, with what belongs to it, and nobody else changes
+const given = async (body, library, bib = '', head = '\\addbibresource{q.bib}') => {
+  const sent = [], files = [{ name: 'main.tex', content: `${head}\n\\begin{document}\n${body}\n\\end{document}` }, ...(bib === null ? [] : [{ name: 'q.bib', content: bib }])]
+  const here = { addEventListener: none, removeEventListener: none, document: {}, navigator: {}, location: { hash: '' }, structuredClone, TextEncoder, __TAURI_INTERNALS__: { invoke: async (name, x) => {
+    if (name === 'load') return [{ projects: [{ id: 'p', title: 'p', created: 1, modified: 1, tags: [] }], files: { p: Object.fromEntries(files.map((f) => [f.name, f])) }, later: [], wrote: [], tags: [], library }, {}]
+    if (name === 'compile') { sent.push(x.more); return { state: 'cancelled' } }
+  } } }
+  here.window = here
+  runInNewContext(built('darwin'), here); await here.blattwerk.load(); await here.blattwerk.compile('p', 'main.tex')
+  assert.equal(sent.length, 1)
+  return sent[0]?.content.replace(/\s+/g, ' ').trim() ?? null
+}
+const lib = '@string{v = {Zwei}}\n@book{offen, title={x\n\n@inbook{kap, crossref={band}, publisher=v}\n@book{band, title={B}}\n@book{ab, title={A}}\n', kap = '@inbook{kap, crossref={band}, publisher=v} @book{band, title={B}}'
+for (const [args, want] of [
+  [['\\cite{kap}', lib], `@string{v = {Zwei}} ${kap}`], [['\\cite{kap}', lib, '@string{v = {Eins}}\n@book{z, publisher=v}'], `@string{v = {Eins}} @book{z, publisher=v} ${kap.replace('=v', '={Zwei}')}`],
+  [['abgelehnt % \\cite{ab}', lib], null], [['\\nocite{*}', lib], null], [['\\zit{ab}', lib, '', '\\addbibresource{q.bib}\\newcommand{\\zit}[1]{\\parencite{#1}}'], '@book{ab, title={A}}'], [['\\zit{ab}', lib, '', '\\addbibresource{q.bib}\\let\\zit\\parencite'], '@book{ab, title={A}}'],
+  [['\\cite{ab}', lib, null], '@book{ab, title={A}}'], [['x', lib, null], ''], [['\\cite{ab}', lib, null, ''], null],
+]) assert.equal(await given(...args), want, args[0])

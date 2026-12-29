@@ -1,10 +1,9 @@
 /** The door between the page and the app, see src/mac.ts. What needs no rights stays here in TypeScript; Rust only touches files and starts LaTeX. */
 import { failure, MAC, positions, warnings, WIN } from './texlog'
-import { parseBib } from '../src/latex/bib'
 import { fromCrossref, fromDatacite, fromDnb, fromOpenLibrary, readId, type Looked, type Source } from '../src/latex/lookup'
 import { readAnswer } from '../src/latex/prose'
+import { handOver, targetOf } from '../src/latex/shelf'
 import type { Bridge, GitNo, GrammarState, History, No, Outcome, Placed, Problem } from '../src/mac'
-import { goodName } from '../src/names'
 import type { Data, FileEntry, Prefs, Project, Tag } from '../src/store'
 import { apply, diff, type Patch } from '../src/sync'
 import type { Built, Compiled, Kind, Step } from '../src/tex'
@@ -47,17 +46,12 @@ async function save(patch: Patch): Promise<Outcome> {
 }
 const placed = async (name: string, args = {}) => take(await call<Told>(name, args))
 
-/** Sources from the app's library can be cited in every project: the ones a text mentions join its .bib file, but only in the copy LaTeX gets. */
+/** Sources from the app's library can be cited in every project: those a text needs join its .bib file, but only in the copy LaTeX gets. They are added below, so that line numbers stay right. */
 function more(id: string): FileEntry | null {
-  const files = data.projects.find((p) => p.id === id)?.files ?? [], texts = files.filter((f) => f.data === undefined && /\.(tex|sty|cls)$/i.test(f.name)).map((f) => f.content).join('\n')
-  const named = /\\(?:addbibresource(?:\[[^\]]*\])?|bibliography)\s*\{\s*([^},]+)/.exec(texts)?.[1].trim()
-  if (!data.library.trim() || !named) return null
-  const name = /\.bib$/i.test(named) ? named : `${named}.bib`, own = files.find((f) => f.name === name)
-  if (goodName(name) !== name || own?.data !== undefined) return null
-  const have = new Set(files.filter((f) => /\.bib$/i.test(f.name)).flatMap((f) => parseBib(f.content).map((e) => e.key)))
-  const found = parseBib(data.library).filter((e) => !have.has(e.key) && texts.includes(e.key)).map((e) => e.raw).join('\n\n')
-  // Added below, so that line numbers stay right.
-  return found || !own ? { name, content: `${own ? `${own.content}\n\n` : ''}${found}\n` } : null
+  const files = data.projects.find((p) => p.id === id)?.files ?? [], to = targetOf(files)
+  if (!data.library.trim() || !to?.named) return null
+  // Without the file LaTeX would stop.
+  return handOver(files, data.library) ?? (to.there ? null : { name: to.name, content: '\n' })
 }
 
 async function built(id: string, main: string, src: string, fresh: boolean): Promise<Built> {

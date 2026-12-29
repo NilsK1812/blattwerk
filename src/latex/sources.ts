@@ -1,80 +1,9 @@
 /** A .bib file as a table: where each source and each value stands, what is missing or there twice, and what the text cites. */
 import type { FileEntry } from '../store'
-import { fold, german, people, plain, searchable } from './bib'
+import { fold, german, NEXT, people, plain, readBib, searchable, type Bib, type Entry, type Field } from './bib'
+export { readBib, type Bib, type Entry, type Field } from './bib'
 import { bare, goodKey, isbn13, simple } from './lookup'
 import { fileAt, folderOf, ownIn, remember, rootOf, uncomment } from './project'
-
-/** `from` and `to` are the text between the braces or quotes. A `fixed` value is made of abbreviations or pieces, and only shown. */
-export interface Field { name: string; at: number; end: number; from: number; to: number; kind: 'braces' | 'quotes' | 'number' | 'fixed'; value: string }
-export interface Entry { key: string; type: string; at: number; end: number; keyAt: number; raw: string; fields: Field[] }
-/** `broken`: places that can not be read for certain. Nothing there is ever touched. */
-export interface Bib { entries: Entry[]; broken: number[] }
-
-const MONTHS: Record<string, string> = Object.fromEntries('jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').map((m, i) => [m, String(i + 1)]))
-const NEXT = /\n[ \t]*@[ \t]*[a-zA-Z]+[ \t]*[{(]/
-
-/** Reads strictly, unlike `parseBib`: BibTeX counts every brace, also one after a backslash. */
-export function readBib(src: string): Bib {
-  const entries: Entry[] = [], broken: number[] = [], words = new Map(Object.entries(MONTHS))
-  let i = 0
-  const space = () => { for (;;) { while (/\s/.test(src[i] ?? '')) i++; if (src[i] !== '%') return; while (i < src.length && src[i] !== '\n') i++ } }
-  const word = (re: RegExp) => { re.lastIndex = i; const m = re.exec(src); if (!m) throw 0; i = re.lastIndex; return m[0] }
-  const need = (c: string) => { if (src[i] !== c) throw 0; i++ }
-  const braces = () => { for (let depth = 0; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}' && --depth === 0) { i++; return } } throw 0 }
-  const field = (): Field => {
-    const at = i, name = word(/[^\s=,{}"#%()]+/y).toLowerCase()
-    space(); need('='); space()
-    const start = i, parts: string[] = []
-    let kind: Field['kind'] = 'fixed', from = i, to = i
-    for (;;) {
-      from = i
-      if (src[i] === '{') { braces(); kind = 'braces'; from++; to = i - 1; parts.push(src.slice(from, to)) }
-      else if (src[i] === '"') {
-        i++; from++
-        while (src[i] !== '"') { if (src[i] === '{') braces(); else if (i >= src.length || src[i] === '}') throw 0; else i++ }
-        kind = 'quotes'; to = i++; parts.push(src.slice(from, to))
-      } else {
-        const w = word(/[^\s=,{}"#%()]+/y)
-        kind = /^\d+$/.test(w) ? 'number' : 'fixed'; to = i; parts.push(kind === 'number' ? w : words.get(w.toLowerCase()) ?? w)
-      }
-      // The start of another source inside a value: a brace is missing before it.
-      if (NEXT.test(src.slice(from, to))) throw 0
-      const end = i
-      space()
-      if (src[i] !== '#') { i = end; break }
-      i++; space()
-    }
-    if (parts.length > 1) { kind = 'fixed'; from = start; to = i }
-    return { name, at, end: i, from, to, kind, value: parts.join('') }
-  }
-  while (i < src.length) {
-    if (src[i] === '%' && !src.slice(src.lastIndexOf('\n', i - 1) + 1, i).trim()) { while (i < src.length && src[i] !== '\n') i++; continue }
-    if (src[i] !== '@') { i++; continue }
-    const at = i++
-    try {
-      space()
-      if (!/[a-zA-Z]/.test(src[i] ?? '')) continue
-      const type = word(/[a-zA-Z]+/y).toLowerCase()
-      space()
-      if (src[i] !== '{' && src[i] !== '(') { if (type !== 'comment' && !src.slice(src.lastIndexOf('\n', at) + 1, at).trim()) broken.push(at); continue }
-      const close = src[i] === '{' ? '}' : ')'
-      if (type === 'comment' || (type === 'preamble' && close === '}')) { if (close === '}') braces(); else i++; continue }
-      i++; space()
-      if (type === 'preamble') { while (src[i] !== close) { if (i >= src.length) throw 0; if (src[i] === '{') braces(); else i++ } i++; continue }
-      if (type === 'string') { const f = field(); words.set(f.name, f.value); space(); if (src[i] === ',') { i++; space() } need(close); continue }
-      const keyAt = i, key = word(close === '}' ? /[^\s,{}="]+/y : /[^\s,{}()="]+/y), fields: Field[] = []
-      space()
-      while (src[i] === ',') { i++; space(); if (src[i] === close || src[i] === ',') continue; fields.push(field()); space() }
-      need(close)
-      entries.push({ key, type, at, end: i, keyAt, raw: src.slice(at, i), fields })
-    } catch {
-      broken.push(at)
-      const next = NEXT.exec(src.slice(at + 1))
-      i = next ? at + 1 + next.index : src.length
-    }
-  }
-  return { entries, broken }
-}
 
 export const bibIn = remember((f) => readBib(f.content))
 export const lineAt = (src: string, at: number) => src.slice(0, at).split('\n').length
@@ -220,11 +149,11 @@ export function twice(entries: Entry[]): Twice[] {
 
 // ---- What the text uses
 /** `doubt`: why it is not certain what the text does not cite. `cited`: how often. `named`: everything that stands in braces anywhere, so perhaps a key for a command nobody knows here. */
-export interface Uses { doubt: '' | 'none' | 'made' | 'file'; what: string; all: boolean; cited: Map<string, number>; named: Set<string> }
+export interface Uses { doubt: '' | 'none' | 'made' | 'file'; what: string; all: boolean; cited: Map<string, number>; named: Set<string>; /** The .tex files without comments. */ text: string }
 const NOT = /^(Declare|AtEvery|AtNext|AtDataInput|def(?!citealias)|new|renew|provide|set)|style|reset|citetext$|citation(s)?$/i
 const GROUPS = String.raw`((?:\s*\[(?:[^\][{}]|\{[^{}]*\})*\]|\s*\((?:[^(){}]|\{[^{}]*\})*\)|\s*\{[^{}]*\})+)`
 export function usesIn(files: FileEntry[]): Uses {
-  const out: Uses = { doubt: '', what: '', all: false, cited: new Map(), named: new Set() }, text = files.filter((f) => f.data === undefined), tex = text.filter((f) => /\.(tex|ltx|sty|cls|tikz|def)$/i.test(f.name))
+  const out: Uses = { doubt: '', what: '', all: false, cited: new Map(), named: new Set(), text: '' }, text = files.filter((f) => f.data === undefined), tex = text.filter((f) => /\.(tex|ltx|sty|cls|tikz|def)$/i.test(f.name))
   const doubt = (why: Uses['doubt'], what = '') => { if (!out.doubt) { out.doubt = why; out.what = what } }
   if (!tex.some((f) => /\.(tex|ltx)$/i.test(f.name))) doubt('none')
   const root = folderOf(rootOf(files, '')?.name), clean = (f: FileEntry) => {
@@ -233,6 +162,7 @@ export function usesIn(files: FileEntry[]): Uses {
     return /\.bib$/i.test(f.name) ? s : uncomment(s)
   }
   const all = text.filter((f) => tex.includes(f) || /\.bib$/i.test(f.name)).map((f) => ({ f, s: clean(f) }))
+  out.text = all.filter(({ f }) => !/\.bib$/i.test(f.name)).map(({ s }) => s).join('\n')
   // Commands of the project that hand on a key: \newcommand{\see}[1]{(\cite{#1})}
   const own = new Set(tex.flatMap(ownIn).filter((o) => !o.env && o.args).map((o) => o.name)), handing = new Set<string>()
   for (const { s } of all) for (const m of s.matchAll(/\\[a-zA-Z]*cite[a-zA-Z]*\*?[^\n]*?\{[^{}]*#\d[^{}]*\}/gi)) for (const d of s.slice(Math.max(0, m.index - 300), m.index).matchAll(/\\([a-zA-Z@]+)/g)) if (own.has(d[1])) handing.add(d[1])

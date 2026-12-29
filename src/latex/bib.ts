@@ -10,39 +10,82 @@ function closeGroup(src: string, i: number) {
 
 export interface BibEntry { key: string; type: string; fields: Record<string, string>; raw: string }
 
-export function parseBib(src: string): BibEntry[] {
-  const out: BibEntry[] = []
-  const re = /@(\w+)\s*\{/g
-  for (let m; (m = re.exec(src));) {
-    const from = re.lastIndex, end = closeGroup(src, from - 1)
-    if (end < 0) break
-    const type = m[1].toLowerCase(), body = src.slice(from, end - 1), raw = src.slice(m.index, end)
-    re.lastIndex = end
-    const comma = body.indexOf(',')
-    if (comma < 0 || ['comment', 'string', 'preamble'].includes(type)) continue
-    const fields: Record<string, string> = {}
-    const f = /([\w-]+)\s*=\s*/g
-    f.lastIndex = comma + 1
-    for (let n; (n = f.exec(body));) {
-      let i = f.lastIndex, v = ''
-      if (body[i] === '{') {
-        const e = closeGroup(body, i)
-        if (e < 0) break
-        v = body.slice(i + 1, e - 1); i = e
-      } else if (body[i] === '"') {
-        const e = body.indexOf('"', i + 1)
-        if (e < 0) break
-        v = body.slice(i + 1, e); i = e + 1
+/** `from` and `to` are the text between the braces or quotes. A `fixed` value is made of abbreviations or pieces, and only shown. */
+export interface Field { name: string; at: number; end: number; from: number; to: number; kind: 'braces' | 'quotes' | 'number' | 'fixed'; value: string; /** Abbreviations in it, with what they stand for here, or null when nothing says so. */ words?: { name: string; at: number; value: string | null }[] }
+export interface Entry { key: string; type: string; at: number; end: number; keyAt: number; raw: string; fields: Field[] }
+/** `broken`: places that can not be read for certain. Nothing there is ever touched. `words`: all abbreviations at the end of the text. `rest`: every @string, @preamble and @comment. */
+export interface Bib { entries: Entry[]; broken: number[]; words: Map<string, string>; rest: { type: string; raw: string }[] }
+
+const MONTHS: Record<string, string> = Object.fromEntries('jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').map((m, i) => [m, String(i + 1)]))
+export const NEXT = /\n[ \t]*@[ \t]*[a-zA-Z]+[ \t]*[{(]/
+
+/** Reads strictly: BibTeX counts every brace, also one after a backslash. What can not be read hides nothing that follows. */
+export function readBib(src: string): Bib {
+  const entries: Entry[] = [], broken: number[] = [], rest: Bib['rest'] = [], words = new Map(Object.entries(MONTHS))
+  let i = 0
+  const space = () => { for (;;) { while (/\s/.test(src[i] ?? '')) i++; if (src[i] !== '%') return; while (i < src.length && src[i] !== '\n') i++ } }
+  const word = (re: RegExp) => { re.lastIndex = i; const m = re.exec(src); if (!m) throw 0; i = re.lastIndex; return m[0] }
+  const need = (c: string) => { if (src[i] !== c) throw 0; i++ }
+  const braces = () => { for (let depth = 0; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}' && --depth === 0) { i++; return } } throw 0 }
+  const field = (): Field => {
+    const at = i, name = word(/[^\s=,{}"#%()]+/y).toLowerCase()
+    space(); need('='); space()
+    const start = i, parts: string[] = [], short: NonNullable<Field['words']> = []
+    let kind: Field['kind'] = 'fixed', from = i, to = i
+    for (;;) {
+      from = i
+      if (src[i] === '{') { braces(); kind = 'braces'; from++; to = i - 1; parts.push(src.slice(from, to)) }
+      else if (src[i] === '"') {
+        i++; from++
+        while (src[i] !== '"') { if (src[i] === '{') braces(); else if (i >= src.length || src[i] === '}') throw 0; else i++ }
+        kind = 'quotes'; to = i++; parts.push(src.slice(from, to))
       } else {
-        v = /^[^,\n]*/.exec(body.slice(i))![0]; i += v.length
+        const w = word(/[^\s=,{}"#%()]+/y)
+        kind = /^\d+$/.test(w) ? 'number' : 'fixed'; to = i; parts.push(kind === 'number' ? w : words.get(w.toLowerCase()) ?? w)
+        if (kind === 'fixed') short.push({ name: w.toLowerCase(), at: from, value: words.get(w.toLowerCase()) ?? null })
       }
-      fields[n[1].toLowerCase()] = v.replace(/\s+/g, ' ').trim()
-      f.lastIndex = i
+      // The start of another source inside a value: a brace is missing before it.
+      if (NEXT.test(src.slice(from, to))) throw 0
+      const end = i
+      space()
+      if (src[i] !== '#') { i = end; break }
+      i++; space()
     }
-    out.push({ key: body.slice(0, comma).trim(), type, fields, raw })
+    if (parts.length > 1) { kind = 'fixed'; from = start; to = i }
+    return { name, at, end: i, from, to, kind, value: parts.join(''), ...(short.length ? { words: short } : {}) }
   }
-  return out
+  const aside = (type: string, at: number) => { rest.push({ type, raw: src.slice(at, i) }) }
+  while (i < src.length) {
+    if (src[i] === '%' && !src.slice(src.lastIndexOf('\n', i - 1) + 1, i).trim()) { while (i < src.length && src[i] !== '\n') i++; continue }
+    if (src[i] !== '@') { i++; continue }
+    const at = i++
+    try {
+      space()
+      if (!/[a-zA-Z]/.test(src[i] ?? '')) continue
+      const type = word(/[a-zA-Z]+/y).toLowerCase()
+      space()
+      if (src[i] !== '{' && src[i] !== '(') { if (type !== 'comment' && !src.slice(src.lastIndexOf('\n', at) + 1, at).trim()) broken.push(at); continue }
+      const close = src[i] === '{' ? '}' : ')'
+      if (type === 'comment' || (type === 'preamble' && close === '}')) { if (close === '}') { braces(); aside(type, at) } else i++; continue }
+      i++; space()
+      if (type === 'preamble') { while (src[i] !== close) { if (i >= src.length) throw 0; if (src[i] === '{') braces(); else i++ } i++; aside(type, at); continue }
+      if (type === 'string') { const f = field(); space(); if (src[i] === ',') { i++; space() } need(close); words.set(f.name, f.value); aside(type, at); continue }
+      const keyAt = i, key = word(close === '}' ? /[^\s,{}="]+/y : /[^\s,{}()="]+/y), fields: Field[] = []
+      space()
+      while (src[i] === ',') { i++; space(); if (src[i] === close || src[i] === ',') continue; fields.push(field()); space() }
+      need(close)
+      entries.push({ key, type, at, end: i, keyAt, raw: src.slice(at, i), fields })
+    } catch {
+      broken.push(at)
+      const next = NEXT.exec(src.slice(at + 1))
+      i = next ? at + 1 + next.index : src.length
+    }
+  }
+  return { entries, broken, words, rest }
 }
+
+/** The sources with their values by name, for whoever only wants to know what they say. */
+export const parseBib = (src: string): BibEntry[] => readBib(src).entries.map(({ key, type, raw, fields }) => ({ key, type, raw, fields: Object.fromEntries(fields.map((f) => [f.name, f.value.replace(/\s+/g, ' ').trim()])) }))
 
 export const ACCENTS: Record<string, string> = { '"': '\u0308', "'": '\u0301', '`': '\u0300', '^': '\u0302', '~': '\u0303', '=': '\u0304', '.': '\u0307', u: '\u0306', v: '\u030c', H: '\u030b', c: '\u0327', r: '\u030a', k: '\u0328' }
 export const LETTERS: Record<string, string> = { ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', aa: 'å', AA: 'Å' }

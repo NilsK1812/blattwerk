@@ -1,6 +1,6 @@
 /** One .zip with everything: readable folders for people, and backup.json with what is needed to put it all back. */
 import { getData, update, type Data, type FileEntry, type Project, type Tag } from './store'
-import { parseBib } from './latex/bib'
+import { restored } from './latex/shelf'
 import { safe, saveAs } from './latex/convert'
 
 const LIST = 'backup.json'
@@ -96,13 +96,9 @@ export function restore(backup: Data, word: string): Restored {
         if (next.tags.length > old.tags.length || next.archived !== !!old.archived || next.trashed !== !!old.trashed) projects[i] = next
       } else if (!projects.some((x) => x.id === copy)) { projects.push({ ...p, id: copy, title: `${p.title} (${word})` }); done.copies++ }
     }
-    const here = new Map(parseBib(d.library).map((e) => [e.key, e.raw.trim()])), fresh = parseBib(backup.library).filter((e) => {
-      if (here.has(e.key)) { if (here.get(e.key) !== e.raw.trim()) done.kept++; return false }
-      return true
-    })
-    done.sources = fresh.length
-    const library = d.library.trim() ? [d.library, ...fresh.map((e) => e.raw)].join('\n\n') : backup.library
-    return { projects, tags, library: fresh.length || !d.library.trim() ? library : d.library }
+    const got = restored(d.library, backup.library)
+    done.sources = got.added; done.kept = got.kept
+    return { projects, tags, library: got.library }
   })
   return done
 }
