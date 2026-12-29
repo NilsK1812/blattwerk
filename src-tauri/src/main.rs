@@ -182,6 +182,8 @@ fn was(app: Here, id: &str, old: Vec<(String, Option<Entry>)>) -> Answer<()> { a
 // ---- Git. The page names a project, a state and files, never a place on the disk.
 impl App {
     fn dir(&self, id: &str) -> Answer<PathBuf> { self.disk.lock().unwrap().folder_of(id).ok_or("away") }
+    /// Keeps the current state in the version history, or nothing goes on.
+    fn kept(&self, id: &str) -> Result<(), String> { let (id, now) = (id.to_string(), self.disk.lock().unwrap().now(id).ok_or("away")?); self.history(move |h| h.take(&id, now, "before", None)).map(|_| ()) }
 }
 #[tauri::command(async)]
 fn git_show(app: Here, id: &str) -> Answer<git::Shown> { let on = app.disk.lock().unwrap().git(id, None).map_err(|e| e.kind())?; Ok(app.git.show(&app.dir(id)?, on)) }
@@ -217,12 +219,32 @@ fn git_upload(app: Here, id: &str, head: &str) -> Answer<Value> { Ok(git::told(a
 fn git_fetch(app: Here, id: &str) -> Answer<Value> { Ok(git::told(app.git.fetch(id, &app.disk, &app.dir(id)?))) }
 /// Changes files, so the answer also holds what the page does not know yet. The state from before is kept first, or nothing happens.
 #[tauri::command(async)]
-fn git_take(app: Here, id: String, token: &str, answers: Vec<git::Answer>, note: &str) -> Result<(Outcome, Value), String> {
-    let now = app.disk.lock().unwrap().now(&id).ok_or("away")?;
-    app.history({ let id = id.clone(); move |h| h.take(&id, now, "before", None) })?;
-    let done = git::told(app.git.take(&id, &app.disk, token, answers, note));
+fn git_take(app: Here, id: String, other: Option<&str>, token: &str, answers: Vec<git::Answer>, note: &str) -> Result<(Outcome, Value), String> {
+    app.kept(&id)?;
+    let done = git::told(app.git.take(&id, &app.disk, other, token, answers, note));
     Ok((app.disk.lock().unwrap().scan(), done))
 }
+/// What LaTeX is doing belongs to the branch from before, so it ends, also if it began just now.
+#[tauri::command(async)]
+fn git_switch(app: Here, id: String, name: &str, far: bool) -> Result<(Outcome, Value), String> {
+    app.kept(&id)?;
+    app.tex.cancel();
+    let done = git::told(app.git.switch(&id, &app.disk, name, far));
+    app.tex.cancel();
+    Ok((app.disk.lock().unwrap().scan(), done))
+}
+#[tauri::command(async)]
+fn git_branches(app: Here, id: &str, look: bool) -> Answer<Value> { Ok(git::told(app.git.branches(&app.dir(id)?, look))) }
+#[tauri::command(async)]
+fn git_begin(app: Here, id: &str, name: &str) -> Value { git::told(app.git.begin_branch(id, &app.disk, name)) }
+#[tauri::command(async)]
+fn git_rename(app: Here, id: &str, from: &str, to: &str) -> Value { git::told(app.git.rename_branch(id, &app.disk, from, to)) }
+#[tauri::command(async)]
+fn git_lost(app: Here, id: &str, name: &str) -> Answer<Value> { Ok(git::told(app.git.lost(&app.dir(id)?, name))) }
+#[tauri::command(async)]
+fn git_drop(app: Here, id: &str, name: &str, state: &str) -> Value { git::told(app.git.drop_branch(id, &app.disk, name, state)) }
+#[tauri::command(async)]
+fn git_compare(app: Here, id: &str, other: &str) -> Value { git::told(app.git.compare(id, &app.disk, other)) }
 #[tauri::command(async)]
 fn git_stop(app: Here) { app.git.stop() }
 
@@ -329,7 +351,7 @@ fn main() {
     let builder = builder.on_web_content_process_terminate(|w| { let _ = w.reload(); });
     let app = builder
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, git_show, git_counts, git_on, git_name, git_save, git_rows, git_past, git_file, git_connect, git_plan, git_upload, git_fetch, git_take, git_stop, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, zotero, flushed, here, formattable, zoom, keys, menu, save_pdf, report])
+        .invoke_handler(tauri::generate_handler![load, scan, file, save, prefs, pick, place_for_new, set_base, open_folder, locate, shift, stop_move, leave, reveal, compile, last, made, cancel, versions, version_file, add_version, name_version, drop_version, was, git_show, git_counts, git_on, git_name, git_save, git_rows, git_past, git_file, git_connect, git_plan, git_upload, git_fetch, git_take, git_switch, git_branches, git_begin, git_rename, git_lost, git_drop, git_compare, git_stop, tidy_text, grammar_state, setup_grammar, stop_setup, remove_grammar, rest_grammar, check_text, ask, zotero, flushed, here, formattable, zoom, keys, menu, save_pdf, report])
         .on_menu_event(|h, e| window::picked(h, e.id().as_ref()))
         .setup(move |app| {
             let (own, parts, work) = (sys::below(&home, sys::PLACES[0]), real(&app.path().resource_dir()?)?, sys::below(&home, sys::PLACES[1]));

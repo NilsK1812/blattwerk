@@ -225,10 +225,39 @@ export const tell = (from: string, to: string, changes: TextChange[]) => { typed
 export interface Draft { c: Comment; fresh: boolean }
 /** Those that are open now. Each one is also kept on this computer until it is saved or given up, but never in the project. */
 export const drafts = new Map<string, Draft[]>()
-const DRAFT = 'blattwerk-draft '
+const DRAFT = 'blattwerk-draft ', RENAMED = 'blattwerk-renamed '
 const kept = (id: string) => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter((k) => k.startsWith(`${DRAFT}${id}/`))
+/** The branch each project is on. A draft belongs to the branch it was begun in, and to the project alone where there is no Git. */
+const spots = new Map<string, string>()
+const spot = (id: string, branch: string) => (branch ? `${id}@${encodeURIComponent(branch)}` : id)
+const herds = (id: string) => { const all = [...drafts.keys()].filter((k) => k.startsWith(`${id}@`)); try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i)!; if (k.startsWith(`${DRAFT}${id}@`)) all.push(k.slice(DRAFT.length, k.lastIndexOf('/'))) } } catch { /* storage is off */ } return [...new Set(all)] }
+/** First they are written at the new place, so that a crash loses none. */
+const herd = (from: string, to: string) => { const list = listAt(from); if (from === to || !list.length) return; if (keepAt(to, [...listAt(to).filter((d) => !list.some((x) => x.c.id === d.c.id)), ...list])) keepAt(from, []) }
+/** How many drafts wait in a branch. */
+export const waiting = (id: string, branch: string) => listAt(spot(id, branch)).filter((d) => d.c.text.trim()).length
+/** Written down before a branch gets another name, so that its drafts find it also after a crash. */
+export const renaming = (id: string, from: string, to: string) => { try { localStorage.setItem(RENAMED + id, JSON.stringify([from, to])) } catch { /* storage is off */ } }
+/**
+ * Says which branch a project is on. The drafts of the others wait there; those of a branch that is gone come along.
+ * `names`: all branches, if they are known. `along`: a branch that was just begun here. The answer says whether it is another one than before.
+ */
+export function standOn(id: string, branch: string | null, names: string[] | null, along = false): boolean {
+  const was = spots.get(id), now = branch ?? ''
+  let same = along
+  if (names) {
+    try { const [from, to] = JSON.parse(localStorage.getItem(RENAMED + id) ?? '[]') as string[]; if (from && !names.includes(from) && names.includes(to)) { herd(spot(id, from), spot(id, to)); same ||= was === from && now === to; localStorage.removeItem(RENAMED + id) } } catch { /* damaged, or storage is off */ }
+    for (const k of herds(id)) if (!names.includes(decodeURIComponent(k.slice(id.length + 1)))) herd(k, spot(id, now))
+  }
+  if (along) herd(spot(id, was ?? ''), spot(id, now))
+  herd(id, spot(id, now))
+  spots.set(id, now)
+  if (was === undefined || was === now || same) return false
+  whole.clear()
+  return true
+}
 /** The unsaved comments of a project, also those from before the app was started. */
-export function draftsOf(id: string): Draft[] {
+export const draftsOf = (id: string) => listAt(spot(id, spots.get(id) ?? ''))
+function listAt(id: string): Draft[] {
   let list = drafts.get(id)
   if (!list) {
     list = []
@@ -238,8 +267,9 @@ export function draftsOf(id: string): Draft[] {
   return list
 }
 /** The answer says whether they would still be there after a start. */
-export function keepDrafts(id: string, list: Draft[]): boolean {
-  const old = draftsOf(id), key = (d: Draft) => `${DRAFT}${id}/${d.c.id}`
+export const keepDrafts = (id: string, list: Draft[]) => keepAt(spot(id, spots.get(id) ?? ''), list)
+function keepAt(id: string, list: Draft[]): boolean {
+  const old = listAt(id), key = (d: Draft) => `${DRAFT}${id}/${d.c.id}`
   drafts.set(id, list)
   try {
     for (const d of old) if (!list.some((x) => x.c.id === d.c.id)) localStorage.removeItem(key(d))
@@ -248,7 +278,7 @@ export function keepDrafts(id: string, list: Draft[]): boolean {
   } catch { return !list.some((d) => d.c.text.trim()) }
 }
 /** For projects that are deleted for good. */
-export function forgetDrafts(ids: string[]) { for (const id of ids) { drafts.delete(id); try { kept(id).forEach((k) => localStorage.removeItem(k)) } catch { /* storage is off */ } } }
+export function forgetDrafts(ids: string[]) { for (const id of ids.flatMap((x) => [x, ...herds(x)])) { drafts.delete(id); try { kept(id).forEach((k) => localStorage.removeItem(k)) } catch { /* storage is off */ } } }
 
 /** Keeps the comments of a project at their places after its files have changed, however that happened. */
 export function carry(id: string, before: FileEntry[], after: FileEntry[], loose = false): FileEntry[] {

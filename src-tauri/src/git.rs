@@ -159,19 +159,24 @@ pub struct Shown {
     /// States only here, and states known to be only there.
     pub ahead: u32,
     pub behind: u32,
-    /// The state that is known to be there.
+    /// The state of this branch that is known to be there.
     pub there: Option<String>,
+    /// The newest state of this branch that is known to be there in any branch.
+    pub near: Option<String>,
+    /// The branch the folder is on, also while Git is off, and all branches here if they are known.
+    pub branch: Option<String>,
+    pub names: Option<Vec<String>>,
     pub who: Option<[String; 2]>,
     /// The person's Git wants signed states, which the app does not make.
     pub signs: bool,
 }
 #[derive(Debug, Serialize)]
-pub struct Upload { pub to: String, pub head: String, pub first: bool, pub count: usize, pub files: Vec<String>, pub old: Vec<String>, pub who: Vec<String>, pub signs: bool }
+pub struct Upload { pub to: String, pub head: String, pub first: bool, /** The branch over there, and whether it is a new one. */ pub branch: String, pub fresh: bool, /** Files of the app that no branch over there has had yet. */ pub news: Vec<String>, pub count: usize, pub files: Vec<String>, pub old: Vec<String>, pub who: Vec<String>, pub signs: bool }
 /// A file both sides have changed. Nothing stands for a side on which it is gone.
 #[derive(Debug, Serialize)]
 pub struct Ask { pub name: String, pub base: Option<Entry>, pub mine: Option<Entry>, pub theirs: Option<Entry> }
 #[derive(Debug, Serialize)]
-pub struct News { pub token: String, pub files: Vec<Change>, pub asks: Vec<Ask> }
+pub struct News { pub token: String, /** States that come in. */ pub count: usize, pub files: Vec<Change>, pub asks: Vec<Ask> }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Answer { pub name: String, pub pick: String, #[serde(default)] pub text: String }
@@ -185,7 +190,11 @@ struct Job { id: String, branch: String, old: Option<String>, new: String, moves
 
 /// Mode and name of a file in a state.
 type Item = (String, String);
-struct Plan { head: Option<String>, theirs: String, ahead: bool, moves: Vec<(String, Option<Vec<u8>>, Option<Item>)>, asks: Vec<(Ask, Option<Vec<u8>>, Option<Item>)>, files: Vec<Change>, token: String }
+struct Plan { head: Option<String>, theirs: String, ahead: bool, moves: Vec<(String, Option<Vec<u8>>, Option<Item>)>, asks: Vec<(Ask, Option<Vec<u8>>, Option<Item>)>, files: Vec<Change>, gone: Vec<String>, count: usize, token: String }
+/// Way, how it was and how it is.
+type Row = (String, Option<Item>, Option<Item>);
+/// `gone`: files that only change upper and lower case, by the name both share. `all`: the exact contents.
+struct Differ { changed: Vec<Row>, ours: HashMap<String, Item>, gone: HashMap<String, (String, Item)>, all: HashMap<String, Vec<u8>> }
 
 /// The folder of a project and the Git that belongs to it.
 pub struct Repo { dir: PathBuf, top: PathBuf, meta: PathBuf, before: String }
@@ -198,6 +207,8 @@ pub struct Git {
     fine: Mutex<HashMap<[u8; 32], Vec<(String, String)>>>,
     turn: Mutex<()>,
     halt: AtomicBool,
+    /// What was there when the person last looked, by folder, with the address.
+    looked: Mutex<HashMap<PathBuf, (String, BTreeSet<String>)>>,
     #[cfg(test)]
     pub steps: std::sync::atomic::AtomicUsize,
 }
@@ -206,7 +217,7 @@ struct Call<'a> { input: Vec<u8>, index: Option<&'a Path>, net: bool, who: Optio
 
 impl Git {
     pub fn new(own: PathBuf, home: PathBuf) -> Self {
-        Git { program: Mutex::default(), own, home, fine: Mutex::default(), turn: Mutex::default(), halt: AtomicBool::new(false), #[cfg(test)] steps: usize::MAX.into() }
+        Git { program: Mutex::default(), own, home, fine: Mutex::default(), turn: Mutex::default(), halt: AtomicBool::new(false), looked: Mutex::default(), #[cfg(test)] steps: usize::MAX.into() }
     }
     /// Ends what is loading up or down.
     pub fn stop(&self) { self.halt.store(true, SeqCst) }
@@ -413,7 +424,7 @@ impl Git {
             if found.insert(name.into(), kind).is_some() { staged.push(name.into()) }
         }
         let stay: Vec<&String> = found.iter().filter(|(_, k)| **k != "gone").map(|x| x.0).collect();
-        let filtered = self.filtered(r, &stay)?;
+        let filtered = self.filtered(r, &stay, None)?;
         // Without its program such a file always seems to differ from what was made ready. It is not saved here anyway, so nothing of it can get lost.
         s.staged = staged.into_iter().find(|x| !filtered.contains(x));
         for (name, state) in found {
@@ -424,20 +435,20 @@ impl Git {
         }
         Ok(s)
     }
-    /// Files that belong to an additional program, for example Git LFS or one that encrypts. Without it they would be saved in a wrong form.
-    fn filtered(&self, r: &Repo, names: &[&String]) -> Done<HashSet<String>> {
+    /// Files that belong to an additional program, for example Git LFS or one that encrypts. Without it they would be saved in a wrong form. `index`: asks what another list of files says about them.
+    fn filtered(&self, r: &Repo, names: &[&String], index: Option<&Path>) -> Done<HashSet<String>> {
         if names.is_empty() { return Ok(HashSet::new()) }
         let input: Vec<u8> = names.iter().flat_map(|n| format!("{}{n}\0", r.before).into_bytes()).collect();
-        let out = self.call(r, &["check-attr", "-z", "--stdin", "filter"], Call { input, ..Call::default() })?;
+        let out = self.call(r, if index.is_some() { &["check-attr", "--cached", "-z", "--stdin", "filter"] } else { &["check-attr", "-z", "--stdin", "filter"] }, Call { input, index, ..Call::default() })?;
         let all: Vec<_> = out.split(|b| *b == 0).map(String::from_utf8_lossy).collect();
         Ok(all.chunks_exact(3).filter(|x| !matches!(&*x[2], "unspecified" | "unset")).filter_map(|x| Some(x[0].strip_prefix(&r.before)?.to_string())).collect())
     }
     /// How many files have changed, for the overview.
     pub fn count(&self, dir: &Path) -> Option<usize> { let r = self.find(dir)?; let _one = self.turn.lock().unwrap(); Some(self.seen(&r).ok()?.changes.len()) }
     pub fn show(&self, dir: &Path, on: bool) -> Shown {
-        let mut out = Shown { found: "none", on, no: None, changes: vec![], left: vec![], states: vec![], remote: None, ahead: 0, behind: 0, there: None, who: None, signs: false };
+        let mut out = Shown { found: "none", on, no: None, changes: vec![], left: vec![], states: vec![], remote: None, ahead: 0, behind: 0, there: None, near: None, branch: None, names: None, who: None, signs: false };
         let r = self.find(dir);
-        if let Some(r) = &r { out.found = if r.before.is_empty() { "own" } else { "above" } }
+        if let Some(r) = &r { out.found = if r.before.is_empty() { "own" } else { "above" }; out.branch = on_branch(r) }
         if let Err(e) = self.program() { out.no = Some(e); return out }
         let Some(r) = r.filter(|_| on) else { return out };
         let _one = self.turn.lock().unwrap();
@@ -450,27 +461,28 @@ impl Git {
         self.lines(r, &s, &mut out.changes)?;
         (out.who, out.signs) = (self.who(r)?, self.signs(r)?);
         if s.head.is_some() {
-            let mut args = vec!["log", "-z", "--max-count=30", "--format=%H%x1f%ct%x1f%an%x1f%s", "HEAD"];
+            let mut args = vec!["log", "-z", "--max-count=30", SAVED, "HEAD"];
             if !r.before.is_empty() { args.extend(["--", &r.before]) }
-            for x in String::from_utf8_lossy(&self.git(r, &args)?).split('\0') {
-                let f: Vec<&str> = x.trim_start_matches('\n').splitn(4, '\x1f').collect();
-                if let [id, at, who, name] = f[..] { out.states.push(Saved { id: id.into(), at: at.parse::<i64>().unwrap_or(0) * 1000, name: name.into(), who: who.into() }) }
-            }
+            out.states = saved(&self.git(r, &args)?);
         }
+        out.names = Some(self.branch_list(r, "refs/heads/")?.into_iter().map(|b| b.name).collect());
         if r.before.is_empty() {
             if let Some((name, url)) = self.remote(r, s.branch.as_deref())? {
                 out.remote = Some(label(&url).unwrap_or_default());
                 if let (Some(b), Some(_)) = (&s.branch, &s.head) {
                     let theirs = self.theirs(r, &name, b)?;
-                    let n = |a: &str, b: Option<&str>| -> Done<u32> { let mut args = vec!["rev-list", "--count", a]; let not = b.map(|b| format!("^{b}")); if let Some(x) = &not { args.push(x) } Ok(String::from_utf8_lossy(&self.git(r, &args)?).trim().parse().unwrap_or(0)) };
-                    out.ahead = n("HEAD", theirs.as_deref())?;
-                    if let Some(t) = &theirs { out.behind = n(t, Some("HEAD"))? }
+                    out.ahead = self.ahead(r, "HEAD", &name, theirs.as_deref())?;
+                    if let Some(t) = &theirs { out.behind = self.many(r, &[t, "^HEAD"])? }
+                    out.near = match &theirs { Some(t) => Some(t.clone()), None if out.ahead == 0 => s.head.clone(), None => String::from_utf8_lossy(&self.git(r, &["rev-list", "--boundary", "HEAD", "--not", &format!("--remotes={name}")])?).lines().find_map(|x| x.strip_prefix('-')).map(Into::into) };
                     out.there = theirs;
                 }
             }
         }
         self.calm(r, &s)
     }
+    fn many(&self, r: &Repo, args: &[&str]) -> Done<u32> { Ok(String::from_utf8_lossy(&self.git(r, &[&["rev-list", "--count"], args].concat())?).trim().parse().unwrap_or(0)) }
+    /// How many states are not there yet. A branch that is new there only brings what no other branch there has.
+    fn ahead(&self, r: &Repo, state: &str, remote: &str, theirs: Option<&str>) -> Done<u32> { match theirs { Some(t) => self.many(r, &[state, &format!("^{t}")]), None => self.many(r, &[state, "--not", &format!("--remotes={remote}")]) } }
     /// May something be changed here now? Not while another program is at work or something was left open.
     fn calm(&self, r: &Repo, s: &Seen) -> Done {
         if s.torn || ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "sequencer"].iter().any(|x| look(&r.meta.join(x)).is_ok()) { return no("open") }
@@ -522,9 +534,17 @@ impl Git {
         let url = self.one(r, &["remote", "get-url", "--push", name])?.unwrap_or_default();
         Ok(Some((name.into(), url)))
     }
-    /// The branch over there that belongs to this one.
-    fn partner(&self, r: &Repo, branch: &str) -> Done<String> { Ok(self.check(r)?.iter().rev().find(|(k, _)| *k == format!("branch.{branch}.merge")).and_then(|x| x.1.strip_prefix("refs/heads/")).filter(|x| !x.starts_with('-') && !x.contains([':', '*', '+'])).unwrap_or(branch).to_string()) }
-    fn theirs(&self, r: &Repo, remote: &str, branch: &str) -> Done<Option<String>> { let p = self.partner(r, branch)?; Ok(self.one(r, &["rev-parse", "--verify", "--quiet", "--end-of-options", &format!("refs/remotes/{remote}/{p}^{{commit}}")])?.filter(|x| state_name(x))) }
+    /// The branch over there that belongs to this one. Nothing for one that was begun here and never sent: the same name there is then only a coincidence.
+    fn partner(&self, r: &Repo, branch: &str) -> Done<Option<String>> {
+        let all = self.check(r)?;
+        let get = |k: &str| all.iter().rev().find(|(x, _)| *x == format!("branch.{branch}.{k}")).map(|x| x.1.as_str());
+        let Some(m) = get("merge") else { return Ok(get(NEW).is_none().then(|| branch.into())) };
+        let goal = m.strip_prefix("refs/heads/").filter(|x| !x.starts_with('-') && !x.contains([':', '*', '+']) && get("remote") != Some("."));
+        // Git can write down for a new branch where the one goes that it was begun from. That stays with the branch of this name.
+        Ok(match goal { Some(g) if g != branch && self.at(r, &format!("refs/heads/{g}"))?.is_some() => None, g => g.map(Into::into) })
+    }
+    fn at(&self, r: &Repo, name: &str) -> Done<Option<String>> { Ok(self.one(r, &["rev-parse", "--verify", "--quiet", "--end-of-options", &format!("{name}^{{commit}}")])?.filter(|x| state_name(x))) }
+    fn theirs(&self, r: &Repo, remote: &str, branch: &str) -> Done<Option<String>> { match self.partner(r, branch)? { Some(p) => self.at(r, &format!("refs/remotes/{remote}/{p}")), None => Ok(None) } }
 
     // ---- Earlier states
     /// What differs between a state and the one before it, or between a state and now.
@@ -688,16 +708,7 @@ impl Git {
         let paper = self.paper(&job.id);
         let forth = here && (at == job.old || at.as_ref() == Some(&job.new));
         let all = self.contents(r, job.moves.iter().flat_map(|m| [&m.was, &m.now]).flatten())?;
-        let write = |disk: &mut Disk, forth: bool| -> Done {
-            for m in &job.moves {
-                self.step()?;
-                let [was, now] = [&m.was, &m.now].map(|x| x.as_ref().map(|x| all[x].as_slice()));
-                let (was, now) = if forth { (was, now) } else { (now, was) };
-                // Someone has written in it a moment ago. Then the others go back as well, and this one stays.
-                if !disk.swap(&r.dir, &m.name, was, now, m.run)? && forth { return no("moved") }
-            }
-            Ok(())
-        };
+        let write = |disk: &mut Disk, forth: bool| self.write(disk, r, &job.moves, &all, forth, true);
         // Someone else has gone on in the meantime: then this never happened.
         if !forth { write(disk, false)?; fs::remove_file(paper)?; return Ok(()) }
         // The state comes after all files, so if it is there, they were as well.
@@ -713,6 +724,17 @@ impl Git {
         self.step()?;
         // From here on the state exists. If the list of the person's other programs can not follow now, it does the next time.
         if self.follow(r, job.old.as_deref(), &job.new).is_ok() { self.step()?; fs::remove_file(paper)?; }
+        Ok(())
+    }
+    /// Turns all files into how they shall be, or back. `trash`: what goes is not surely in a state, so it goes to the trash.
+    fn write(&self, disk: &mut Disk, r: &Repo, moves: &[Move], all: &HashMap<String, Vec<u8>>, forth: bool, trash: bool) -> Done {
+        for m in moves {
+            self.step()?;
+            let [was, now] = [&m.was, &m.now].map(|x| x.as_ref().map(|x| all[x].as_slice()));
+            let (was, now) = if forth { (was, now) } else { (now, was) };
+            // Someone has written in it a moment ago. Then the others go back as well, and this one stays.
+            if !disk.swap(&r.dir, &m.name, was, now, m.run, trash)? && forth { return no("moved") }
+        }
         Ok(())
     }
     /// Brings the list other programs use up to the new state. What was made ready there stays.
@@ -744,6 +766,7 @@ impl Git {
     /// Is something written down for this project that was cut off? Then it comes to its end now.
     fn finish(&self, id: &str, disk: &mut Disk, r: &Repo) -> Done {
         let Ok(raw) = fs::read(self.paper(id)) else { return Ok(()) };
+        if let Ok(turn) = serde_json::from_slice::<branch::Turn>(&raw) { if turn.id == id { return self.over(disk, r, &turn) } }
         match serde_json::from_slice::<Job>(&raw) { Ok(job) if job.id == id => self.go(disk, r, &job), _ => Ok(crate::disk::aside(&self.paper(id))?) }
     }
     /// The same for all projects, when the app starts. Says whether there was something to do.
@@ -754,7 +777,7 @@ impl Git {
             let name = f.file_name().to_string_lossy().into_owned();
             if name.starts_with("index-") || unfinished(&name) { let _ = fs::remove_file(f.path()); }
             if !name.ends_with(".json") || name.contains("-damaged-") { continue }
-            let id = fs::read(f.path()).ok().and_then(|x| serde_json::from_slice::<Job>(&x).ok()).map(|j| j.id);
+            let id = fs::read(f.path()).ok().and_then(|x| serde_json::from_slice::<Value>(&x).ok()).and_then(|j| Some(j["id"].as_str()?.to_string()));
             // A project that is away right now is done when it is back.
             if let Some((id, r)) = id.and_then(|id| { let r = self.find(&disk.folder_of(&id)?)?; Some((id, r)) }) { some = true; let _ = self.finish(&id, disk, &r); }
         }
@@ -772,8 +795,7 @@ impl Git {
             None => { self.git(&r, &["remote", "add", "origin", &url])?; }
             Some((name, _)) => {
                 // What was known about the old place says nothing about the new one.
-                let old = format!("refs/remotes/{name}/{}", self.partner(&r, s.branch.as_deref().unwrap())?);
-                self.git(&r, &["update-ref", "-d", &old])?;
+                self.forget(&r, &name, |_| true)?;
                 self.git(&r, &["remote", "set-url", &name, &url])?;
             }
         }
@@ -785,7 +807,7 @@ impl Git {
         let b = s.branch.as_deref().ok_or(No { kind: "branch", what: String::new() })?;
         let Some((name, url)) = self.remote(r, Some(b))? else { return no("noremote") };
         let to = label(&url).ok_or(No { kind: "address", what: String::new() })?;
-        Ok((name, self.partner(r, b)?, to))
+        Ok((name, self.partner(r, b)?.unwrap_or_else(|| b.into()), to))
     }
     /// Says that this project was sent to its place before. It lies with the app: a folder from a stranger can not claim it.
     fn sent(&self, r: &Repo, branch: Option<&str>) -> Done<PathBuf> { let url = self.remote(r, branch)?.map(|x| x.1).unwrap_or_default(); Ok(self.own.join(format!("{}.sent", key(&format!("{}\0{url}", r.dir.display()))))) }
@@ -795,15 +817,15 @@ impl Git {
         let _one = self.turn.lock().unwrap();
         let s = self.seen(&r)?;
         self.calm(&r, &s)?;
-        let (name, _, to) = self.way(&r, &s)?;
+        let (name, branch, to) = self.way(&r, &s)?;
         let first = !self.sent(&r, s.branch.as_deref())?.exists();
         let Some(head) = s.head else { return no("nothing") };
         let theirs = self.theirs(&r, &name, s.branch.as_deref().unwrap())?;
-        let not = theirs.as_ref().map(|t| format!("^{t}"));
-        let since = |args: &[&'static str]| -> Done<Vec<u8>> { let mut a = args.to_vec(); a.push(&head); if let Some(n) = &not { a.push(n) } self.git(&r, &a) };
+        let not = theirs.as_ref().map_or_else(|| vec!["--not".into(), format!("--remotes={name}")], |t| vec![format!("^{t}")]);
+        let since = |args: &[&'static str]| -> Done<Vec<u8>> { let mut a = args.to_vec(); a.push(&head); a.extend(not.iter().map(String::as_str)); self.git(&r, &a) };
         if let Some(t) = &theirs { if !self.git(&r, &["rev-list", "--max-count=1", t, &format!("^{head}")])?.is_empty() { return no("newer") } }
         let count = String::from_utf8_lossy(&since(&["rev-list"])?).lines().count();
-        if count == 0 { return no("nothing") }
+        if count == 0 && theirs.is_some() { return no("nothing") }
         let ids = since(&["rev-list", "--objects"])?;
         let sizes = self.call(&r, &["cat-file", "--batch-check=%(objecttype) %(objectsize) %(rest)"], Call { input: ids, ..Call::default() })?;
         let (mut names, sizes) = (BTreeSet::new(), String::from_utf8_lossy(&sizes).into_owned());
@@ -817,7 +839,9 @@ impl Git {
         files.sort();
         names.retain(|n| files.binary_search(n).is_err());
         let who: BTreeSet<String> = String::from_utf8_lossy(&since(&["log", "--format=%an <%ae>%n%cn <%ce>"])?).lines().map(Into::into).collect();
-        Ok(Upload { to, head, first, count, files, old: names.into_iter().collect(), who: who.into_iter().collect(), signs: self.signs(&r)? })
+        let mut news = vec![];
+        for n in [crate::place::COMMENTS, crate::place::LINKS] { if (files.iter().any(|x| x == n) || names.contains(n)) && self.git(&r, &["log", "--max-count=1", "--format=%H", &format!("--remotes={name}"), "--", n])?.is_empty() { news.push(n.into()) } }
+        Ok(Upload { to, head, first, branch, fresh: theirs.is_none(), news, count, files, old: names.into_iter().collect(), who: who.into_iter().collect(), signs: self.signs(&r)? })
     }
     /// Sends exactly the state the person has seen. Never over something newer.
     pub fn upload(&self, dir: &Path, head: &str) -> Done {
@@ -827,13 +851,29 @@ impl Git {
         let _one = self.turn.lock().unwrap();
         let s = self.seen(&r)?;
         let (name, partner, _) = self.way(&r, &s)?;
-        self.call(&r, &["push", "--porcelain", "--no-verify", "--no-follow-tags", "--no-signed", "--no-force-with-lease", "--recurse-submodules=no", &name, &format!("{head}:refs/heads/{partner}")], Call { net: true, ..Call::default() })?;
+        let b = s.branch.clone().unwrap();
+        let begun = self.partner(&r, &b)?.is_none();
+        let mut lease = String::from("--no-force-with-lease");
+        if self.theirs(&r, &name, &b)?.is_none() {
+            // Someone may have used the name there since the last look. Then nothing goes out.
+            let there = self.visit(&r, Some(&b))?;
+            if let Some(x) = there.iter().find(|x| begun && branch::clash(x, &partner)) { return about("there", x) }
+            match self.theirs(&r, &name, &b)? {
+                Some(t) => if self.many(&r, &[&t, &format!("^{head}")])? > 0 { return no("newer") },
+                // And not if it happens in this moment: only a branch that does not exist may be made.
+                None => lease = format!("--force-with-lease=refs/heads/{partner}:"),
+            }
+        }
+        self.call(&r, &["push", "--porcelain", "--no-verify", "--no-follow-tags", "--no-signed", &lease, "--recurse-submodules=no", &name, &format!("{head}:refs/heads/{partner}")], Call { net: true, ..Call::default() })?;
         self.git(&r, &["update-ref", &format!("refs/remotes/{name}/{partner}"), head])?;
-        fs::write(self.sent(&r, s.branch.as_deref())?, "")?;
+        fs::write(self.sent(&r, Some(&b))?, "")?;
         // So that other programs know as well where this belongs.
-        let b = s.branch.unwrap();
-        for (k, v) in [("remote", name), ("merge", format!("refs/heads/{partner}"))] { let k = format!("branch.{b}.{k}"); if self.one(&r, &["config", "--local", "--get", &k])?.is_none() { self.git(&r, &["config", "--local", &k, &v])?; } }
+        for (k, v) in [("remote", name), ("merge", format!("refs/heads/{partner}"))] { let k = format!("branch.{b}.{k}"); if begun || self.one(&r, &["config", "--local", "--get", &k])?.is_none() { self.git(&r, &["config", "--local", "--replace-all", &k, &v])?; } }
         Ok(())
+    }
+    fn load(&self, r: &Repo, remote: &str, branches: &[&str]) -> Done {
+        let input = branches.iter().map(|b| format!("+refs/heads/{b}:refs/remotes/{remote}/{b}\n")).collect::<String>().into();
+        self.call(r, &["fetch", "--quiet", "--no-tags", "--no-prune", "--no-prune-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance", "--refmap=", "--stdin", remote], Call { input, net: true, ..Call::default() }).map(|_| ())
     }
     /// Loads what is new there and says what it would change. Nothing in the project is touched yet.
     pub fn fetch(&self, id: &str, disk: &Mutex<Disk>, dir: &Path) -> Done<News> {
@@ -844,30 +884,25 @@ impl Git {
         let s = self.seen(&r)?;
         self.calm(&r, &s)?;
         let (name, partner, _) = self.way(&r, &s)?;
-        self.call(&r, &["fetch", "--quiet", "--no-tags", "--no-prune", "--no-prune-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance", "--refmap=", &name, &format!("+refs/heads/{partner}:refs/remotes/{name}/{partner}")], Call { net: true, ..Call::default() })?;
-        let p = self.plan(&r)?;
-        Ok(News { token: p.token, files: p.files, asks: p.asks.into_iter().map(|x| x.0).collect() })
+        if self.partner(&r, s.branch.as_deref().unwrap())?.is_none() { return no("unsent") }
+        self.load(&r, &name, &[&partner])?;
+        Ok(self.plan(&r, None)?.into())
     }
-    /// Compares file by file what both sides have done since they last were the same.
-    fn plan(&self, r: &Repo) -> Done<Plan> {
-        let s = self.seen(r)?;
-        self.calm(r, &s)?;
-        let (name, _, _) = self.way(r, &s)?;
-        let Some(theirs) = self.theirs(r, &name, s.branch.as_deref().unwrap())? else { return no("empty") };
-        let base = match &s.head { Some(h) => self.one(r, &["merge-base", h, &theirs])?, None => None };
-        if base.as_ref() == Some(&theirs) { return no("current") }
-        if !s.changes.is_empty() { return no("unsaved") }
+    /// What differs between two states, if all of it can be brought to this disk.
+    fn differ(&self, r: &Repo, s: &Seen, from: Option<&str>, to: &str) -> Done<Differ> {
         let nothing = self.nothing(r)?;
         let ours = match &s.head { Some(h) => self.held(r, h)?, None => HashMap::new() };
         let listed = self.listed(r)?;
-        let mut changed = raw(&self.git(r, &["diff-tree", "-r", "-z", "--no-renames", base.as_deref().unwrap_or(&nothing), &theirs])?);
+        let mut changed = raw(&self.git(r, &["diff-tree", "-r", "-z", "--no-renames", from.unwrap_or(&nothing), to])?);
+        let mut gone: HashMap<String, (String, Item)> = HashMap::new();
         // On most disks a name that only differs in upper and lower case is the same file: it changes, and does not go.
         if MAC || WIN {
             let come: HashSet<String> = changed.iter().filter(|x| x.2.is_some()).map(|x| fold(&x.0)).collect();
-            let gone: HashSet<String> = changed.iter().filter(|x| x.2.is_none()).map(|x| x.0.clone()).collect();
+            for (n, a, b) in &changed { if let (Some(a), None) = (a, b) { gone.insert(fold(n), (n.clone(), a.clone())); } }
             let mut taken: HashMap<String, &String> = HashMap::new();
-            for n in ours.keys().filter(|n| !gone.contains(*n)).chain(changed.iter().filter(|x| x.2.is_some()).map(|x| &x.0)) { if taken.insert(fold(n), n).is_some_and(|x| x != n) { return about("names", n) } }
+            for n in ours.keys().filter(|n| gone.get(&fold(n)).is_none_or(|x| x.0 != **n)).chain(changed.iter().filter(|x| x.2.is_some()).map(|x| &x.0)) { if taken.insert(fold(n), n).is_some_and(|x| x != n) { return about("names", n) } }
             changed.retain(|x| x.2.is_some() || !come.contains(&fold(&x.0)));
+            gone.retain(|n, _| come.contains(n));
         }
         for (n, a, b) in &changed {
             if !writable(n) { return about("names", n) }
@@ -875,15 +910,31 @@ impl Git {
             // Something else was made ready for it in another program.
             if listed.get(n) != ours.get(n) { return about("staged", n) }
         }
-        if let Some(n) = self.filtered(r, &changed.iter().map(|x| &x.0).collect::<Vec<_>>())?.into_iter().next() { return about("filter", &n) }
-        let all = self.contents(r, changed.iter().flat_map(|x| [&x.1, &x.2]).flatten().map(|x| &x.1))?;
-        let mut p = Plan { ahead: base.as_ref() != s.head.as_ref(), head: s.head, theirs, moves: vec![], asks: vec![], files: vec![], token: String::new() };
+        // Both as the files here say it and as those of the other side do.
+        let names: Vec<&String> = changed.iter().map(|x| &x.0).collect();
+        let theirs = self.with_index(|index| { self.fresh(r, index, Some(to))?; self.filtered(r, &names, Some(index)) })?;
+        if let Some(n) = self.filtered(r, &names, None)?.into_iter().chain(theirs).next() { return about("filter", &n) }
+        let all = self.contents(r, changed.iter().flat_map(|x| [&x.1, &x.2]).flatten().chain(gone.values().map(|x| &x.1)).map(|x| &x.1))?;
+        for (n, _, b) in &changed { if b.as_ref().is_some_and(|b| all[&b.1].starts_with(b"version https://git-lfs.github.com/")) { return about("filter", n) } }
+        Ok(Differ { changed, ours, gone, all })
+    }
+    /// Compares file by file what both sides have done since they last were the same. `other`: another branch here, or none for the one on GitHub.
+    fn plan(&self, r: &Repo, other: Option<&str>) -> Done<Plan> {
+        let s = self.seen(r)?;
+        self.calm(r, &s)?;
+        let theirs = match other { Some(b) => self.at(r, &format!("refs/heads/{b}"))?.ok_or(No { kind: "gone", what: String::new() })?, None => { let (name, _, _) = self.way(r, &s)?; let Some(t) = self.theirs(r, &name, s.branch.as_deref().unwrap())? else { return no("empty") }; t } };
+        let base = match &s.head { Some(h) => self.one(r, &["merge-base", h, &theirs])?, None => None };
+        if base.as_ref() == Some(&theirs) { return no(if other.is_some() { "inside" } else { "current" }) }
+        if !s.changes.is_empty() { return no("unsaved") }
+        let Differ { changed, all, ours, gone } = self.differ(r, &s, base.as_deref(), &theirs)?;
+        let count = match &s.head { Some(h) => self.many(r, &[&theirs, &format!("^{h}")])?, None => self.many(r, &[&theirs])? } as usize;
+        let mut p = Plan { ahead: base.as_ref() != s.head.as_ref(), head: s.head, theirs, moves: vec![], asks: vec![], files: vec![], gone: gone.values().map(|x| x.0.clone()).filter(|n| ours.contains_key(n)).collect(), count, token: String::new() };
         let mut mark = Sha256::new();
         for (n, a, b) in changed {
+            let a = a.or_else(|| gone.get(&fold(&n)).map(|x| x.1.clone()));
             let [was, now] = [&a, &b].map(|x| x.as_ref().map(|x| &all[&x.1]));
-            if now.is_some_and(|x| x.starts_with(b"version https://git-lfs.github.com/")) { return about("filter", &n) }
             let mine = crate::disk::inner(&r.dir, &n).map_err(|e| No { what: n.clone(), ..e.into() })?;
-            let same = |x: Option<&Vec<u8>>| match (&mine, x) { (None, None) => true, (Some(m), Some(x)) => m == x || plain(&n, m.clone()) == plain(&n, x.clone()), _ => false };
+            let same = |x| same(&n, &mine, x);
             mark.update(format!("{n}\0{}\0", mine.as_ref().map(|m| hex(&Sha256::digest(m))).unwrap_or_default()));
             let state = if a.is_none() { "new" } else if b.is_none() { "gone" } else { "changed" };
             p.files.push(Change { name: n.clone(), state, plus: None, minus: None });
@@ -896,17 +947,15 @@ impl Git {
         Ok(p)
     }
     /// Brings in what is new, with an answer for every file both sides have changed. All of it or nothing.
-    pub fn take(&self, id: &str, disk: &Mutex<Disk>, token: &str, answers: Vec<Answer>, note: &str) -> Done {
+    pub fn take(&self, id: &str, disk: &Mutex<Disk>, other: Option<&str>, token: &str, answers: Vec<Answer>, note: &str) -> Done {
         let (_one, disk) = (self.turn.lock().unwrap(), &mut *disk.lock().unwrap());
         let r = self.alone(&disk.folder_of(id).ok_or(No { kind: "away", what: String::new() })?)?;
-        let p = self.plan(&r)?;
+        let p = self.plan(&r, other)?;
         if p.token != token { return no("moved") }
         let mut answers: HashMap<String, Answer> = answers.into_iter().map(|a| (a.name.clone(), a)).collect();
         // Name, how it is on the disk, how it shall be there, and how the new state holds it.
         let mut all: Vec<(String, Option<Vec<u8>>, Option<Vec<u8>>, Option<Item>)> = vec![];
         let held = self.contents(&r, p.moves.iter().map(|m| &m.2).chain(p.asks.iter().map(|a| &a.2)).flatten().map(|x| &x.1))?;
-        // The same lines, ended as on this disk.
-        let ended = |n: &str, mine: &Option<Vec<u8>>, new: Vec<u8>| -> Done<Vec<u8>> { let windows = mine.as_ref().is_some_and(|m| decode(n, m.clone()).1); if windows { let f = decode(n, new.clone()).0; if f.data.is_none() { return Ok(encode(&f, true)?) } } Ok(new) };
         for (n, mine, b) in p.moves { let now = match &b { Some(x) => Some(ended(&n, &mine, held[&x.1].clone())?), None => None }; all.push((n, mine, now, b)) }
         let ours: HashMap<String, Item> = match &p.head { Some(h) => self.held(&r, h)?, None => HashMap::new() };
         let mut taken: HashSet<String> = ours.keys().chain(all.iter().map(|x| &x.0)).chain(p.asks.iter().map(|x| &x.0.name)).map(|n| fold(n)).collect();
@@ -948,7 +997,7 @@ impl Git {
         let new = self.with_index(|index| {
             self.fresh(&r, index, p.head.as_deref())?;
             let zero = "0".repeat(p.theirs.len());
-            let input: Vec<u8> = all.iter().flat_map(|(n, _, _, item)| match item { Some((mode, id)) => format!("{mode} {id}\t{n}\0"), None => format!("0 {zero}\t{n}\0") }.into_bytes()).collect();
+            let input: Vec<u8> = p.gone.iter().map(|n| format!("0 {zero}\t{n}\0")).chain(all.iter().map(|(n, _, _, item)| match item { Some((mode, id)) => format!("{mode} {id}\t{n}\0"), None => format!("0 {zero}\t{n}\0") })).collect::<String>().into_bytes();
             self.call(&r, &["update-index", "-z", "--index-info"], Call { input, index: Some(index), ..Call::default() })?;
             self.tree(&r, index)
         })?;
@@ -971,6 +1020,26 @@ impl Git {
         self.carry(disk, &r, Job { id: id.into(), branch, old: p.head, new, moves })
     }
 }
+
+/// A branch that was begun here carries this below its name in the settings, until it is sent.
+const NEW: &str = "blattwerk";
+const SAVED: &str = "--format=%H%x1f%ct%x1f%an%x1f%s";
+/// States as Git lists them in the form above.
+fn saved(out: &[u8]) -> Vec<Saved> {
+    String::from_utf8_lossy(out).split('\0').filter_map(|x| { let f: Vec<&str> = x.trim_start_matches('\n').splitn(4, '\x1f').collect(); if let [id, at, who, name] = f[..] { Some(Saved { id: id.into(), at: at.parse::<i64>().unwrap_or(0) * 1000, name: name.into(), who: who.into() }) } else { None } }).collect()
+}
+/// Which branch the folder is on, without starting Git.
+fn on_branch(r: &Repo) -> Option<String> {
+    if !look(&r.meta).ok()?.is_dir() { return None }
+    let mut x = String::new();
+    sys::open(&r.meta.join("HEAD"), OpenOptions::new().read(true)).ok()?.take(2000).read_to_string(&mut x).ok()?;
+    Some(x.strip_prefix("ref: refs/heads/")?.trim().to_string()).filter(|x| !x.is_empty())
+}
+/// The same text, however its lines end.
+fn same(n: &str, mine: &Option<Vec<u8>>, x: Option<&Vec<u8>>) -> bool { match (mine, x) { (None, None) => true, (Some(m), Some(x)) => m == x || plain(n, m.clone()) == plain(n, x.clone()), _ => false } }
+/// The same lines, ended as on this disk.
+fn ended(n: &str, mine: &Option<Vec<u8>>, new: Vec<u8>) -> Done<Vec<u8>> { let windows = mine.as_ref().is_some_and(|m| decode(n, m.clone()).1); if windows { let f = decode(n, new.clone()).0; if f.data.is_none() { return Ok(encode(&f, true)?) } } Ok(new) }
+impl From<Plan> for News { fn from(p: Plan) -> Self { News { token: p.token, count: p.count, files: p.files, asks: p.asks.into_iter().map(|x| x.0).collect() } } }
 
 fn crashed<T>(x: &Done<T>) -> bool { cfg!(test) && matches!(x, Err(e) if e.kind == "crash") }
 /// All .tex files below a folder, without their ends.
@@ -1049,6 +1118,8 @@ fn reason(said: &str) -> No {
 /// For the page: what came of it, or why not.
 pub fn told<T: Serialize>(x: Done<T>) -> Value { match x { Ok(x) => json!({ "ok": x }), Err(e) => json!({ "no": e }) } }
 
+#[path = "git_branch.rs"]
+mod branch;
 #[cfg(test)]
 #[path = "git_check.rs"]
 mod check;

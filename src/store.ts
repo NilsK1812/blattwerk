@@ -4,7 +4,7 @@ import { seed } from './seed'
 import { apply, diff, follow, freeName, isEmpty, share, type Patch } from './sync'
 import { mac, type Outcome, type Placed, type Problem } from './mac'
 import { tidy } from './names'
-import { followUndo } from './links'
+import { followUndo, forgetSteps } from './links'
 import { carry, forgetDrafts } from './remarks'
 
 export interface FileEntry {
@@ -263,6 +263,12 @@ export const settled = async () => { queue(save); await turn }
 /** Is anything typed that the disk does not have, for example because of a question that is still open? */
 export const isPending = () => pending
 export const useHeld = () => useSyncExternalStore(subscribe, () => held)
+
+/** Counts how often a project went to another branch. What belonged to the one before, such as steps to undo and the PDF, no longer counts then. */
+const turns = new Map<string, number>()
+export const turnOf = (id: string) => turns.get(id) ?? 0
+export const useTurn = (id: string) => useSyncExternalStore(subscribe, () => turnOf(id))
+export const turnOver = (id: string) => { turns.set(id, turnOf(id) + 1); forgetSteps(id); emit() }
 
 /** Unsaved changes as text. This is the only kind of storage that is sure to finish while a page closes. */
 function unsaved(): Step[] {

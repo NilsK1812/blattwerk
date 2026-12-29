@@ -226,6 +226,37 @@ const states = async (report, { far, fresh, missing, peek }, { wait, until, view
     if (fresh) menu('zip'); await write(mine.replace('Ende', 'Schluss')); back(); await until('the overview tells of the change', () => /^1 (change|Änderung)$/.test(document.querySelector('.git-count')?.textContent ?? '')); report({ at: 'end', out })
   } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 1500) }) }
 }
+/** Runs in the page: branches, from the first one until it is deleted, and one that only GitHub has. `after`: the app has been started again. */
+const branches = async (report, { after }, { wait, until, view, click, write, idle, saved, menu }) => {
+  const all = (inside) => [...inside.querySelectorAll('button:not(:disabled), [role=menuitem]')], top = () => [...document.querySelectorAll('dialog[open]')].at(-1)
+  const button = (words, inside = top) => click(words.join(), () => all(inside() ?? document).findLast((b) => words.some((w) => b.textContent.trim() === w || (w.endsWith('*') && b.textContent.trim().startsWith(w.slice(0, -1))))))
+  const give = async (where, x) => { const el = await until(where, () => document.querySelector(where)); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, x); el.dispatchEvent(new Event('input', { bubbles: true })) }, says = (...words) => until(words.join(), () => words.some((w) => document.body.innerText.includes(w)))
+  const text = () => view().state.doc.toString(), closed = () => until('the window is closed', () => !document.querySelector('dialog')), panel = (x) => click(x, () => document.querySelector(`.rail-${x}`))
+  const list = async () => { if (!document.querySelector('.git-branch')) await panel('git'); await click('the branches open', () => document.querySelector('button.git-branch')); await until('they are listed', () => document.querySelector('.branches li')) }
+  const row = (name) => until(name, () => [...document.querySelectorAll('.branches li')].find((l) => l.querySelector('b').textContent === name)), more = async (name, words) => { (await row(name)).querySelector('.menu > button').click(); await button(words) }
+  const to = async (name) => { const l = await row(name); await click(`to ${name}`, () => l.querySelector(':scope > button:not(:disabled)')) }, draft = async () => { await panel('notes'); await wait(200); return document.querySelector('.remark textarea')?.value ?? '' }
+  try {
+    const { id } = await until('the project is known', async () => (await window.__TAURI_INTERNALS__.invoke('load'))[0].projects.find((p) => p.title === 'Kräuter & Git')), out = {}; location.hash = `#/project/${id}`; await until('the project opens', view); await idle()
+    if (after) { out.draft = await until('the draft is back', draft); out.git = (await blattwerk.git.show(id)).branch; report({ at: 'end', out }); return }
+    // Begun with changes that are not saved: they come along.
+    const old = text(); await list(); await button(['New branch…', 'Neuer Zweig…']); await give('dialog[open] input', 'Winter Kapitel'); await button(['Make it and go there', 'Anlegen und wechseln']); await closed(); await until('it is shown', () => document.querySelector('.git-branch').textContent === 'Winter-Kapitel'); out.along = text() === old && (await blattwerk.git.show(id)).changes.length
+    const winter = old.replace('Schluss', 'Im Winter'); await write(winter); await give('.git-note', 'Winter'); await button(['Save state', 'Stand sichern'], () => document); await says('State saved.', 'Stand gesichert.')
+    await button(['Upload 1 state', '1 Stand hochladen'], () => document); out.first = (await until('what goes', () => document.querySelector('dialog[open] .git-first'))).innerText; await button(['Upload now', 'Jetzt hochladen']); await says('Uploaded.', 'Hochgeladen.'); await report({ at: 'up' })
+    // A comment that is begun here stays here, and LaTeX that is still at work here ends.
+    const at = text().indexOf('Balkon'); view().focus(); view().dispatch({ selection: { anchor: at, head: at + 6 } }); menu('comment'); await give('.remark textarea', 'Halb'); await panel('git')
+    await write(winter.replace('Im Winter', 'Im kalten Winter')); await idle(); const made = blattwerk.compile(id, 'main.tex'); await list(); await to('main'); await give('dialog[open] input', 'Kalt'); await button(['Save and switch', 'Sichern und wechseln']); await closed(); out.late = (await made).state
+    out.main = text(); view().focus(); for (const k of ['metaKey', 'ctrlKey']) view().contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', keyCode: 90, [k]: true, bubbles: true, cancelable: true })); await wait(1200); out.undone = text(); out.elsewhere = await draft(); await until('main is made', async () => { const x = await blattwerk.lastPdf(id, 'main.tex'); return x?.fresh })
+    // One that only GitHub has. Its file is open when the person leaves it again.
+    await list(); out.before = document.querySelector('.branches').innerText; await button(['Look on GitHub', 'Auf GitHub nachsehen']); await to('von-ben'); await closed(); await click('the files are shown', () => document.querySelector('.rail button')); await click('its file opens', () => [...document.querySelectorAll('.tree-file')].find((b) => b.textContent.includes('nur-ben.tex'))); await until('its text', () => text().includes('Ben allein')); view().dispatch({ changes: { from: 0, insert: '% auch hier\n' } }); await until('it is on the disk', async () => (await blattwerk.git.show(id)).changes.length === 1)
+    await list(); await to('main'); await give('dialog[open] input', 'Bei Ben'); await button(['Save and switch', 'Sichern und wechseln']); await closed(); await until('the text of main', () => text() === out.main); await wait(1500); out.tabs = document.body.innerText.includes('nur-ben.tex'); await report({ at: 'back' })
+    // Into main, and then it can go. The begun comment moves.
+    await list(); await more('Winter-Kapitel', ['Take into*', 'In „main“*']); await button(['Continue', 'Weiter']); await says('from “Winter-Kapitel”', 'aus „Winter-Kapitel“'); await until('its text is here', () => text().includes('Im kalten Winter')); await until('it is on the disk', () => saved(text()))
+    await list(); await more('Winter-Kapitel', ['Delete…', 'Löschen…']); await says('unsaved comment moves', 'angefangener Kommentar zieht'); await button(['Delete branch', 'Zweig löschen']); await says('is deleted.', 'ist gelöscht.')
+    // GitHub still has that name.
+    await button(['New branch…', 'Neuer Zweig…']); await give('dialog[open] input', 'Winter-Kapitel'); await button(['Make it and go there', 'Anlegen und wechseln']); out.known = await until('it says no', () => document.querySelector('dialog[open] .error')?.innerText); await button(['Cancel', 'Abbrechen']); await button(['Close', 'Schließen']); await closed()
+    out.draft = await draft(); await wait(1500); report({ at: 'end', out })
+  } catch (e) { report({ at: 'error', message: String(e), text: document.body.innerText.slice(0, 1500) }) }
+}
 /** LaTeX, biber and the wall of this app. */
 const tools = () => (WIN ? execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ExecutablePath)" }'], { encoding: 'utf8' }) : execFileSync('ps', ['-axo', 'pid,args'], { encoding: 'utf8', maxBuffer: 1e8 }))
   .split(/\r?\n/).filter((l) => (l.includes(home) || l.includes(dirname(dirname(program)))) && /[\\/]tex[\\/]bin[\\/]|[\\/]biber-2\.17[\\/]/.test(l))
@@ -359,6 +390,16 @@ async function shared() {
     assert.ok(out.before > 0); assert.deepEqual(out.past, [true, true, true, 'false,true', true]); assert.deepEqual(out.files, []); assert.deepEqual(out.latex, ['done', false], 'LaTeX sees the folder of Git.')
     if (kind === 'classic') { assert.deepEqual(out.names, ['Bilder/Größe 1.txt', 'main.tex']); assert.ok(!out.secret.includes('streng-geheim')); for (const x of ['fern & weit.git', 'main.tex', 'Bilder/Größe 1.txt', 'Mia Muster', 'mia@example.com']) assert.ok(out.first.includes(x), `${x} is missing before the first upload: ${out.first}`) }
   }
+  // Branches
+  plain(other, 'pull', '-q'); plain(other, 'checkout', '-qb', 'von-ben'); writeFileSync(join(other, 'nur-ben.tex'), 'Ben allein\n'); plain(other, 'add', '-A'); plain(other, '-c', 'user.name=Ben', '-c', 'user.email=ben@example.com', 'commit', '-qm', 'Nur Ben'); plain(other, 'push', '-q', 'origin', 'von-ben')
+  const { end: { out } } = await visit(branches, {}, { BLATTWERK_OFFLINE: '1' }, {
+    up: () => assert.equal(plain(far, 'for-each-ref', '--format=%(refname:short)'), 'Winter-Kapitel\nmain\nvon-ben'),
+    back: () => { assert.ok(!existsSync(join(dir, 'nur-ben.tex')), 'A file of another branch is back.'); assert.ok(plain(dir, 'show', 'von-ben:nur-ben.tex').startsWith('% auch hier')); assert.equal(plain(dir, 'status', '--porcelain', '--untracked-files=no'), '') },
+  })
+  assert.equal(out.along, 1); for (const x of ['Winter-Kapitel', 'fern & weit.git', 'mia@example.com']) assert.ok(out.first.includes(x), `${x} is missing before the first upload of a branch: ${out.first}`)
+  assert.equal(out.late, 'cancelled'); assert.ok(!out.main.includes('Winter')); assert.equal(out.undone, out.main, 'A step back leads into another branch.'); assert.equal(out.elsewhere, '', 'A begun comment shows up in another branch.'); assert.ok(!out.before.includes('von-ben')); assert.ok(!out.tabs, 'A file that is not in this branch is still open.')
+  assert.ok(out.known.includes('Winter-Kapitel') && out.known.includes('GitHub')); assert.equal(out.draft, 'Halb'); assert.equal(plain(dir, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'), 'main\nvon-ben'); assert.equal(plain(far, 'for-each-ref', '--format=%(refname:short)'), 'Winter-Kapitel\nmain\nvon-ben', 'Something was deleted on GitHub.')
+  assert.deepEqual((await visit(branches, { after: true }, { BLATTWERK_OFFLINE: '1' })).end.out, { draft: 'Halb', git: 'main' })
   assert.ok(!Object.keys((await JSZip.loadAsync(readFileSync(join(downloads, 'Kräuter & Git.zip')))).files).some((n) => n.includes('.git')), 'The .zip holds the folder of Git.')
   assert.equal(readFileSync(config, 'utf8'), '[core]\n\tautocrlf = false\n', 'The settings of the person were changed.'); console.log('Git: all fine')
 }

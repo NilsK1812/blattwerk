@@ -1,16 +1,17 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { isPending, onDisk, settled, usePrefs, type FileEntry, type Project } from './store'
+import { isPending, onDisk, settled, turnOver, usePrefs, type FileEntry, type Project } from './store'
 import { ago, here, useT } from './i18n'
 import { mac, type GitAnswer, type GitAsk, type GitNews, type GitNo, type GitSaved, type GitState, type GitUpload } from './mac'
 import { Dialog, Icon, Menu, type Item } from './ui'
 import { joined as joinedLinks, LINKS, read as readLinks } from './links'
-import { COMMENTS, fresher, joined, read } from './remarks'
+import { COMMENTS, fresher, joined, read, standOn } from './remarks'
 import { howManySay, nameOf } from './Comments'
 
 /** What differs is only shown on request, so its tools are loaded then. */
 const Look = lazy(() => import('./GitLook').then((m) => ({ default: m.Look })))
 const Timeline = lazy(() => import('./Timeline').then((m) => ({ default: m.Timeline })))
+const Branches = lazy(() => import('./Branches').then((m) => ({ default: m.Branches })))
 const Decide = lazy(() => import('./GitLook').then((m) => ({ default: m.Decide })))
 
 const git = mac?.git
@@ -28,7 +29,11 @@ export function useGit(project: Project) {
     const mine = ++turn.current
     await settled()
     const got = await git.show(project.id).catch(() => null)
-    if (mine === turn.current && got) setState(got)
+    if (mine !== turn.current || !got) return
+    const names = got.names ? [...got.names, ...(got.branch ? [got.branch] : [])] : got.found === 'none' ? [] : null
+    // Another program can have changed the branch as well.
+    if (standOn(project.id, got.branch, names)) turnOver(project.id)
+    setState(got)
   }
   useEffect(() => { const wait = setTimeout(() => void refresh(), 600); return () => clearTimeout(wait) }, [project.files])
   useEffect(() => { const f = () => void refresh(); addEventListener('focus', f); return () => { turn.current++; removeEventListener('focus', f) } }, [])
@@ -47,8 +52,20 @@ const WHY: Record<string, [string, string]> = {
   branch: ['This folder shows an earlier state and has no active branch. Pick a branch in your other Git program first. Until then Blattwerk changes nothing.', 'Dieser Ordner zeigt einen früheren Stand, und kein Zweig ist aktiv. Wähle erst in deinem anderen Git-Programm einen Zweig. Bis dahin ändert Blattwerk nichts.'],
   staged: ['In another Git program you have prepared a different text of “$”. So that it does not get lost, save it there or take it back first.', 'In einem anderen Git-Programm hast du für „$“ einen anderen Text vorgemerkt. Damit er nicht verloren geht, sichere ihn erst dort oder nimm ihn zurück.'],
   pending: ['A question about a changed file is still open, or something could not be saved yet. Please clear that up first.', 'Eine Frage zu einer geänderten Datei ist noch offen, oder etwas konnte noch nicht gespeichert werden. Bitte kläre das zuerst.'],
-  unsaved: ['There are changes you have not saved as a state yet. Save the state first, then get what is new. That way nothing gets lost.', 'Es gibt Änderungen, die du noch nicht als Stand gesichert hast. Sichere erst den Stand und hole dann das Neue. So geht nichts verloren.'],
+  unsaved: ['There are changes you have not saved as a state yet. Save the state first, then try again. That way nothing gets lost.', 'Es gibt Änderungen, die du noch nicht als Stand gesichert hast. Sichere erst den Stand und versuche es dann noch einmal. So geht nichts verloren.'],
   nothing: ['There is nothing new to save or upload.', 'Es gibt nichts Neues zu sichern oder hochzuladen.'],
+  gone: ['This branch does not exist any more.', 'Diesen Zweig gibt es nicht mehr.'],
+  inside: ['Everything of this branch is here already.', 'Alles aus diesem Zweig ist schon hier.'],
+  first: ['Save a first state before you begin a branch.', 'Sichere erst einen Stand, bevor du einen Zweig anlegst.'],
+  name: ['A branch can not be called “$”, here or on Windows. Letters, numbers, “-” and “/” always work.', '„$“ geht nicht als Name für einen Zweig, hier oder unter Windows. Buchstaben, Zahlen, „-“ und „/“ gehen immer.'],
+  taken: ['There is a branch “$” already. Names that only differ in upper and lower case or lie inside each other do not work side by side.', 'Einen Zweig „$“ gibt es schon. Namen, die sich nur in Groß- und Kleinschreibung unterscheiden oder ineinander liegen, gehen nicht nebeneinander.'],
+  known: ['The name “$” is in use on GitHub, or another branch uploads to it. This one would get mixed up with it, so please choose another name. If it has been deleted on GitHub, click “Look on GitHub” first.', 'Den Namen „$“ gibt es auf GitHub schon, oder ein anderer Zweig lädt dorthin hoch. Beide würden vermischt, darum nimm bitte einen anderen Namen. Wurde er auf GitHub gelöscht, klicke zuerst auf „Auf GitHub nachsehen“.'],
+  there: ['By now there is a branch “$” on GitHub that has nothing to do with yours. Nothing has been sent. Rename yours, then you can upload it.', 'Auf GitHub gibt es inzwischen einen Zweig „$“, der nichts mit deinem zu tun hat. Es wurde nichts gesendet. Benenne deinen um, dann kannst du ihn hochladen.'],
+  unsent: ['This branch is not on GitHub yet, so there is nothing to get. Upload it first.', 'Dieser Zweig ist noch nicht auf GitHub, darum gibt es nichts zu holen. Lade ihn erst hoch.'],
+  inuse: ['The branch “$” is open in another folder. Blattwerk leaves it alone there.', 'Der Zweig „$“ ist in einem anderen Ordner offen. Dort lässt Blattwerk ihn in Ruhe.'],
+  inway: ['“$” lies in the folder but is in no state, and the other branch has a different file there. So that yours does not get lost, nothing has been changed. Rename it or put it somewhere else, then try again.', '„$“ liegt im Ordner, ist aber in keinem Stand, und der andere Zweig hat dort eine andere Datei. Damit deine nicht verloren geht, wurde nichts verändert. Benenne sie um oder lege sie woandershin, dann versuche es noch einmal.'],
+  only: ['By now there are states that are only in “$”. It has not been deleted.', 'Inzwischen gibt es Stände, die nur in „$“ liegen. Er wurde nicht gelöscht.'],
+  here: ['You are in this branch. Switch to another one first.', 'Du bist gerade in diesem Zweig. Wechsle erst in einen anderen.'],
   current: ['There is nothing new on GitHub.', 'Auf GitHub gibt es nichts Neues.'],
   empty: ['There is nothing on GitHub yet. Upload your state first.', 'Auf GitHub liegt noch nichts. Lade erst deinen Stand hoch.'],
   who: ['Please enter a name and an e-mail address.', 'Bitte gib einen Namen und eine E-Mail-Adresse an.'],
@@ -90,7 +107,7 @@ export function useWhy() {
 /** “1 state” or “3 states”, in the language of the page. */
 export const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`
 
-type Ask = { kind: 'look'; file: string } | { kind: 'state'; saved: GitSaved } | { kind: 'past'; saved?: GitSaved } | { kind: 'who'; then?: () => void } | { kind: 'connect' | 'off' } | { kind: 'upload'; plan: GitUpload } | { kind: 'decide'; news: GitNews; notes: GitAnswer[] } | null
+type Ask = { kind: 'look'; file: string } | { kind: 'state'; saved: GitSaved } | { kind: 'past'; saved?: GitSaved } | { kind: 'who'; then?: () => void } | { kind: 'connect' | 'off' } | { kind: 'branches' } | { kind: 'upload'; plan: GitUpload } | { kind: 'decide'; news: GitNews; notes: GitAnswer[]; from?: string } | null
 
 /** If one side can not be read, it stays in its own state. Mine is saved there as well, because nothing is fetched before that. */
 const together = ({ name, base, mine, theirs }: GitAsk): GitAnswer => {
@@ -112,11 +129,10 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
   const [late, setLate] = useState(false)
   useEffect(() => { const wait = setTimeout(() => setLate(true), 1500); return () => clearTimeout(wait) }, [])
   useEffect(() => { alive.current = true; void refresh(); return () => { alive.current = false } }, [])
-  // How many comments an upload would send that are not there yet, and whether they go there for the first time.
-  const [going, setGoing] = useState(0), news = useRef<string[]>([]), head = state?.states[0]?.id, there = state?.there ?? null, ahead = state?.remote != null && !!state.ahead
+  // How many comments an upload would send that are not there yet.
+  const [going, setGoing] = useState(0), head = state?.states[0]?.id, near = state?.near ?? null, ahead = state?.remote != null && !!state.ahead
   const sent = async () => {
-    const at = (x: string | null | undefined, name = COMMENTS) => (x ? git!.file(id, x, false, name).then((f) => f, () => null) : null), [mine, theirs, links] = await Promise.all([at(head), at(there), at(there, LINKS)])
-    news.current = [...(theirs ? [] : [COMMENTS]), ...(links ? [] : [LINKS])]
+    const at = (x: string | null | undefined) => (x ? git!.file(id, x, false, COMMENTS).then((f) => f, () => null) : null), [mine, theirs] = await Promise.all([at(head), at(near)])
     return fresher(read(mine), read(theirs))
   }
   useEffect(() => {
@@ -124,7 +140,7 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
     if (!ahead || !git) { setGoing(0); return }
     void sent().then((x) => { if (live) setGoing(x) })
     return () => { live = false }
-  }, [id, head, there, ahead])
+  }, [id, head, near, ahead])
   if (!git) return null
   const run = async (what: 'work' | 'up' | 'down', job: () => Promise<string | void>) => {
     if (working.current) return
@@ -147,24 +163,27 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
     let plan: GitUpload | undefined
     await run('work', async () => { plan = await git.plan(id); setGoing(await sent()) })
     // The first time the person sees everything before it goes out.
-    if (plan && (plan.first || [...plan.files, ...plan.old].some((f) => news.current.includes(f)))) setAsk({ kind: 'upload', plan })
+    if (plan && (plan.first || plan.fresh || plan.news.length)) setAsk({ kind: 'upload', plan })
     else if (plan) await send(plan)
   }
-  const take = (news: GitNews, answers: GitAnswer[]) => run('work', async () => {
-    const got = await onDisk(() => git.take(id, news.token, answers, t('Brought together with GitHub')))
+  const take = (news: GitNews, answers: GitAnswer[], from?: string) => run('work', async () => {
+    const got = await onDisk(() => git.take(id, news.token, answers, from ? (de ? `„${from}“ in „${state?.branch}“ übernommen` : `Took “${from}” into “${state?.branch}”`) : t('Brought together with GitHub'), from))
     if (got.git) throw got.git
     if (got.no) throw { kind: 'other' } satisfies GitNo
     const n = many(news.files.length, de ? 'Datei' : 'file', de ? 'Dateien' : 'files')
+    if (from) return de ? `${n} aus „${from}“ übernommen. Der Text von vorher liegt im Versionsverlauf.` : `Took ${n} from “${from}”. The text from before is in the version history.`
     return de ? `${n} geholt. Der Text von vorher liegt im Versionsverlauf.` : `Got ${n}. The text from before is in the version history.`
   })
   const get = async () => {
     let news: GitNews | undefined
     await run('down', async () => { await stored(); news = await git.fetch(id) })
-    if (!news) return
+    if (news) await bring(news)
+  }
+  const bring = async (news: GitNews, from?: string) => {
     // Comments and the marks of Zotero are brought together one by one. Nobody has to look at their files.
     const own = (a: GitAsk) => a.name === COMMENTS || a.name === LINKS, notes = news.asks.filter(own).map(together), asks = news.asks.filter((a) => !own(a))
-    if (asks.length) setAsk({ kind: 'decide', news: { ...news, asks }, notes })
-    else await take(news, notes)
+    if (asks.length) setAsk({ kind: 'decide', news: { ...news, asks }, notes, from })
+    else await take(news, notes, from)
   }
 
   const shut = () => setAsk(null)
@@ -183,13 +202,15 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
       {message}
     </div>
   )
-  const blocked = !!state.no, own = state.found === 'own', n = state.ahead
+  const blocked = !!state.no, own = state.found === 'own', n = state.ahead, fresh = !n && !state.there && !!state.states.length
   const more: Item[] = [
     ...(own ? [{ label: t(state.remote === null ? 'Connect to GitHub…' : 'Change the address…'), disabled: blocked, onPick: () => setAsk({ kind: 'connect' }) }] : []),
     { label: t('Name and e-mail…'), onPick: () => setAsk({ kind: 'who' }) }, { label: t('Look again'), onPick: () => void run('work', async () => {}) }, { kind: 'line' }, { label: t('Turn off Git'), onPick: () => setAsk({ kind: 'off' }) },
   ]
   return (
     <div className="git">
+      {state.branch && (own ? <button type="button" className="git-branch" title={state.branch} disabled={!!busy} aria-label={`${t('Branch')}: ${state.branch}`} onClick={() => setAsk({ kind: 'branches' })}><Icon name="git" size={18} /><span>{state.branch}</span><Icon name="chevron" size={16} /></button>
+        : <p className="git-branch" title={state.branch} aria-label={`${t('Branch')}: ${state.branch}`}><Icon name="git" size={18} /><span>{state.branch}</span></p>)}
       <div className="git-head"><h3>{t('Changes')}</h3><Menu className="icon-button" place="right" label={t('More')} items={more}><Icon name="dots" size={18} /></Menu></div>
       {state.no && <p className="git-say error" role="alert">{why(state.no)}</p>}
       {state.changes.length ? (
@@ -207,7 +228,7 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
       {busy === 'up' || busy === 'down' ? <button type="button" className="button plain git-wide" onClick={() => void git.stop()}>{t(busy === 'up' ? 'Uploading…' : 'Getting…')} {t('Cancel')}</button>
         : !own ? null : state.remote === null ? <button type="button" className="button plain git-wide" disabled={blocked || !!busy} onClick={() => setAsk({ kind: 'connect' })}>{t('Connect to GitHub…')}</button> : <>
           {going > 0 && n > 0 && <p className="git-none">{howManySay(going, de)}</p>}
-          <button type="button" className="button plain git-wide" disabled={blocked || !!busy || !n} onClick={() => void upload()}><Icon name="up" size={18} />{n ? (de ? `${many(n, 'Stand', 'Stände')} hochladen` : `Upload ${many(n, 'state', 'states')}`) : t('Everything is uploaded')}</button>
+          <button type="button" className="button plain git-wide" disabled={blocked || !!busy || (!n && !fresh)} onClick={() => void upload()}><Icon name="up" size={18} />{fresh ? t('Upload this branch') : n ? (de ? `${many(n, 'Stand', 'Stände')} hochladen` : `Upload ${many(n, 'state', 'states')}`) : t('Everything is uploaded')}</button>
           <button type="button" className="button plain git-wide" disabled={blocked || !!busy} title={state.remote} onClick={() => void get()}><Icon name="down" size={18} />{state.behind ? (de ? `${many(state.behind, 'neuen Stand', 'neue Stände')} holen` : `Get ${many(state.behind, 'new state', 'new states')}`) : t('Get new states')}</button>
         </>}
       {message}
@@ -223,7 +244,8 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
         {ask?.kind === 'look' && <Suspense><Look project={project} state={state} file={ask.file} onClose={shut} /></Suspense>}
         {ask?.kind === 'past' && <Suspense><Timeline id={id} onOpen={(saved) => setAsk({ kind: 'past', saved })} onClose={shut} /></Suspense>}
         {(ask?.kind === 'state' || ask?.kind === 'past') && ask.saved && <Suspense><Look project={project} state={state} saved={ask.saved} onClose={() => setAsk(ask.kind === 'past' ? { kind: 'past' } : null)} onRestore={onRestore} /></Suspense>}
-        {ask?.kind === 'decide' && <Suspense><Decide news={ask.news} onClose={() => { shut(); setSay({ text: t('Cancelled. Your files are as they were.') }) }} onOk={(answers) => { const { news, notes } = ask; shut(); void take(news, [...answers, ...notes]) }} /></Suspense>}
+        {ask?.kind === 'branches' && <Suspense><Branches project={project} state={state} refresh={refresh} note={note} setNote={setNote} onSay={(text) => setSay({ text })} onWho={() => setAsk({ kind: 'who' })} onMerge={(news, from) => void bring(news, from)} onClose={shut} /></Suspense>}
+        {ask?.kind === 'decide' && <Suspense><Decide news={ask.news} names={ask.from ? [state.branch!, ask.from] : undefined} onClose={() => { shut(); setSay({ text: t('Cancelled. Your files are as they were.') }) }} onOk={(answers) => { const { news, notes, from } = ask; shut(); void take(news, [...answers, ...notes], from) }} /></Suspense>}
         {ask?.kind === 'who' && <Who now={state.who} onClose={shut} onOk={(name, mail) => { shut(); void run('work', async () => { await git.name(id, name, mail); return t('The name counts for this project from now on.') }) }} />}
         {ask?.kind === 'connect' && <Connect onClose={shut} onOk={async (url) => { await git.connect(id, url); await refresh() }} />}
         {ask?.kind === 'off' && (
@@ -231,7 +253,7 @@ export function GitPanel({ project, state, refresh, note, setNote, onRestore }: 
             <p>{t('Blattwerk no longer uses Git for this project. Your files and all saved states stay in the folder, and you can turn it on again at any time.')}</p>
           </Dialog>
         )}
-        {ask?.kind === 'upload' && <First plan={ask.plan} going={going} again={!ask.plan.first} onClose={shut} onOk={() => { const { plan } = ask; shut(); void send(plan) }} />}
+        {ask?.kind === 'upload' && <First plan={ask.plan} going={going} onClose={shut} onOk={() => { const { plan } = ask; shut(); void send(plan) }} />}
       </>, document.body)}
     </div>
   )
@@ -270,17 +292,19 @@ function Connect({ onClose, onOk }: { onClose: () => void; onOk: (url: string) =
 }
 
 /** Everything that goes out the first time. */
-function First({ plan, going, again, onClose, onOk }: { plan: GitUpload; going: number; again: boolean; onClose: () => void; onOk: () => void }) {
-  const t = useT(), { lang } = usePrefs(), all = [...plan.files, ...plan.old], notes = all.includes(COMMENTS), links = all.includes(LINKS)
+function First({ plan, going, onClose, onOk }: { plan: GitUpload; going: number; onClose: () => void; onOk: () => void }) {
+  const t = useT(), { lang } = usePrefs(), known = !plan.first, short = known && plan.fresh, all = short ? plan.news : [...plan.files, ...plan.old], notes = all.includes(COMMENTS), links = all.includes(LINKS)
   return (
-    <Dialog title={t(again ? 'This goes along for the first time' : 'First upload')} onClose={onClose} onSubmit={onOk} actions={<><button type="button" className="button plain" autoFocus onClick={onClose}>{t('Cancel')}</button><button className="button">{t('Upload now')}</button></>}>
+    <Dialog title={t(short ? 'Upload this branch for the first time' : known ? 'This goes along for the first time' : 'First upload')} onClose={onClose} onSubmit={onOk} actions={<><button type="button" className="button plain" autoFocus onClick={onClose}>{t('Cancel')}</button><button className="button">{t('Upload now')}</button></>}>
+      {short && <p className="git-gap">{t('A new branch is made on GitHub. The other branches there do not change.')}</p>}
       <dl className="git-first">
         <dt>{t('Goes to')}</dt><dd>{plan.to}</dd>
-        <dt>{t('Name and e-mail in the states')}</dt><dd>{plan.who.map((x) => <span key={x}>{x}</span>)}</dd>
+        {plan.fresh && <><dt>{t('Name of the branch')}</dt><dd>{plan.branch}</dd><dt>{t('New states')}</dt><dd>{plan.count}</dd></>}
+        {plan.who.length > 0 && <><dt>{t('Name and e-mail in the states')}</dt><dd>{plan.who.map((x) => <span key={x}>{x}</span>)}</dd></>}
         {notes && <><dt>{t('Comments')}{going > 0 && ` (${going})`}</dt><dd>{lang === 'de' ? 'Wer das Projekt auf GitHub sehen darf, kann sie lesen. Auch gelöschte bleiben in früheren Ständen stehen.' : 'Whoever may see the project on GitHub can read them. Deleted ones stay in earlier states, too.'}</dd></>}
         {links && <><dt>{t('Marks of Zotero')}</dt><dd>{t('A small file says which sources come from Zotero: the marks of the entries and the values that were taken. No files, notes or tags. Whoever may see the project on GitHub can read it.')}</dd></>}
-        <dt>{t('Files')} ({plan.files.length})</dt><dd className="git-list" tabIndex={0}>{plan.files.map((x) => <span key={x}>{nameOf(t, x)}</span>)}</dd>
-        {plan.old.length > 0 && <><dt>{t('Only in earlier states, but sent along')} ({plan.old.length})</dt><dd className="git-list" tabIndex={0}>{plan.old.map((x) => <span key={x}>{nameOf(t, x)}</span>)}</dd></>}
+        {!short && <><dt>{t('Files')} ({plan.files.length})</dt><dd className="git-list" tabIndex={0}>{plan.files.map((x) => <span key={x}>{nameOf(t, x)}</span>)}</dd>
+        {plan.old.length > 0 && <><dt>{t('Only in earlier states, but sent along')} ({plan.old.length})</dt><dd className="git-list" tabIndex={0}>{plan.old.map((x) => <span key={x}>{nameOf(t, x)}</span>)}</dd></>}</>}
       </dl>
       <p>{t('Whoever may see the project on GitHub sees all of this.')}{plan.signs && ` ${t('Your Git asks for signed states. Those from Blattwerk are not signed.')}`}</p>
     </Dialog>

@@ -93,6 +93,8 @@ async function git<T>(name: string, args = {}): Promise<T> {
   if ('no' in got) throw got.no
   return got.ok
 }
+/** What changes files as well. If the current text could not be kept first, nothing has happened. */
+const moved = async (name: string, args: object): Promise<Placed> => { const got = await call<[Told, { no?: GitNo }]>(`git_${name}`, { ...args }).catch(() => null); return got ? { ...await take(got[0]), git: got[1].no } : { patch: diff(data, data), git: { kind: 'history' } } }
 const on = <T,>(name: string, run: (x: T) => void) => { const f = (e: Event) => run((e as CustomEvent<T>).detail); addEventListener(`blattwerk-${name}`, f); return () => removeEventListener(`blattwerk-${name}`, f) }
 /** On Linux the menu bar hears its keys itself, unless the new interface has taken its place. */
 let barless = false
@@ -158,10 +160,14 @@ const bridge: Bridge = {
     plan: (id) => git('plan', { id }),
     upload: (id, head) => git('upload', { id, head }),
     fetch: (id) => git('fetch', { id }),
-    take: async (id, token, answers, note) => {
-      const got = await call<[Told, { no?: GitNo }]>('git_take', { id, token, answers, note }).catch(() => null)
-      return got ? { ...await take(got[0]), git: got[1].no } : { patch: diff(data, data), git: { kind: 'history' } }
-    },
+    take: (id, token, answers, note, other) => moved('take', { id, other: other ?? null, token, answers, note }),
+    switch: (id, name, far) => moved('switch', { id, name, far }),
+    branches: (id, look) => git('branches', { id, look }),
+    begin: (id, name) => git('begin', { id, name }),
+    rename: (id, from, to) => git('rename', { id, from, to }),
+    lost: (id, name) => git('lost', { id, name }),
+    drop: (id, name, state) => git('drop', { id, name, state }),
+    compare: (id, other) => git('compare', { id, other }),
     stop: () => call('git_stop'),
   },
   formattable: (on) => call('formattable', { on }),

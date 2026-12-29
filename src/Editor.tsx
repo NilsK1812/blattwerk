@@ -2,7 +2,7 @@ import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState,
 import { CaretLeftIcon, CaretRightIcon, CheckCircleIcon, CodeIcon, FileIcon, FileTextIcon, FolderIcon, ImageIcon, ListBulletsIcon, XIcon } from '@phosphor-icons/react'
 import 'katex/dist/katex.min.css'
 import './paper.css'
-import { getData, mainFile, update, patchProjects, settled, useData, useNew, usePending, usePrefs, type FileEntry, type Project } from './store'
+import { getData, mainFile, update, patchProjects, settled, turnOf, useTurn, useData, useNew, usePending, usePrefs, type FileEntry, type Project } from './store'
 import { useT } from './i18n'
 import { AskDialog, Dialog, Icon, Leaf, Menu, useMedia, type Item } from './ui'
 import { About, appMenus, LanguageSetting, LookSetting, StorageWarning, ThemeSwitch } from './Shell'
@@ -98,6 +98,9 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const preview = useRef<PreviewApi>(null)
   useEffect(() => { try { localStorage.setItem(KEEP, JSON.stringify(dims)) } catch { /* the layout is then simply not remembered */ } }, [dims])
 
+  // In another branch no step leads back to a text of the one before.
+  const turn = useTurn(project.id), turned = useRef(turn)
+  if (turned.current !== turn) { turned.current = turn; traces.delete(project.id) }
   if (!traces.has(project.id)) traces.set(project.id, new Map())
   const past = traces.get(project.id)!
   const trace = (name: string) => { if (!past.has(name)) past.set(name, {}); return past.get(name)! }
@@ -130,9 +133,9 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const latest = () => { const all = getData().projects.find((p) => p.id === project.id)?.files ?? []; return { files: all, main: rootOf(all, place.current)?.name ?? '' } }
   const once = async () => {
     await settled()
-    const from = latest()
+    const from = latest(), then = turnOf(project.id)
     const got = await mac!.compile(project.id, from.main).catch(() => ({ state: 'failed' as const, notes: [{ file: from.main, line: 0, kind: from.main ? 'start' as const : 'nomain' as const, raw: '', error: true }], built: undefined }))
-    if (got.state === 'cancelled') return got.state
+    if (got.state === 'cancelled' || then !== turnOf(project.id)) return 'cancelled' as const
     setFound(got.notes)
     if (got.built) { forget(project.id); setMade(got.built); madeOf.current = from }
     return got.state
@@ -148,7 +151,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
         let state = await once()
         while (mine.again && mine.live) { mine.again = false; state = await once() }
         return state
-      } finally { if (job.current === mine) job.current = null; setStep(null) }
+      } finally { if (job.current === mine) { job.current = null; setStep(null) } }
     })()
     return mine.run
   }
@@ -199,15 +202,30 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   useEffect(() => {
     if (!mac) return
     const off = mac.onStep((id, s) => { if (id === project.id && job.current) setStep(s) })
-    void (async () => {
-      await settled()
-      const from = latest(), last = await mac.lastPdf(project.id, from.main).catch(() => null)
-      if (last) { setMade((m) => m ?? last); if (last.fresh) madeOf.current ??= from }
-      if (!last?.fresh && real && !pdf && !left.current) void make()
-    })()
+    void wake(true)
     return () => { off(); left.current = true; if (job.current) { job.current.live = false; stop() } }
   }, [])
   const left = useRef(false)
+  /** Shows the last PDF, or makes a new one. `old`: one that no longer fits is better than none. */
+  const wake = async (old: boolean) => {
+    await settled()
+    const from = latest(), then = turnOf(project.id), last = await mac!.lastPdf(project.id, from.main).catch(() => null)
+    if (then !== turnOf(project.id)) return
+    if (last && (old || last.fresh)) { setMade((m) => m ?? last); if (last.fresh) madeOf.current ??= from }
+    if (!last?.fresh && real && !(old && pdf) && !left.current) void make()
+  }
+  const settledIn = useRef(turn)
+  useEffect(() => {
+    if (settledIn.current === turn) return
+    settledIn.current = turn
+    // Nothing of the branch before is current any more: what LaTeX is doing, its PDF, and open files that do not exist here.
+    if (job.current) { job.current.live = false; stop(); job.current = null }
+    setStep(null); setMade(null); setFound([]); setShowNotes(false); setSaid(null); setBared(''); madeOf.current = null
+    const now = latest().files, has = (n: string) => now.some((f) => f.name === n), next = has(current) ? current : tabs.find(has) ?? mainFile(now)?.name ?? papers(now)[0]?.name ?? ''
+    place.current = next
+    setTabs((all) => [...new Set([...all.filter(has), next])]); setCurrent(next); setBuilt({ files: now, current: next })
+    void wake(false)
+  }, [turn])
   const all: Note[] = useMemo(() => (real ? found.map((n) => ({ file: n.file, line: n.line, msg: explain(n, lang === 'de'), error: n.error, raw: n.raw })) : result.notes), [real, found, result, lang])
   const here = useMemo<Here | null>(() => {
     if (!fresh || !spot.from || !file) return null
@@ -314,6 +332,9 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const check = useMemo<Check | null>(() => wanted && { lang: wanted, files: () => files.current, t, accept: grammar.accept, onReport: grammar.setReport, onIgnore: grammar.ignore, onWord: grammar.addWord, onOff: grammar.turnOff }, [wanted, grammar.set, project.id, lang])
   const openGrammar = () => { if (small) setAsk({ kind: 'grammar' }); else setSide('grammar') }
   const git = useGit(project), changed = git.state?.on ? git.state.changes.length : 0
+  // What was begun and not saved is shown again, as soon as it is known to which branch it belongs.
+  const known = !!git.state
+  useEffect(() => { if (known && draftsOf(project.id).length) setSide((s) => (s === 'files' ? 'comments' : s)) }, [known])
   const openGit = () => { if (small) setAsk({ kind: 'git' }); else setSide('git') }
   // ---- Comments
   const remarks = useComments(project)
@@ -596,7 +617,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
           {table && <Sources key={`table ${file.name}`} files={project.files} library={library} name={file.name} onOpen={(entry, before) => setAsk({ kind: 'source', file: file.name, entry, before })} onNew={() => setAsk({ kind: 'source', file: file.name, entry: null, before: [] })} onAdd={mac && (() => setAsk({ kind: 'lookup' }))} onZotero={(kind) => setAsk({ kind, file: file.name })}
             onText={(line) => goto(file.name, line)} onUndo={() => code.current?.undo()} onRedo={() => code.current?.redo()} />}
           {file && !file.data
-            ? <CodeArea hidden={table} key={file.name} value={file.content} name={file.name} trace={trace(file.name)} notes={notes} jump={jump} label={file.name} api={code} grammar={check} look={fresh ? 'new' : 'classic'} onPlace={setSpot} onPictures={pictures} around={() => ({ files: files.current, library, name: file.name, root: rootOf(files.current, file.name)?.name, t })} onCompile={() => void compile()}
+            ? <CodeArea hidden={table} key={`${turn}/${file.name}`} value={file.content} name={file.name} trace={trace(file.name)} notes={notes} jump={jump} label={file.name} api={code} grammar={check} look={fresh ? 'new' : 'classic'} onPlace={setSpot} onPictures={pictures} around={() => ({ files: files.current, library, name: file.name, root: rootOf(files.current, file.name)?.name, t })} onCompile={() => void compile()}
                 marks={marks} onComment={comment} onMark={(ids) => { setBare(false); if (!ids.includes(remarks.on)) remarks.setOn(ids[0] ?? '') }}
                 onChange={(content) => { setSaid(null); setFiles((all) => all.map((f) => (f.name === file.name ? { ...f, content } : f))) }} />
             : <div className="binary">{file?.data?.startsWith('data:image/') ? <img src={file.data} alt={file.name} /> : <p>{t(file ? 'This file can’t be edited as text.' : 'Pick a file on the left to write.')}</p>}</div>}

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 
 const { outputFiles: [{ text }] } = await build({ stdin: { contents: "export * from './remarks'; export { diff, apply, follow } from './sync'", resolveDir: fileURLToPath(new URL('../src', import.meta.url)) }, bundle: true, format: 'esm', write: false, logLevel: 'error' })
-const { draftsOf, forgetDrafts, keepDrafts, COMMENTS, addMissing, anchor, apply, carry, commentsIn, diff, drafts, find, follow, forgetPlace, fresher, merge, mergeFiles, papers, place, read, readable, samePapers, tell, write } = await import(`data:text/javascript,${encodeURIComponent(text)}`)
+const { draftsOf, forgetDrafts, keepDrafts, renaming, standOn, waiting, COMMENTS, addMissing, anchor, apply, carry, commentsIn, diff, drafts, find, follow, forgetPlace, fresher, merge, mergeFiles, papers, place, read, readable, samePapers, tell, write } = await import(`data:text/javascript,${encodeURIComponent(text)}`)
 
 const base = '\\section{Einleitung}\nKräuter wachsen auch auf wenig Platz. Dieser Text vergleicht drei Sorten.\n\n\\section{Gießen}\nDie Wassermenge hängt von der Topfgröße ab.\nGieße sie jeden Morgen.\n'
 let n = 0
@@ -106,7 +106,22 @@ drafts.set('p', [{ c: { ...d, text: 'halb' }, fresh: true }]); to([tex(base)], '
   // What is damaged is left out, and does no harm
   kept.set('blattwerk-draft p/kaputt', '{'); kept.set('blattwerk-draft p/fremd', '{"c":{"id":"../x"}}'); drafts.clear(); assert.equal(draftsOf('p').length, 1)
   full = true; assert(!keepDrafts('p', [{ ...x, c: { ...x.c, text: 'mehr' } }]), 'it says so when nothing can be kept'); full = false
-  keepDrafts('p', []); drafts.clear(); assert.deepEqual(draftsOf('p'), []); keepDrafts('p', [x]); forgetDrafts(['p']); drafts.clear(); assert.deepEqual(draftsOf('p'), []); delete globalThis.localStorage
+  keepDrafts('p', []); drafts.clear(); assert.deepEqual(draftsOf('p'), []); keepDrafts('p', [x]); forgetDrafts(['p']); drafts.clear(); assert.deepEqual(draftsOf('p'), [])
+  // Each branch has its own. They wait there, also over a start, and never show up in another one.
+  const z = { c: { ...x.c, id: 'zwei', text: 'winter' }, fresh: true }, ids = () => draftsOf('p').map((d) => d.c.id).sort(), all = ['main', 'winter/ä'], again = () => { drafts.clear(); standOn('p', null, null) }
+  keepDrafts('p', [x]); assert(!standOn('p', 'main', all), 'the first look is no change'); assert.deepEqual(ids(), [x.c.id], 'from before Git, or from version 1.0.0')
+  assert(standOn('p', 'winter/ä', null)); assert.deepEqual(ids(), []); keepDrafts('p', [z]); to([tex(base)], 'x' + base); assert.equal(waiting('p', 'main'), 1)
+  again(); assert.deepEqual(ids(), [], 'as long as the branch is not known, none is shown'); standOn('p', 'main', all); assert.deepEqual(ids(), [x.c.id]); assert.equal(waiting('p', 'winter/ä'), 1)
+  // Renamed, also when the app ended just afterwards; another one of that name has nothing of it
+  renaming('p', 'winter/ä', 'kalt'); drafts.clear(); standOn('p', 'main', ['main', 'winter/ä']); assert.equal(waiting('p', 'winter/ä'), 1, 'not renamed yet'); standOn('p', 'main', ['main', 'kalt']); assert.deepEqual([waiting('p', 'kalt'), waiting('p', 'winter/ä'), ids().length], [1, 0, 1])
+  renaming('p', 'main', 'haupt'); assert(!standOn('p', 'haupt', ['haupt', 'kalt']), 'the same branch under a new name'); assert.deepEqual(ids(), [x.c.id])
+  // Begun here: they come along like everything that is not saved
+  assert(!standOn('p', 'neu', null, true)); assert.deepEqual([ids(), waiting('p', 'haupt')], [[x.c.id], 0])
+  // Deleted, by whomever: they come to where the person is. And nothing is lost when Git goes
+  standOn('p', 'neu', ['neu', 'haupt']); assert.deepEqual(ids(), [x.c.id, 'zwei'].sort()); again(); standOn('p', null, []); assert.deepEqual(ids(), [x.c.id, 'zwei'].sort())
+  // Where nothing can be written, they stay at least until the end
+  standOn('p', 'neu', ['neu']); full = true; keepDrafts('p', [z]); standOn('p', 'haupt', null); assert.deepEqual(ids(), []); standOn('p', 'neu', null); assert.deepEqual(ids(), ['zwei']); full = false
+  forgetDrafts(['p']); drafts.clear(); assert.deepEqual(ids(), []); assert.equal([...kept.keys()].filter((k) => k.startsWith('blattwerk-draft')).length, 0); delete globalThis.localStorage
 }
 drafts.clear(); const big = Array.from({ length: 12000 }, (_, i) => `Zeile ${i} mit etwas Text über Kräuter auf dem Balkon.\n`).join(''), many = Array.from({ length: 200 }, (_, i) => on(big, `Zeile ${i * 60 + 7} mit`)); let h = set([tex(big)], many)
 const t = performance.now(); for (let i = 0; i < 20; i++) h = to(h, 'x' + h[0].content); const took = (performance.now() - t) / 20

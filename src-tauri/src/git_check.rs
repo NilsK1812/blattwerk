@@ -41,7 +41,7 @@ impl Bench {
     fn head(&self) -> String { self.plain(&self.dir, &["rev-parse", "HEAD"]) }
     fn names(&self) -> Vec<(String, &'static str)> { let s = self.show(); assert_eq!(s.no, None); s.changes.into_iter().map(|c| (c.name, c.state)).collect() }
     fn fetch(&self) -> Done<News> { self.git.fetch(&self.id, &self.disk, &self.dir) }
-    fn take(&self, n: &News, answers: &[(&str, &str, &str)]) -> Done { self.git.take(&self.id, &self.disk, &n.token, answers.iter().map(|(n, p, t)| Answer { name: n.to_string(), pick: p.to_string(), text: t.to_string() }).collect(), "Geholt") }
+    fn take(&self, n: &News, answers: &[(&str, &str, &str)]) -> Done { self.git.take(&self.id, &self.disk, None, &n.token, answers.iter().map(|(n, p, t)| Answer { name: n.to_string(), pick: p.to_string(), text: t.to_string() }).collect(), "Geholt") }
     fn upload(&self) -> Done { let p = self.git.upload_plan(&self.dir)?; self.git.upload(&self.dir, &p.head) }
     /// A place that stands for GitHub, connected, and the folder of someone else who works there as well.
     fn shared(&self, files: &[(&str, &str)]) -> PathBuf {
@@ -635,7 +635,7 @@ fn words_of_git() {
 /// The page has words for everything that can go wrong here.
 #[test]
 fn nothing_goes_wrong_without_words() {
-    let (own, page) = (include_str!("git.rs"), include_str!("../../src/Git.tsx").split("const WHY").nth(1).unwrap().split("const LEFT").next().unwrap());
+    let (own, page) = (concat!(include_str!("git.rs"), include_str!("git_branch.rs")), include_str!("../../src/Git.tsx").split("const WHY").nth(1).unwrap().split("const LEFT").next().unwrap());
     let kinds: std::collections::BTreeSet<&str> = ["no(\"", "about(\"", "kind: \""].iter().flat_map(|x| own.split(x).skip(1)).chain(own.split("fn reason").nth(1).unwrap().split(") { \"").skip(1)).map(|x| x.split('"').next().unwrap()).filter(|x| !["crash", "other"].contains(x)).chain(["away", "denied", "full"]).collect();
     assert!(kinds.len() > 30, "{kinds:?}");
     for k in kinds { assert!(page.contains(&format!("\n  {k}: [")), "{k}") }
@@ -694,4 +694,290 @@ fn thousands_of_states() {
     let f = b.git.past(&b.dir, p.ends.clone(), 200, "main.TEX").unwrap();
     assert_eq!((f.all, f.states.len(), f.states[0].saved.name.as_str(), f.states[0].files[0].name.as_str()), (2500, 200, "Stand 4598", "main.tex"));
     println!("three pages of 5000 states: {:?}", began.elapsed());
+}
+
+// ---- Branches
+fn copy(from: &Path, to: &Path) { fs::create_dir_all(to).unwrap(); for x in fs::read_dir(from).unwrap().flatten() { let to = to.join(x.file_name()); if x.file_type().unwrap().is_dir() { copy(&x.path(), &to) } else { fs::copy(x.path(), to).unwrap(); } } }
+impl Bench {
+    /// The same project and the same stand-in for GitHub once more, at another place.
+    fn twin(&self) -> Bench {
+        let b = bench();
+        copy(&self.dir, &b.dir); copy(&self.top.join("fern & weit.git"), &b.top.join("fern & weit.git"));
+        b.plain(&b.dir, &["remote", "set-url", "origin", b.top.join("fern & weit.git").to_str().unwrap()]);
+        fs::create_dir_all(&b.git.own).unwrap(); b.disk.lock().unwrap().scan();
+        b
+    }
+    fn begin(&self, name: &str) -> Done { self.git.begin_branch(&self.id, &self.disk, name) }
+    fn go(&self, name: &str) -> Done { self.git.switch(&self.id, &self.disk, name, false) }
+    fn get(&self, name: &str) -> Done { self.git.switch(&self.id, &self.disk, name, true) }
+    fn rename(&self, from: &str, to: &str) -> Done { self.git.rename_branch(&self.id, &self.disk, from, to) }
+    fn lost(&self, name: &str) -> Done<branch::Lost> { self.git.lost(&self.dir, name) }
+    fn drop(&self, name: &str) -> Done { let l = self.lost(name)?; self.git.drop_branch(&self.id, &self.disk, name, &l.id) }
+    fn merge(&self, from: &str, answers: &[(&str, &str, &str)]) -> Done { let n = self.git.compare(&self.id, &self.disk, from)?; self.git.take(&self.id, &self.disk, Some(from), &n.token, answers.iter().map(|(n, p, t)| Answer { name: n.to_string(), pick: p.to_string(), text: t.to_string() }).collect(), "Übernommen") }
+    fn list(&self, look: bool) -> branch::Branches { self.git.branches(&self.dir, look).unwrap() }
+    fn far(&self, look: bool) -> Option<Vec<String>> { self.list(look).far.map(|x| x.into_iter().map(|b| b.name).collect()) }
+    fn on_it(&self) -> String { self.show().branch.unwrap() }
+    fn files(&self) -> Vec<String> { let mut x: Vec<String> = fs::read_dir(&self.dir).unwrap().flatten().map(|x| x.file_name().to_string_lossy().into_owned()).filter(|x| x != ".git").collect(); x.sort(); x }
+    fn clean(&self) { assert_eq!((self.names(), self.plain(&self.dir, &["status", "--porcelain"]).as_str(), self.rest()), (vec![], "", 0)) }
+    fn state(&self, name: &str, x: &str) { self.write(name, x); self.save(&format!("{name}: {}", x.trim())).unwrap() }
+    /// All branches with their states, where the folder is, and what the settings say about each.
+    fn refs(&self) -> String { format!("{}\n{}\n{}", self.plain(&self.dir, &["for-each-ref", "refs/heads"]), self.plain(&self.dir, &["symbolic-ref", "HEAD"]), read(self.dir.join(".git/config")).lines().skip_while(|x| !x.starts_with("[branch")).collect::<Vec<_>>().join("\n")) }
+}
+#[test]
+fn branches_begin_and_change_places() {
+    let b = bench();
+    b.on(); b.write("main.tex", "eins\n");
+    assert_eq!(kind(b.begin("winter")).0, "first");
+    b.save("Anfang").unwrap(); b.state("nur main.tex", "m\n");
+    // What is not saved yet comes along, and nothing on the disk changes.
+    b.write("main.tex", "zwei\n"); b.write("neu.tex", "n\n");
+    b.begin("winter").unwrap();
+    assert_eq!((b.on_it().as_str(), b.names().len(), read(b.dir.join("main.tex"))), ("winter", 2, "zwei\n".into()));
+    assert_eq!(kind(b.go("main")).0, "unsaved");
+    b.save("Winter").unwrap(); fs::remove_file(b.dir.join("nur main.tex")).unwrap(); b.save("Weg").unwrap();
+    b.go("main").unwrap(); b.clean();
+    assert_eq!((b.files(), read(b.dir.join("main.tex"))), (vec!["main.tex".into(), "nur main.tex".into()], "eins\n".into()));
+    let l = b.list(false);
+    assert_eq!((l.all.iter().map(|x| (x.name.as_str(), x.now, x.more)).collect::<Vec<_>>(), l.far.is_none(), l.remote), (vec![("main", true, 0), ("winter", false, 2)], true, false));
+    b.go("winter").unwrap(); b.clean();
+    assert_eq!(b.files(), ["main.tex", "neu.tex"]);
+    // What goes lies safely in a state, so the trash stays empty.
+    assert_eq!(fs::read_dir(b.top.join("bin")).unwrap().count(), 0);
+    for (name, why) in [("", "name"), ("a b", "name"), ("-x", "name"), ("a..b", "name"), ("x.lock", "name"), ("CON", "name"), ("teil/aux.x", "name"), ("ende.", "name"), ("HEAD", "name"), ("@", "name"), ("a\nb", "name"), ("main", "taken"), ("Winter", "taken"), ("winter/kapitel", "taken")] { assert_eq!(kind(b.begin(name)).0, why, "{name}"); if name != "main" { assert_eq!(kind(b.rename("winter", name)).0, why, "{name}") } }
+    b.begin("Größe/ü").unwrap(); assert_eq!(b.on_it(), "Größe/ü");
+    assert_eq!(kind(b.go("gibt es nicht")).0, "gone");
+    // Another program may be in the middle of something, or the folder shows an earlier state.
+    b.plain(&b.dir, &["checkout", "-q", "--detach"]); assert_eq!((kind(b.go("main")).0, kind(b.begin("x")).0, b.show().branch), ("branch", "branch", None));
+}
+/// Each check that guards getting new states guards switching as well.
+#[test]
+fn nothing_strange_comes_with_a_branch() {
+    let b = bench();
+    b.on(); b.write("main.tex", "x\n"); b.save("Anfang").unwrap();
+    let (start, blob) = (b.head(), b.plain(&b.dir, &["rev-parse", "HEAD:main.tex"]));
+    let lfs = { b.write("lfs", "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1\n"); let x = b.plain(&b.dir, &["hash-object", "-w", "lfs"]); fs::remove_file(b.dir.join("lfs")).unwrap(); x };
+    let crypt = { b.write("a", "*.tex filter=geheim\n"); let x = b.plain(&b.dir, &["hash-object", "-w", "a"]); fs::remove_file(b.dir.join("a")).unwrap(); x };
+    let mut all = vec![(format!("100644 blob {blob}\t.git\n"), "names"), (format!("120000 blob {blob}\tlink\n"), "link"), (format!("160000 commit {start}\tmodul\n"), "link"), (format!("100644 blob {lfs}\tbild.png\n"), "filter"), (format!("100644 blob {crypt}\t.gitattributes\n100644 blob {blob}\tneu.tex\n"), "filter")];
+    if MAC || WIN { all.push((format!("100644 blob {blob}\tNeu.tex\n100644 blob {blob}\tneu.tex\n"), "names")) }
+    for (i, (tree, want)) in all.into_iter().enumerate() {
+        let list = b.top.join("list"); fs::write(&list, tree).unwrap();
+        let out = Command::new(b.git.program().unwrap()).args(["mktree", "--missing"]).current_dir(&b.dir).stdin(fs::File::open(&list).unwrap()).output().unwrap();
+        let state = b.plain(&b.dir, &["commit-tree", String::from_utf8(out.stdout).unwrap().trim(), "-p", &start, "-m", "x"]);
+        b.plain(&b.dir, &["update-ref", &format!("refs/heads/z{i}"), &state]);
+        let before = b.all();
+        assert_eq!((kind(b.go(&format!("z{i}"))).0, kind(b.git.compare(&b.id, &b.disk, &format!("z{i}"))).0), (want, want), "z{i}");
+        assert_eq!((b.all(), b.on_it().as_str()), (before, "main"));
+    }
+    // A file no state holds is in the way: ignored ones and those that belong to a program.
+    b.begin("winter").unwrap(); b.write("main.pdf", "\0alt"); b.plain(&b.dir, &["add", "-f", "main.pdf"]); b.plain(&b.dir, &["commit", "-qm", "PDF"]);
+    b.go("main").unwrap(); b.write("main.pdf", "\0meins");
+    assert_eq!((kind(b.go("winter")), read(b.dir.join("main.pdf")), b.on_it().as_str()), (("inway", "main.pdf".into()), "\0meins".into(), "main"));
+    b.write("main.pdf", "\0alt"); b.go("winter").unwrap(); b.clean();
+}
+/// Lines that end as on Windows, also in a file that was gone in between, and a name that only changes its case.
+#[test]
+fn line_ends_and_names_survive_switching() {
+    let b = bench();
+    b.on(); b.plain(&b.dir, &["config", "core.autocrlf", "true"]);
+    b.write("main.tex", "a\r\nb\r\n"); b.save("Anfang").unwrap();
+    b.begin("winter").unwrap(); b.write("winter.tex", "w\r\nx\r\n"); b.write("main.tex", "a\r\nb\r\nc\r\n"); b.save("Winter").unwrap();
+    assert_eq!(b.plain(&b.dir, &["show", "HEAD:winter.tex"]), "w\nx");
+    b.go("main").unwrap(); b.clean(); assert_eq!((b.files().len(), read(b.dir.join("main.tex"))), (1, "a\r\nb\r\n".into()));
+    b.go("winter").unwrap(); b.clean(); assert_eq!((read(b.dir.join("winter.tex")), read(b.dir.join("main.tex"))), ("w\r\nx\r\n".into(), "a\r\nb\r\nc\r\n".into()));
+    b.plain(&b.dir, &["mv", "winter.tex", "x"]); b.plain(&b.dir, &["mv", "x", "Winter.tex"]); b.plain(&b.dir, &["commit", "-qm", "Groß"]);
+    b.begin("dritter").unwrap(); b.plain(&b.dir, &["branch", "alt", "HEAD~1"]);
+    b.go("alt").unwrap(); b.clean(); assert_eq!(read(b.dir.join("winter.tex")), "w\r\nx\r\n");
+    b.go("dritter").unwrap(); b.clean(); assert_eq!(read(b.dir.join("Winter.tex")), "w\r\nx\r\n");
+}
+/// Comments are announced when they go to GitHub for the first time, in whichever branch, and not again for each new branch.
+#[test]
+fn files_of_the_app_are_new_there_only_once() {
+    use crate::place::{COMMENTS, LINKS};
+    let b = bench();
+    b.shared(&[("main.tex", "x\n")]);
+    let plan = || { let p = b.git.upload_plan(&b.dir).unwrap(); (p.branch, p.fresh, p.count, p.news) };
+    b.state(COMMENTS, "eins\n"); assert_eq!(plan(), ("main".into(), false, 1, vec![COMMENTS.to_string()]));
+    b.begin("winter").unwrap(); b.state("w.tex", "w\n"); assert_eq!(plan(), ("winter".into(), true, 2, vec![COMMENTS.to_string()])); b.upload().unwrap();
+    b.go("main").unwrap(); b.state(COMMENTS, "zwei\n"); assert_eq!(plan(), ("main".into(), false, 2, vec![]));
+    b.begin("neu").unwrap(); b.state(LINKS, "x\n"); assert_eq!(plan(), ("neu".into(), true, 2, vec![LINKS.to_string()]));
+}
+/// A name that only changes upper and lower case is one file on most disks. The new state must not hold both.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn only_the_case_of_a_name_changes() {
+    let b = bench();
+    let other = b.shared(&[("main.tex", "a\nb\nc\n"), ("x.tex", "x\n")]);
+    let held = || { b.clean(); b.plain(&b.dir, &["ls-tree", "--name-only", "HEAD"]) };
+    let far = |text: &str| { b.plain(&other, &["mv", "main.tex", "t"]); b.plain(&other, &["mv", "t", "Main.tex"]); put(other.join("Main.tex"), text); b.plain(&other, &["commit", "-qam", "Groß"]); b.plain(&other, &["push", "-q"]); };
+    far("a\nb\nC\n"); b.state("x.tex", "mein\n");
+    // Another branch here with the same, once with an own text and once without
+    b.begin("eigen").unwrap(); b.state("main.tex", "A\nb\nc\n"); b.go("main").unwrap();
+    let n = b.fetch().unwrap(); assert_eq!((n.asks.len(), n.files.iter().map(|x| (x.name.as_str(), x.state)).collect::<Vec<_>>()), (0, vec![("Main.tex", "changed")]));
+    b.take(&n, &[]).unwrap(); assert_eq!((held().as_str(), read(b.dir.join("Main.tex")).as_str()), ("Main.tex\nx.tex", "a\nb\nC\n"));
+    b.go("eigen").unwrap(); let n = b.git.compare(&b.id, &b.disk, "main").unwrap(); assert_eq!(n.asks.len(), 1); assert_eq!(n.asks[0].base.as_ref().unwrap().content, "a\nb\nc\n");
+    b.merge("main", &[("Main.tex", "text", "A\nb\nC\n")]).unwrap(); assert_eq!((held().as_str(), read(b.dir.join("Main.tex")).as_str()), ("Main.tex\nx.tex", "A\nb\nC\n"));
+}
+/// The name stays on GitHub after renaming and after deleting. No new branch may be taken for the old one.
+#[test]
+fn the_same_name_on_github() {
+    let b = bench();
+    let other = b.shared(&[("main.tex", "x\n")]);
+    let far = b.top.join("fern & weit.git");
+    let there = |n: &str| b.plain(&far, &["for-each-ref", "--format=%(objectname)", &format!("refs/heads/{n}")]);
+    b.begin("winter").unwrap();
+    // Nothing of the branch it was begun from is taken over, whatever Git would do.
+    assert_eq!((b.show().there, b.show().ahead, kind(b.fetch()).0), (None, 0, "unsent"));
+    b.state("main.tex", "winter\n");
+    let p = b.git.upload_plan(&b.dir).unwrap();
+    assert_eq!((p.first, p.fresh, p.count, p.branch.as_str(), b.show().ahead, b.show().near), (false, true, 1, "winter", 1, Some(there("main"))));
+    b.upload().unwrap();
+    let (winter, main) = (b.head(), there("main"));
+    assert_eq!((there("winter"), b.show().there, b.show().ahead), (winter.clone(), Some(winter.clone()), 0));
+    // Renamed: it goes on being sent to the old name, and that one is taken.
+    b.rename("winter", "kalt").unwrap();
+    assert_eq!((b.on_it().as_str(), b.show().there), ("kalt", Some(winter.clone())));
+    for n in ["winter", "Winter", "winter/a"] { assert_eq!(kind(b.begin(n)), ("known", "winter".into())) }
+    assert_eq!(kind(b.rename("main", "winter")).0, "known");
+    b.state("main.tex", "kalt\n"); b.upload().unwrap();
+    assert_eq!((there("winter"), there("kalt"), there("main")), (b.head(), "".into(), main.clone()));
+    // Even if what is known about GitHub got lost.
+    b.plain(&b.dir, &["update-ref", "-d", "refs/remotes/origin/winter"]);
+    assert_eq!(kind(b.begin("winter")), ("known", "winter".into()));
+    b.git.branches(&b.dir, true).unwrap();
+    // Its own name it can have back.
+    b.rename("kalt", "winter").unwrap(); b.go("main").unwrap();
+    // Deleted here: the name is still taken.
+    b.drop("winter").unwrap();
+    assert_eq!((kind(b.begin("winter")).0, there("winter").is_empty(), b.far(true)), ("known", false, Some(vec!["winter".into()])));
+    // Gone over there as well: after looking the name is free, and the new branch begins with nothing of the old one.
+    b.plain(&far, &["update-ref", "-d", "refs/heads/winter"]);
+    assert_eq!(kind(b.begin("winter")).0, "known");
+    assert_eq!(b.far(true), Some(vec![]));
+    b.begin("winter").unwrap(); b.state("main.tex", "neu\n");
+    // In the meantime someone else has used it. Nothing goes out, and nothing of theirs comes in by itself.
+    b.plain(&other, &["checkout", "-qb", "winter"]); put(other.join("ben.tex"), "ben\n"); b.plain(&other, &["add", "-A"]); b.plain(&other, &["commit", "-qm", "Ben"]); b.plain(&other, &["push", "-q", "origin", "winter"]);
+    let bens = there("winter");
+    assert_eq!((kind(b.upload()), there("winter")), (("there", "winter".into()), bens.clone()));
+    assert_eq!((b.show().there, b.show().behind, kind(b.fetch()).0, kind(b.get("winter")).0), (None, 0, "unsent", "taken"));
+    b.rename("winter", "winter-2").unwrap(); b.upload().unwrap();
+    assert_eq!((there("winter"), there("winter-2")), (bens, b.head()));
+    // A branch made elsewhere, for which Git has written down where main goes.
+    b.plain(&b.dir, &["branch", "--track", "fremd", "origin/main"]); b.go("fremd").unwrap(); b.state("main.tex", "fremd\n"); b.upload().unwrap();
+    assert_eq!((there("main"), there("fremd")), (main, b.head()));
+}
+#[test]
+fn branches_only_on_github() {
+    let b = bench();
+    let other = b.shared(&[("main.tex", "x\n"), ("weg.tex", "x\n")]);
+    let push = |name: &str| { b.plain(&other, &["checkout", "-qb", name, "origin/main"]); put(other.join("ben.tex"), format!("{name}\n")); fs::remove_file(other.join("weg.tex")).unwrap(); b.plain(&other, &["add", "-A"]); b.plain(&other, &["commit", "-qm", name]); b.plain(&other, &["push", "-q", "origin", name]); };
+    push("quellen"); push("bald-weg");
+    // Only after a look, and never what is gone there.
+    assert_eq!((b.far(false), b.far(true), b.far(false)), (None, Some(vec!["bald-weg".into(), "quellen".into()]), Some(vec!["bald-weg".into(), "quellen".into()])));
+    b.plain(&other, &["push", "-q", "origin", ":bald-weg"]);
+    assert_eq!(kind(b.get("bald-weg")).0, "gone"); assert_eq!(b.far(false), Some(vec!["quellen".into()]));
+    b.write("main.tex", "offen\n"); assert_eq!(kind(b.get("quellen")).0, "unsaved"); assert!(!b.refs().contains("quellen")); b.write("main.tex", "x\n");
+    b.get("quellen").unwrap(); b.clean();
+    assert_eq!((b.on_it().as_str(), b.files(), b.show().ahead, b.show().there, b.far(false)), ("quellen", vec!["ben.tex".into(), "main.tex".into()], 0, Some(b.head()), Some(vec![])));
+    b.state("main.tex", "y\n"); b.upload().unwrap(); b.plain(&other, &["checkout", "-q", "quellen"]); b.plain(&other, &["pull", "-q", "origin", "quellen"]); assert_eq!(read(other.join("main.tex")), "y\n");
+}
+#[test]
+fn deleting_never_takes_the_only_place() {
+    let b = bench();
+    b.on(); b.state("main.tex", "x\n"); b.begin("winter").unwrap(); b.state("w.tex", "1\n"); b.state("w.tex", "2\n");
+    assert_eq!(kind(b.lost("winter")).0, "here"); b.go("main").unwrap();
+    let l = b.lost("winter").unwrap(); assert_eq!((l.only.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), l.count, l.no), (vec!["w.tex: 2", "w.tex: 1"], 2, None));
+    let refs = b.refs(); assert_eq!(kind(b.drop("winter")).0, "only"); assert_eq!(b.refs(), refs);
+    // On GitHub too, but only if it can be asked right now.
+    let far = b.top.join("fern.git"); b.plain(&b.top, &["init", "-q", "--bare", far.to_str().unwrap()]); b.git.connect(&b.dir, far.to_str().unwrap()).unwrap();
+    b.go("winter").unwrap(); b.upload().unwrap(); b.go("main").unwrap();
+    assert!(b.lost("winter").unwrap().there);
+    fs::rename(&far, b.top.join("fort.git")).unwrap();
+    let l = b.lost("winter").unwrap(); assert_eq!((l.count, l.there, l.no.is_some(), kind(b.drop("winter")).0), (2, false, true, "only"));
+    fs::rename(b.top.join("fort.git"), &far).unwrap();
+    // Someone has deleted it there since: what this computer remembers of it does not count.
+    b.plain(&far, &["update-ref", "-d", "refs/heads/winter"]); assert_eq!((b.lost("winter").unwrap().count, kind(b.drop("winter")).0), (2, "only"));
+    // Changed since the person has looked, open in another folder, and taken over.
+    let old = b.lost("winter").unwrap().id; b.merge("winter", &[]).unwrap(); assert_eq!(b.lost("winter").unwrap().by.as_deref(), Some("main"));
+    b.go("winter").unwrap(); b.state("w.tex", "3\n"); b.go("main").unwrap(); b.merge("winter", &[]).unwrap(); assert_eq!(kind(b.git.drop_branch(&b.id, &b.disk, "winter", &old)).0, "moved");
+    let second = b.top.join("zweiter"); b.plain(&b.dir, &["worktree", "add", "-q", second.to_str().unwrap(), "winter"]);
+    assert!(b.list(false).all.iter().any(|x| x.name == "winter" && x.away)); for e in [kind(b.go("winter")), kind(b.drop("winter")), kind(b.rename("winter", "x"))] { assert_eq!(e, ("inuse", "winter".into())) }
+    b.plain(&b.dir, &["worktree", "remove", second.to_str().unwrap()]);
+    b.drop("winter").unwrap(); assert!(!b.refs().contains("winter"), "{}", b.refs());
+}
+#[test]
+fn branches_come_together() {
+    let b = bench();
+    b.on(); b.write("a.tex", "eins\nzwei\ndrei\n"); b.write("weg.tex", "x\n"); b.save("Anfang").unwrap();
+    b.begin("winter").unwrap(); b.write("a.tex", "EINS\nzwei\ndrei\n"); b.write("w.tex", "w\n"); fs::remove_file(b.dir.join("weg.tex")).unwrap(); b.save("Winter").unwrap(); let winter = b.head(); b.go("main").unwrap();
+    // Nothing of its own: the states simply follow.
+    b.begin("nach").unwrap(); let n = b.git.compare(&b.id, &b.disk, "winter").unwrap(); assert_eq!((n.count, n.files.len(), n.asks.len()), (1, 3, 0)); b.merge("winter", &[]).unwrap(); assert_eq!(b.head(), winter); b.clean();
+    assert_eq!(kind(b.git.compare(&b.id, &b.disk, "winter")).0, "inside"); b.go("main").unwrap();
+    b.write("a.tex", "eins\nzwei\nDREI\n"); assert_eq!(kind(b.git.compare(&b.id, &b.disk, "winter")).0, "unsaved"); b.save("Main").unwrap();
+    let n = b.git.compare(&b.id, &b.disk, "winter").unwrap(); assert_eq!(n.asks.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["a.tex"]);
+    b.merge("winter", &[("a.tex", "text", "EINS\nzwei\nDREI\n")]).unwrap(); b.clean();
+    assert_eq!((read(b.dir.join("a.tex")), b.files(), b.plain(&b.dir, &["rev-list", "--parents", "-1", "HEAD"]).split(' ').count(), b.plain(&b.dir, &["rev-parse", "winter"])), ("EINS\nzwei\nDREI\n".into(), vec!["a.tex".into(), "w.tex".into()], 3, winter));
+}
+/// The app ends at every single step of every action once. Afterwards all of it has happened, or nothing.
+#[test]
+fn cut_off_while_changing_branches() {
+    let made = bench();
+    { let b = &made;
+        let other = b.shared(&[("a.tex", "x\n"), ("weg.tex", "x\n")]);
+        b.plain(&other, &["checkout", "-qb", "fern"]); put(other.join("f.tex"), "f\n"); put(other.join("a.tex"), "f\n"); fs::remove_file(other.join("weg.tex")).unwrap(); b.plain(&other, &["add", "-A"]); b.plain(&other, &["commit", "-qm", "Fern"]); b.plain(&other, &["push", "-q", "origin", "fern"]);
+        b.begin("alt").unwrap(); b.go("main").unwrap();
+        b.begin("winter").unwrap(); b.write("a.tex", "winter\n"); b.write("w.tex", "w\n"); fs::remove_file(b.dir.join("weg.tex")).unwrap(); b.save("Winter").unwrap(); b.upload().unwrap(); b.go("main").unwrap(); b.state("a.tex", "main\n"); }
+    let jobs: [(&str, fn(&Bench) -> Done); 7] = [("begin", |b| b.begin("neu")), ("switch", |b| b.go("winter")), ("get", |b| b.get("fern")), ("rename", |b| b.rename("main", "haupt")), ("rename another", |b| b.rename("winter", "kalt")), ("drop", |b| b.drop("alt")), ("merge", |b| b.merge("winter", &[("a.tex", "text", "beide\n")]))];
+    std::thread::scope(|s| for (what, job) in jobs { let made = &made; s.spawn(move || for n in 0.. {
+        let b = made.twin();
+        let old = (b.all(), b.refs());
+        end(&b, n); let done = job(&b); end(&b, usize::MAX);
+        if done.is_ok() { assert!(n > 3, "{what}"); b.clean(); break }
+        assert_eq!(kind(done).0, "crash", "{what} {n}");
+        // A new start of the app.
+        let app = Git::new(b.git.own.clone(), b.home.clone()); app.recover(&b.disk);
+        b.clean();
+        let now = (b.all(), b.refs());
+        if now != old {
+            // The same as if it had never been cut off: nothing half is left, neither in the files nor in the settings.
+            let want: &[&str] = match what { "begin" => &["refs/heads/neu"], "get" => &["a.tex", "f.tex"], "switch" => &["a.tex", "w.tex"], _ => &[] };
+            if what == "begin" { assert_eq!(format!("refs/heads/{}", b.on_it()), want[0]) } else if !want.is_empty() { assert_eq!(b.files(), want, "{what} {n}") }
+            assert!(match what { "rename" => b.on_it() == "haupt" && !b.refs().contains("commit\trefs/heads/main") && !b.refs().contains("\"main\""), "rename another" => !b.refs().contains("winter\"") && b.refs().contains("merge = refs/heads/winter"), "drop" => !b.refs().contains("alt"), "merge" => read(b.dir.join("a.tex")) == "beide\n", _ => true }, "{what} {n}: {}", b.refs());
+        } else { job(&b).unwrap_or_else(|e| panic!("{what} {n}: {e:?}")) }
+        b.state("a.tex", "weiter\n");
+    }); });
+}
+/// A file that can not be written, someone who writes just then, and another program that goes on after a crash.
+#[test]
+fn switching_is_all_or_nothing() {
+    let b = bench();
+    b.on(); b.write("a.tex", "x\n"); b.write("z.tex", "x\n"); b.save("Anfang").unwrap(); b.begin("winter").unwrap(); b.write("a.tex", "w\n"); b.write("z.tex", "w\n"); b.write("n.tex", "w\n"); b.save("Winter").unwrap(); b.go("main").unwrap();
+    let old = (b.all(), b.refs());
+    sys::protect(&b.dir.join("z.tex"), true).unwrap(); assert_eq!(kind(b.go("winter")).0, "denied"); sys::protect(&b.dir.join("z.tex"), false).unwrap();
+    assert_eq!((b.all(), b.refs()), old); b.clean();
+    end(&b, 4); assert_eq!(kind(b.go("winter")).0, "crash"); end(&b, usize::MAX); b.write("z.tex", "gerade getippt\n"); b.git.recover(&b.disk);
+    assert_eq!((b.on_it().as_str(), read(b.dir.join("a.tex")), read(b.dir.join("z.tex")), b.dir.join("n.tex").exists(), b.rest()), ("main", "x\n".into(), "gerade getippt\n".into(), false, 0));
+    b.write("z.tex", "x\n");
+    // On a third branch the files belong to whoever went there.
+    end(&b, 4); assert_eq!(kind(b.go("winter")).0, "crash"); end(&b, usize::MAX);
+    b.plain(&b.dir, &["checkout", "-qf", "-b", "dritter", "winter"]); b.git.recover(&b.disk);
+    b.clean(); assert_eq!((b.on_it().as_str(), read(b.dir.join("a.tex"))), ("dritter", "w\n".into()));
+}
+/// What version 1.0.0 has written down and not finished comes to its end, and it never takes a new paper for one of its own.
+#[test]
+fn papers_of_the_first_version() {
+    let b = bench();
+    b.on(); b.state("a.tex", "x\n"); let old = b.head(); b.state("a.tex", "y\n"); let new = b.head();
+    let [x, y] = [&old, &new].map(|s| b.plain(&b.dir, &["rev-parse", &format!("{s}:a.tex")]));
+    b.plain(&b.dir, &["reset", "-q", "--hard", &old]);
+    fs::write(b.git.paper(&b.id), format!(r#"{{"id":"{}","branch":"main","old":"{old}","new":"{new}","moves":[{{"name":"a.tex","was":"{x}","now":"{y}","run":false}}]}}"#, b.id)).unwrap();
+    assert!(b.git.recover(&b.disk)); assert_eq!((b.head(), read(b.dir.join("a.tex"))), (new, "y\n".into())); b.clean();
+    end(&b, 2); assert_eq!(kind(b.begin("winter")).0, "crash"); end(&b, usize::MAX);
+    assert!(serde_json::from_slice::<Job>(&fs::read(b.git.paper(&b.id)).unwrap()).is_err());
+}
+#[test]
+fn branches_stay_shut_in_a_larger_folder() {
+    let b = bench(); let top = up(&b.dir);
+    b.plain(&top, &["init", "-q", "-b", "gross"]); b.write("a.tex", "x\n"); b.save("x").unwrap();
+    assert_eq!((b.on_it().as_str(), b.git.show(&b.dir, false).branch.as_deref()), ("gross", Some("gross")));
+    for e in [kind(b.begin("x")), kind(b.go("x")), kind(b.rename("gross", "x")), kind(b.lost("x")), kind(b.git.branches(&b.dir, false)), kind(b.git.compare(&b.id, &b.disk, "x"))] { assert_eq!(e.0, "above") }
 }

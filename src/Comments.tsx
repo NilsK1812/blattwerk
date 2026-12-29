@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { patchProjects, uid, usePrefs, type Project } from './store'
+import { patchProjects, uid, usePrefs, useTurn, type Project } from './store'
 import { useT } from './i18n'
 import { Dialog, Icon, Menu } from './ui'
 import { anchor, ASIDE, COMMENTS, commentsIn, draftsOf, forgetPlace, keepDrafts, place, write, type Comment, type Draft, type Span } from './remarks'
@@ -10,7 +10,9 @@ type Picked = { text: string; from: number; to: number } | null
 /** Everything that has to stay while another panel is shown. */
 export function useComments(project: Project) {
   const now = commentsIn(project.files), [on, setOn] = useState(''), [done, setDone] = useState(false), [gone, setGone] = useState<Comment | null>(null), [, again] = useState(0)
-  const open = draftsOf(project.id), [risk, setRisk] = useState(false)
+  const open = draftsOf(project.id), [risk, setRisk] = useState(false), turn = useTurn(project.id)
+  // In another branch nothing of this comes back.
+  useEffect(() => { setGone(null); setOn('') }, [turn])
   const setDrafts = (list: Draft[]) => { setRisk(!keepDrafts(project.id, list)); again((n) => n + 1) }
   const change = (f: (list: Comment[]) => Comment[]) => patchProjects([project.id], (p) => ({ files: write(p.files, f(commentsIn(p.files).list)), modified: Date.now() }))
   return {

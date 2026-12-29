@@ -4,6 +4,8 @@
 
 - Comments: select text, press ⇧⌘M (Ctrl+Shift+M) and write one. A panel shows all of them; they can be edited, resolved, deleted and brought back. They stay at their places while you write, go with the project into Git and the backup, and never appear in the PDF. A .zip file only takes them along if you want that. One you have not saved yet is there again after a restart; until then it stays on this computer only
 - Git: a window with all states of all branches, with their lines, a search for notes, names and files, and a mark for what is on GitHub. It only shows states, and one click opens one
+- Git: branches. Begin one, change between them, rename, bring them together and delete them, and get one that is only on GitHub. Going to another one needs everything saved, and Blattwerk offers to do that. A branch that is the only place of a state can not be deleted, and nothing is deleted on GitHub. Comments you have begun wait in their branch
+- Git: when only upper and lower case of a file name has changed on GitHub and you have states of your own, the new state no longer holds the file under both names
 - Sources: a .bib file opens as a table that can be sorted and searched. It shows what is there twice, incomplete or not cited. Editing a source only touches the value that was changed; comments, order and unknown fields stay. New ones can be added by hand or by DOI or ISBN. The text view is one click away
 - Sources from Zotero on the same computer, single ones or a whole collection, with a preview of everything that has changed there since. Nothing is overwritten without your choice, and only details of the source come along: no files, notes, abstracts or tags
 - Small windows: closing a state no longer closes the Git window behind it

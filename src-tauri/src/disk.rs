@@ -833,15 +833,15 @@ impl Disk {
         if MAC && stat(&cloud)?.is_some() { self.fetch(&cloud, None); return Err(Trouble::Why("cloud")) }
         Ok(path)
     }
-    /// Turns a file from one content into another, for Git. Says no if it is neither of them, and then leaves it alone. `run`: it is a program.
-    pub fn swap(&self, dir: &Path, name: &str, was: Option<&[u8]>, now: Option<&[u8]>, run: bool) -> Done<bool> {
+    /// Turns a file from one content into another, for Git. Says no if it is neither of them, and then leaves it alone. `run`: it is a program. `trash`: what goes shall lie in the trash.
+    pub fn swap(&self, dir: &Path, name: &str, was: Option<&[u8]>, now: Option<&[u8]>, run: bool, trash: bool) -> Done<bool> {
         let here = inner(dir, name)?;
         let done = here.as_deref() == now;
         if !done && here.as_deref() != was { return Ok(false) }
         let Some(raw) = now else {
             if !done {
                 let path = steps(dir, name, false)?;
-                self.discard(&path)?;
+                if trash { self.discard(&path)? } else { wait(|| fs::remove_file(&path))? }
                 sweep(dir, &path);
             }
             return Ok(true);

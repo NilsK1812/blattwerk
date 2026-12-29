@@ -39,13 +39,21 @@ export interface GitPage { ends: string[]; head: string | null; tips: { name: st
 /** `found`: whether the project has Git of its own, lies in a larger folder that has it, or neither. `left`: files that are not saved, and why. `no`: why nothing can be changed right now. */
 export interface GitState {
   found: 'none' | 'own' | 'above'; on: boolean; no: GitNo | null; changes: GitChange[]; left: { name: string; why: 'big' | 'filter' | 'link' }[]
+  /** `near`: the newest state that is on GitHub in any branch. `branch`: also known while Git is off. */
+  near: string | null; branch: string | null; names: string[] | null
   states: GitSaved[]; remote: string | null; ahead: number; behind: number; there: string | null; who: [string, string] | null; signs: boolean
 }
-/** What an upload would send. `old`: files that only earlier states hold. */
-export interface GitUpload { to: string; head: string; first: boolean; count: number; files: string[]; old: string[]; who: string[]; signs: boolean }
+/** A branch. `away`: it is open in another folder. `more`: states that are not in the current one; for that one itself, states that are not on GitHub. */
+export interface GitBranch { name: string; id: string; at: number; note: string; who: string; now: boolean; away: boolean; more: number }
+/** `far`: those that are only on GitHub, once the person has looked there. */
+export interface GitBranches { all: GitBranch[]; far: GitBranch[] | null; remote: boolean }
+/** What would go with a branch. `by`: another one that has all of it. `there`: GitHub has just said that it has all of it. `no`: why GitHub could not be asked. */
+export interface GitLost { id: string; only: GitSaved[]; count: number; by: string | null; there: boolean; no: GitNo | null }
+/** What an upload would send. `old`: files that only earlier states hold. `fresh`: the branch is new there. `news`: files of the app that never were there. */
+export interface GitUpload { to: string; head: string; first: boolean; branch: string; fresh: boolean; news: string[]; count: number; files: string[]; old: string[]; who: string[]; signs: boolean }
 /** A file both sides have changed. `null` stands for a side on which it is gone. */
 export interface GitAsk { name: string; base: FileEntry | null; mine: FileEntry | null; theirs: FileEntry | null }
-export interface GitNews { token: string; files: GitChange[]; asks: GitAsk[] }
+export interface GitNews { token: string; count: number; files: GitChange[]; asks: GitAsk[] }
 export interface GitAnswer { name: string; pick: 'mine' | 'theirs' | 'both' | 'text'; text?: string }
 /** Git of a project. Everything that does not work comes as a `GitNo`. */
 export interface GitBridge {
@@ -65,7 +73,18 @@ export interface GitBridge {
   upload(id: string, head: string): Promise<void>
   /** Loads what is new and changes nothing yet. */
   fetch(id: string): Promise<GitNews>
-  take(id: string, token: string, answers: GitAnswer[], note: string): Promise<Placed>
+  /** `other`: another branch here, or none for what was fetched. */
+  take(id: string, token: string, answers: GitAnswer[], note: string, other?: string): Promise<Placed>
+  /** `look`: asks GitHub first. */
+  branches(id: string, look: boolean): Promise<GitBranches>
+  begin(id: string, name: string): Promise<void>
+  /** `far`: to one that is only on GitHub so far. */
+  switch(id: string, name: string, far: boolean): Promise<Placed>
+  rename(id: string, from: string, to: string): Promise<void>
+  lost(id: string, name: string): Promise<GitLost>
+  drop(id: string, name: string, state: string): Promise<void>
+  /** What another branch would bring into this one. Changes nothing yet. */
+  compare(id: string, other: string): Promise<GitNews>
   stop(): Promise<void>
 }
 export interface Bridge {

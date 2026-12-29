@@ -87,9 +87,10 @@ const joined = (p: Part) => { const gap = !p.mine || !p.theirs || /\s$/.test(p.m
 const settle = (parts: Part[], sides: (Side | undefined)[]) => { let i = 0; return parts.map((p) => { if (!clash(p)) return agreed(p); const s = sides[i++]; return s === 'theirs' ? p.theirs : s === 'both' ? joined(p) : p.mine }).join('') }
 
 /** Shows every file both sides have changed. Nothing is written before the person has decided about all of them. */
-export function Decide({ news, onClose, onOk }: { news: GitNews; onClose: () => void; onOk: (answers: GitAnswer[]) => void }) {
+/** `names`: the branch the person is in and the one that comes in. Without them it is about GitHub. */
+export function Decide({ news, names, onClose, onOk }: { news: GitNews; names?: [string, string]; onClose: () => void; onOk: (answers: GitAnswer[]) => void }) {
   const t = useT(), { lang } = usePrefs()
-  const de = lang === 'de'
+  const de = lang === 'de', [here, other] = names ?? []
   const [name, setName] = useState(news.asks[0].name)
   const [picks, setPicks] = useState<Record<string, Pick>>({})
   const [sides, setSides] = useState<Record<string, (Side | undefined)[]>>({})
@@ -104,7 +105,7 @@ export function Decide({ news, onClose, onOk }: { news: GitNews; onClose: () => 
   const merged = p && settle(p, at(a)), proposal = p && (pick ?? 'text') === 'text'
   const after = pick === 'theirs' ? a.theirs : pick === 'mine' || pick === 'both' ? a.mine : proposal ? { ...a.mine!, content: merged! } : a.theirs
   const options: [Pick, string][] = a.mine && a.theirs
-    ? [...(p ? [['text', 'Bring both together'] as [Pick, string]] : []), ['mine', 'Keep mine'], ['theirs', 'Take the other one'], ['both', 'Keep both as two files']]
+    ? [...(p ? [['text', 'Bring both together'] as [Pick, string]] : []), ['mine', names ? (de ? `Fassung aus „${here}“ behalten` : `Keep the one in “${here}”`) : 'Keep mine'], ['theirs', names ? (de ? `Fassung aus „${other}“ nehmen` : `Take the one in “${other}”`) : 'Take the other one'], ['both', 'Keep both as two files']]
     : a.mine ? [['mine', 'Keep my file'], ['theirs', 'Delete it here too']] : [['theirs', 'Take the changed file'], ['mine', 'Leave it deleted']]
   const choose = (x: Pick) => setPicks({ ...picks, [name]: x })
   /** The place with a few words around it, so that it can be recognized. */
@@ -114,9 +115,9 @@ export function Decide({ news, onClose, onOk }: { news: GitNews; onClose: () => 
     return [(p![i - 1] ? agreed(p![i - 1]) : '').split('\n').at(-1)!.slice(-60), (p![i + 1] ? agreed(p![i + 1]) : '').split('\n')[0].slice(0, 60)]
   }
   return (
-    <Dialog wide title={t('Both sides have changed something')} onClose={onClose} onSubmit={() => { if (!left) onOk(news.asks.map((x) => ({ name: x.name, pick: picks[x.name], ...(picks[x.name] === 'text' ? { text: settle(of(x)!, at(x)) } : {}) }))) }}
+    <Dialog wide title={names ? (de ? `„${other}“ in „${here}“ übernehmen` : `Take “${other}” into “${here}”`) : t('Both sides have changed something')} onClose={onClose} onSubmit={() => { if (!left) onOk(news.asks.map((x) => ({ name: x.name, pick: picks[x.name], ...(picks[x.name] === 'text' ? { text: settle(of(x)!, at(x)) } : {}) }))) }}
       actions={<><p className="history-sure" role="status">{left ? (de ? `Noch ${left === 1 ? 'eine Datei' : `${left} Dateien`} zu entscheiden.` : `${left === 1 ? 'One file' : `${left} files`} left to decide.`) : t('Your text from before is kept in the version history.')}</p><button type="button" className="button plain" onClick={onClose}>{t('Cancel')}</button><button className="button" disabled={left > 0}>{t('Take over')}</button></>}>
-      <p className="git-gap">{t('These files were changed here and on GitHub. Nothing has been overwritten. Decide for each file; if you cancel, everything stays as it was.')}</p>
+      <p className="git-gap">{names ? (de ? `Diese Dateien wurden in „${here}“ und in „${other}“ geändert. Es wurde nichts überschrieben. Entscheide für jede Datei. Brichst du ab, bleibt alles wie vorher.` : `These files were changed in “${here}” and in “${other}”. Nothing has been overwritten. Decide for each file; if you cancel, everything stays as it was.`) : t('These files were changed here and on GitHub. Nothing has been overwritten. Decide for each file; if you cancel, everything stays as it was.')}</p>
       <div className="history git-look">
         <div className="history-side"><ul className="history-files" aria-label={t('Files')}>
           {news.asks.map((x) => <li key={x.name}><button type="button" aria-pressed={x === a} onClick={() => setName(x.name)}><i data-state={open(x) ? 'gone' : 'new'}>{t(open(x) ? 'open' : 'decided')}</i>{x.name}</button></li>)}
@@ -125,13 +126,13 @@ export function Decide({ news, onClose, onOk }: { news: GitNews; onClose: () => 
           <fieldset className="git-options"><legend className="hidden">{name}</legend>
             {options.map(([x, label]) => <label key={x}><input type="radio" name="git-pick" checked={pick === x} onChange={() => choose(x)} />{t(label)}</label>)}
           </fieldset>
-          {!a.mine || !a.theirs ? <p className="hint">{t(a.mine ? 'You have changed this file, on the other side it was deleted.' : 'You have deleted this file, on the other side it was changed.')}</p>
-            : proposal && places.length > 0 && <p className="hint">{de ? (places.length === 1 ? 'An einer Stelle habt ihr beide etwas anderes geschrieben. Wähle, was dort stehen soll.' : `An ${places.length} Stellen habt ihr beide etwas anderes geschrieben. Wähle jeweils, was dort stehen soll.`) : `In ${places.length === 1 ? 'one place' : `${places.length} places`} both of you wrote something different. Choose what shall stand there.`}</p>}
+          {!a.mine || !a.theirs ? <p className="hint">{names ? (de ? `Diese Datei wurde in „${a.mine ? here : other}“ geändert und in „${a.mine ? other : here}“ gelöscht.` : `This file was changed in “${a.mine ? here : other}” and deleted in “${a.mine ? other : here}”.`) : t(a.mine ? 'You have changed this file, on the other side it was deleted.' : 'You have deleted this file, on the other side it was changed.')}</p>
+            : proposal && places.length > 0 && <p className="hint">{names ? (de ? `An ${places.length === 1 ? 'einer Stelle' : `${places.length} Stellen`} steht in „${here}“ und in „${other}“ etwas anderes. Wähle${places.length === 1 ? '' : ' jeweils'}, was dort stehen soll.` : `In ${places.length === 1 ? 'one place' : `${places.length} places`} “${here}” and “${other}” say something different. Choose what shall stand there.`) : de ? (places.length === 1 ? 'An einer Stelle habt ihr beide etwas anderes geschrieben. Wähle, was dort stehen soll.' : `An ${places.length} Stellen habt ihr beide etwas anderes geschrieben. Wähle jeweils, was dort stehen soll.`) : `In ${places.length === 1 ? 'one place' : `${places.length} places`} both of you wrote something different. Choose what shall stand there.`}</p>}
           {proposal && places.length > 0 && <ol className="git-places">{places.map((x, i) => { const [l, r] = around(i); return (
             <li key={i}>{(['mine', 'theirs', 'both'] as Side[]).map((s) => <label key={s}><input type="radio" name={`git-place-${i}`} checked={at(a)[i] === s} onChange={() => { const all = [...at(a)]; all[i] = s; setSides({ ...sides, [name]: all }); choose('text') }} />
-              <span><b>{t(s === 'mine' ? 'Mine' : s === 'theirs' ? 'The other one' : 'Both')}</b><code>{l}<mark>{(s === 'mine' ? x.mine : s === 'theirs' ? x.theirs : joined(x)) || t('(nothing)')}</mark>{r}</code></span></label>)}</li>
+              <span><b>{s === 'both' ? t('Both') : names ? names[s === 'mine' ? 0 : 1] : t(s === 'mine' ? 'Mine' : 'The other one')}</b><code>{l}<mark>{(s === 'mine' ? x.mine : s === 'theirs' ? x.theirs : joined(x)) || t('(nothing)')}</mark>{r}</code></span></label>)}</li>
           ) })}</ol>}
-          <p className="hint history-key"><span className="came" /> {t(proposal ? 'comes from the other side' : 'the other version')} <span className="went" /> {t(proposal ? 'goes from my text' : 'only in my version')}</p>
+          <p className="hint history-key"><span className="came" /> {names ? (de ? (proposal ? `kommt aus „${other}“` : `Fassung aus „${other}“`) : proposal ? `comes from “${other}”` : `the one in “${other}”`) : t(proposal ? 'comes from the other side' : 'the other version')} <span className="went" /> {names ? (de ? (proposal ? `fällt aus dem Text in „${here}“ weg` : `nur in „${here}“`) : proposal ? `goes from the text in “${here}”` : `only in “${here}”`) : t(proposal ? 'goes from my text' : 'only in my version')}</p>
           <div className="history-text"><Pair a={a.mine} b={pick === 'mine' || pick === 'both' ? a.theirs : after} name={name} /></div>
         </div>
       </div>

@@ -116,6 +116,7 @@ export function took(id: string, name: string, before: FileEntry[], after: FileE
   steps.push({ id, name, from: lf(contentOf(before, name))!, to: lf(contentOf(after, name))!, was: contentOf(before, LINKS), now: contentOf(after, LINKS) })
   if (steps.length > 50) steps.shift()
 }
+export const forgetSteps = (id: string) => { for (let i = steps.length; i--;) if (steps[i].id === id) steps.splice(i, 1) }
 export function followUndo(id: string, before: FileEntry[], after: FileEntry[]): FileEntry[] {
   for (const s of steps.filter((x) => x.id === id)) {
     const old = contentOf(before, s.name), now = contentOf(after, s.name)

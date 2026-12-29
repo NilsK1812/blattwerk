@@ -21,7 +21,7 @@ Blattwerk is an independent project. It is not affiliated with, endorsed by or c
 - **Mistakes in plain words**, in English or German, with a click to the line.
 - **Your own folders**: projects lie in the folder `Blattwerk` in your documents, or wherever you choose. Other programs can open the same files.
 - **Earlier versions** of each project, to compare and bring back.
-- **Git**, only if you turn it on for a project: save states with a note, see and search all of them with their branches, get files back, upload to GitHub and get what is new. Nothing is uploaded unless you click, and nothing is overwritten when both sides have changed. It uses the Git on your computer (2.31 or newer).
+- **Git**, only if you turn it on for a project: save states with a note, see and search all of them with their branches, get files back, upload to GitHub and get what is new. Begin branches, change between them, bring them together and delete them; a branch that is the only place of a state can not be deleted. Nothing is uploaded unless you click, and nothing is overwritten when both sides have changed. It uses the Git on your computer (2.31 or newer).
 - **One search** for files, commands and text (⌘K or Ctrl+K) and an overview with the first page of every project, both in the new interface.
 - **Comments** on places in the text, for yourself. They stay in the project and never appear in the PDF.
 - **Suggestions** for commands, labels and sources, search in all files, word count, code formatting.
@@ -133,7 +133,7 @@ Blattwerk has no account, no statistics, no advertising and no automatic updates
 | --- | --- | --- |
 | **By itself:** a document needs a LaTeX package that is not in the app yet. Each file is loaded only once. | The package server of the Tectonic project (`relay.fullyjustified.net` and the servers it points to) | Which package files are needed |
 | You click to set up the grammar check | `repo1.maven.org` (Maven Central) and `github.com` (Java by Adoptium) | Nothing but the request for the files |
-| You click to upload or to get new states with Git | The address you have entered for this project, for example `github.com` | Uploading: the saved states with their files, notes, names and e-mail addresses. Before the first time the app shows you all of that. Getting: only the request |
+| You click to upload, to get new states or to look for branches with Git, or to delete a branch whose states are nowhere else on your computer | The address you have entered for this project, for example `github.com` | Uploading: the saved states with their files, notes, names and e-mail addresses. Before the first time the app shows you all of that, and before the first upload of a branch its name. Everything else: only the request |
 | You look up a DOI or ISBN | `api.crossref.org` and `api.datacite.org`, or `services.dnb.de` (German National Library) and `openlibrary.org` | Only the number |
 
 Zotero is not in this list: Blattwerk only asks the Zotero that is running on your computer, and only when you click.
@@ -149,7 +149,7 @@ If your project folder is in iCloud, OneDrive or another cloud, that service han
 - On Linux and Windows misspelled words are only marked after you have set up the grammar check. The Mac has a spelling check of its own.
 - The protection around LaTeX is built differently on each system. What it holds back, and where it has gaps, is in [SECURITY.md](SECURITY.md).
 - No working together at the same time and no sync of its own.
-- With Git: no switching of branches, no submodules and no Git LFS. Files over 100 MB are left out, because GitHub does not take them. If a project lies in a larger Git folder, states can be saved but not uploaded. The app does not store passwords; it uses the sign-in of the Git on your computer.
+- With Git: branches on GitHub are not renamed or deleted, and there are no pull requests, no submodules and no Git LFS. Files over 100 MB are left out, because GitHub does not take them. If a project lies in a larger Git folder, states can be saved but not uploaded, and its branch is only shown. The app does not store passwords; it uses the sign-in of the Git on your computer.
 - The packages are those of TeX Live 2022. A document that needs newer ones may not work.
 - Packages that start other programs, such as `minted`, do not work. This is on purpose: documents can not start programs or read your other files.
 - The quick preview is not a full LaTeX. Line and page breaks can differ; only the PDF counts.
