@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getDocument } from '../node_modules/pdfjs-dist/legacy/build/pdf.mjs'
 import JSZip from '../node_modules/jszip/lib/index.js'
-import { book, mark, zotero } from '../tools/zotero.mjs'
+import { book, files, mark, zotero } from '../tools/zotero.mjs'
 
 const MAC = process.platform === 'darwin', WIN = process.platform === 'win32'
 const bundle = join(dirname(fileURLToPath(import.meta.url)), 'target/release/bundle/macos/Blattwerk Test.app'), program = process.argv[2] ?? join(bundle, 'Contents/MacOS/blattwerk')
@@ -260,7 +260,7 @@ const library = async (report, _, { until, click, enter, typeset, idle }) => {
 async function fromZotero() {
   const dir = join(home, 'Documents/Blattwerk/Zotero Probe'), bib = join(dir, 'quellen.bib'), marks = join(dir, 'blattwerk-zotero.jsonl')
   mkdirSync(dir, { recursive: true }); writeFileSync(bib, '% Meine Quellen\n'); writeFileSync(join(dir, 'main.tex'), tex('Siehe \\parencite{minze2024,institut2020}.\n\\printbibliography', '\\usepackage[T1]{fontenc}\n\\usepackage[ngerman]{babel}\n\\usepackage{csquotes}\n\\usepackage[backend=biber,style=authoryear]{biblatex}\n\\addbibresource{quellen.bib}\n'))
-  const s = await zotero({ user: 4711, off: true, groups: [], collections: [{ key: 'CCCCCCC2', name: 'Balkon', items: [mark(1), mark(2)] }], items: [book(1, { title: 'Minze & 5 % von #1 in a_b', citationKey: 'minze2024', path: '/Users/jemand/GEHEIM.pdf', abstractNote: 'GEHEIM', tags: [{ tag: 'GEHEIM' }], extra: 'GEHEIM' }), book(2, { creators: [{ creatorType: 'author', name: 'Institut für Beete und Balkone' }], extra: 'Citation Key: institut2020' })] })
+  const s = await zotero({ user: 4711, off: true, groups: [], collections: [{ key: 'CCCCCCC2', name: 'Balkon', items: [mark(1), mark(2)] }], items: [book(1, { title: 'Minze & 5 % von #1 in a_b', citationKey: 'minze2024', path: '/Users/jemand/GEHEIM.pdf', abstractNote: 'GEHEIM', tags: [{ tag: 'GEHEIM' }], extra: 'GEHEIM' }), book(2, { creators: [{ creatorType: 'author', name: 'Institut für Beete und Balkone' }], extra: 'Citation Key: institut2020' }), ...files(1), ...files(2)] })
   let before
   try {
     // A proxy that leads nowhere: Zotero is asked without one.

@@ -1,17 +1,20 @@
 /** Checks what comes from Zotero, against a stand-in with made-up sources. The real Zotero is never asked. Part of: npm run check */
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { book, mark, zotero } from './zotero.mjs'
+import { book, files, mark, zotero } from './zotero.mjs'
 
 const from = (n) => fileURLToPath(new URL(n, import.meta.url))
 const { outputFiles: [{ text }] } = await build({ stdin: { contents: "export * from './latex/zotero'; export * as links from './links'; export { papers } from './remarks'; export { apply, diff } from './sync'; export { readBib } from './latex/sources'", resolveDir: from('../src') }, bundle: true, format: 'esm', platform: 'node', write: false, external: ['jszip'] })
 const { apply, below, bone, bring, compare, diff, fetchAll, formOf, found, here, links, look, nameOfFound, noOf, papers, present, readBib, rewrite, safe, settle, shelves, sourcesOf, takenFrom, whole } = await import(`data:text/javascript;base64,${Buffer.from(text).toString('base64')}`)
 
-/** Asks as the app does, see src-tauri/src/net.rs. */
+/** The ways the app really asks, read from `way` in src-tauri/src/net.rs, so that a mistake there is found here. */
+const WAYS = Object.fromEntries([...readFileSync(from('../src-tauri/src/net.rs'), 'utf8').matchAll(/^ +\("(\w+)", (\w+)[^=]*?( if !w\.keys\.is_empty\(\))? => format!\("([^"]+)"/gm)].map(([, what, more, keys, path]) => [what + (keys ? ' keys' : more === 'Some' ? ' collection' : ''), path]))
+assert.deepEqual(Object.keys(WAYS), ['groups', 'collections', 'one', 'items keys', 'items', 'items collection'])
 const asker = (s) => async ({ what, group, collection, keys, form, start = 0 }) => {
-  const whose = group ? `groups/${group}` : 'users/0', page = `limit=500&start=${start}`, path = what === 'groups' ? `users/0/groups?${page}` : what === 'collections' ? `${whose}/collections?${page}` : what === 'one' ? `${whose}/items/top?limit=1` : `${whose}/${collection ? `collections/${collection}/` : ''}items${keys ? '' : '/top'}?${page}&include=data${form ? `,${form}` : ''}${keys ? `&itemKey=${keys}` : ''}`
-  const r = await fetch(`http://127.0.0.1:${s.port}/api/${path}`).catch(() => { throw 'closed' })
+  const whose = group ? `groups/${group}` : 'users/0', path = WAYS[what + (keys ? ' keys' : collection ? ' collection' : '')].replace('{whose}', whose).replace('{from}', `limit=500&start=${start}`).replace('{c}', collection).replace('{form}', form ? `,${form}` : '').replace('{}', keys)
+  const r = await fetch(`http://127.0.0.1:${s.port}${path}`).catch(() => { throw 'closed' })
   if (r.status !== 200) throw { 403: 'off', 404: 'missing' }[r.status] ?? 'bad'
   const n = r.headers.get('Total-Results'); return { body: await r.text().catch(() => { throw 'cut' }), total: n === null ? null : Number(n) }
 }
@@ -30,7 +33,7 @@ const quiet = (p) => assert.deepEqual([p.changed.length, p.fresh.length, p.gone.
 
 // ---- 1 and 9: only fields of literature get in, and the key comes from Zotero
 const HOME = '/Users/jemand/Zotero/storage/x.pdf', first = book(1, { title: 'Kräuter & Töpfe_1', citationKey: 'beispiel_eigen', path: HOME, abstractNote: 'GEHEIM Zusammenfassung', tags: [{ tag: 'GEHEIM Schlagwort' }], extra: 'GEHEIM Notiz', date: '2023-05-01' })
-const s = await zotero({ user: 4711, items: [first, book(2, { extra: 'Citation Key: ausextra\nGEHEIM', citationKey: 'nichtdieser' }), book(3), { key: mark(4), itemType: 'attachment', title: 'x.pdf' }, book(5, { itemType: 'journalArticle', publicationTitle: 'Gartenblatt', date: '2020-03', volume: '4', pages: '12-19', creators: [{ creatorType: 'author', name: 'Institut für Müller and Söhne' }] })], collections: [], groups: [] }), ask = asker(s), item = (n) => s.z.items.find((d) => d.key === mark(n))
+const s = await zotero({ user: 4711, items: [first, book(2, { extra: 'Citation Key: ausextra\nGEHEIM', citationKey: 'nichtdieser' }), book(3), { key: mark(4), itemType: 'attachment', title: 'x.pdf' }, book(5, { itemType: 'journalArticle', publicationTitle: 'Gartenblatt', date: '2020-03', volume: '4', pages: '12-19', creators: [{ creatorType: 'author', name: 'Institut für Müller and Söhne' }] }), ...[1, 2, 5].flatMap(files)], collections: [], groups: [] }), ask = asker(s), item = (n) => s.z.items.find((d) => d.key === mark(n))
 let a = await take(ask, project(), [1, 2, 3, 4, 5].map((n) => mark(n)))
 assert.equal(a.count, 4); assert(!/GEHEIM|Users|file|abstract|keywords|note/i.test(bib(a.files) + marks(a.files)), bib(a.files) + marks(a.files)); assert(!marks(a.files).includes('4711') && !marks(a.files).includes('jemand'))
 assert.deepEqual(readBib(bib(a.files)).entries.map((e) => e.key), ['beispiel_eigen', 'ausextra', 'beispiel31953', 'institutfuermuellerandsoehne2020'])
@@ -41,6 +44,20 @@ assert.equal(safe('title', '100 % \\textit{gut} H$_{\\textrm{2}}$O'), '100 \\% \
 item(3).raw = { url: HOME, publisher: '\\input{x}' }; a = await take(ask, project(), [mark(3)]); assert.deepEqual([a.count, a.less.length, /url|publisher/.test(bib(a.files))], [1, 1, false]); delete item(3).raw
 // An entry that can not be read stays out, and is named
 item(3).raw = { title: 'a{b' }; a = await take(ask, project(), [mark(2), mark(3)]); assert.deepEqual([a.count, a.left.map((f) => f.item)], [1, [mark(3)]]); delete item(3).raw
+
+// Entries with a PDF and a note can be taken and compared, with the old and the new Zotero. Only their own data comes along
+for (const version of ['7.0.32', '10.0.10']) {
+  const z = await zotero({ version, user: 1, items: [book(1), ...files(1), { key: mark(9), itemType: 'note', note: 'GEHEIM' }, book(2), ...files(2)], collections: [{ key: 'CCCCCCC2', name: 'Balkon', items: [mark(1), mark(2), mark(9)] }], groups: [] }), its = asker(z), box = below((await shelves(its))[0].collections, 'CCCCCCC2')
+  assert.deepEqual((await sourcesOf(its, undefined, box)).map((x) => x.item), [mark(1), mark(2)]); assert.equal((await sourcesOf(its, undefined, null)).length, 2)
+  // Taken before there was a PDF, compared after it
+  const all = z.z.items; z.z.items = all.filter((d) => !d.parentItem); const early = await take(its, project(), [mark(1), mark(2)]); z.z.items = all; quiet((await sync(its, early.files)).plan)
+  const got = await take(its, project(), [mark(1), mark(2)]); assert.deepEqual([got.count, got.left.length, got.less.length], [2, 0, 0], version); assert(!/GEHEIM|jemand/.test(bib(got.files) + marks(got.files))); quiet((await sync(its, got.files)).plan)
+  z.z.items[0].title = 'Neuer Titel'; const now = await sync(its, got.files); assert.deepEqual([now.plan.changed.length, now.plan.same, now.plan.gone.length], [1, 1, 0], version); assert.match(bib(now.files), /Neuer Titel/)
+  // Asked without “/top”, as it was once. Zotero 10 sends the files and notes as well, and they are refused
+  const old = (path) => fetch(`http://127.0.0.1:${z.port}/api/users/0/items${path}?itemKey=${mark(1)}`).then((r) => r.json()); assert.deepEqual([(await old('')).length, (await old('/top')).length], [version[0] === '7' ? 1 : 4, 1])
+  // A collection that was deleted for good in the meantime: Zotero sends the whole library, and that is not taken for the collection
+  z.z.collections = []; await assert.rejects(sourcesOf(its, undefined, box), (e) => noOf(e) === 'moving'); await z.end()
+}
 
 // ---- 6: the form of the project, one value at a time, and one step to undo
 a = await take(ask, project('', OLD), [mark(5)]); assert.match(bib(a.files), /@article\{[^]*journal = \{Gartenblatt\}[^]*year = \{2020\}[^]*month = mar\n\}\n$/); assert(!/journaltitle|date/.test(bib(a.files))); quiet((await sync(ask, a.files)).plan)
@@ -119,7 +136,7 @@ for (const bad of ['null', '[]', '{"type":"source","lib":"../x","item":"ABCDEFGH
 assert(!papers(p).some((x) => x.name === links.LINKS)); assert(links.LINKED.test(links.LINKS) && links.LINKED.test('blattwerk-zotero-damaged-2.txt'))
 
 // ---- 8: five thousand sources, in pages, and stopped halfway
-const big = await zotero({ user: 1, items: Array.from({ length: 5000 }, (_, i) => book(i, { citationKey: `b${i}`, title: `Buch & ${i}` })), collections: [{ key: 'CCCCCCC9', name: 'Alles', items: Array.from({ length: 5000 }, (_, i) => mark(i)) }], groups: [] }), much = asker(big); let t = Date.now()
+const big = await zotero({ user: 1, items: Array.from({ length: 5000 }, (_, i) => book(i, { citationKey: `b${i}`, title: `Buch & ${i}` })).concat(Array.from({ length: 500 }, (_, i) => files(i * 10)).flat()), collections: [{ key: 'CCCCCCC9', name: 'Alles', items: Array.from({ length: 5000 }, (_, i) => mark(i)) }], groups: [] }), much = asker(big); let t = Date.now()
 const every = await sourcesOf(much, undefined, null); assert.equal(every.length, 5000); assert.equal(big.asked.length, 10); assert(big.asked.every((x) => x.startsWith('GET ') && x.includes('limit=500')))
 const all5 = bring(project(own), 'q.bib', every, await fetchAll(much, every, 'biblatex'), 'biblatex', [], [{ type: 'collection', lib: every[0].lib, item: 'CCCCCCC9' }]); assert.equal(all5.count, 5000); for (let i = 0; i < 5000; i += 10) big.z.items[i].title = `Neu ${i}`
 b = await sync(much, all5.files); assert.deepEqual([b.plan.changed.length, b.plan.same, b.got.count], [500, 4500, 500]); assert.equal(readBib(bib(b.files)).entries.length, 5001); t = Date.now() - t; assert(t < 60_000, `${t} ms`)

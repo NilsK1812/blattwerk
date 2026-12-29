@@ -71,8 +71,8 @@ fn way(w: &Wish) -> Option<String> {
         ("collections", _) => format!("/api/{whose}/collections?{from}"),
         // Only the first one, to see whose library this is.
         ("one", _) => format!("/api/{whose}/items/top?limit=1&include=data"),
-        // In the order they were added, so that a new one never moves the others to another page.
-        ("items", None) if !w.keys.is_empty() => format!("/api/{whose}/items?{from}&sort=dateAdded&direction=asc&include=data{form}&itemKey={}", w.keys.join(",")),
+        // In the order they were added, so that a new one never moves the others to another page. Without “/top” files and notes of the entries would come along.
+        ("items", None) if !w.keys.is_empty() => format!("/api/{whose}/items/top?{from}&sort=dateAdded&direction=asc&include=data{form}&itemKey={}", w.keys.join(",")),
         ("items", None) => format!("/api/{whose}/items/top?{from}&sort=dateAdded&direction=asc&include=data"),
         ("items", Some(c)) => format!("/api/{whose}/collections/{c}/items/top?{from}&sort=dateAdded&direction=asc&include=data"),
         _ => return None,
@@ -94,7 +94,7 @@ pub async fn zotero(port: u16, w: &Wish) -> Result<Said, &'static str> {
     // Any program can sit at this port. Zotero names its version with every answer.
     let (Some(version), api) = (head("X-Zotero-Version"), head("Zotero-API-Version")) else { return Err("strange") };
     let total = head("Total-Results").and_then(|n| n.parse().ok());
-    if api.is_none() { return Err(if version.split('.').next().and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n < 7) { "old" } else { "strange" }) }
+    if api.is_none() { return Err(if version.split('.').next().and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n < 7) { "old" } else if r.status() == 500 { "bad" } else { "strange" }) }
     match r.status().as_u16() { 200 => {} 403 => return Err("off"), 404 => return Err("missing"), _ => return Err("bad") }
     let mut out = vec![];
     while let Some(part) = r.chunk().await.map_err(|e| if e.is_timeout() { "slow" } else { "cut" })? { out.extend_from_slice(&part); if out.len() > BIG { return Err("big") } }
@@ -107,7 +107,7 @@ fn zotero_is_only_read_and_only_here() {
     let wish = |x: serde_json::Value| serde_json::from_value::<Wish>(x).unwrap();
     let items = serde_json::json!({ "what": "items" });
     for bad in [serde_json::json!({ "what": "../x" }), serde_json::json!({ "what": "items", "keys": ["../../x"] }), serde_json::json!({ "what": "items", "collection": "a?b=cdef" }), serde_json::json!({ "what": "items", "keys": ["ABCDEFGH"], "form": "bib&x=1" }), serde_json::json!({ "what": "items", "keys": vec!["ABCDEFGH"; 51] }), serde_json::json!({ "what": "groups", "group": 5 })] { assert_eq!(way(&wish(bad.clone())), None, "{bad}") }
-    assert_eq!(way(&wish(serde_json::json!({ "what": "items", "group": 7, "keys": ["ABCDEFGH", "ABCD2345"], "form": "bibtex", "start": 500 }))).unwrap(), "/api/groups/7/items?limit=500&start=500&sort=dateAdded&direction=asc&include=data,bibtex&itemKey=ABCDEFGH,ABCD2345");
+    assert_eq!(way(&wish(serde_json::json!({ "what": "items", "group": 7, "keys": ["ABCDEFGH", "ABCD2345"], "form": "bibtex", "start": 500 }))).unwrap(), "/api/groups/7/items/top?limit=500&start=500&sort=dateAdded&direction=asc&include=data,bibtex&itemKey=ABCDEFGH,ABCD2345");
     // One answer for each case, from a program that takes the place of Zotero.
     let ask = |answer: Vec<u8>, w: Wish| {
         let l = TcpListener::bind("127.0.0.1:0").unwrap(); let port = l.local_addr().unwrap().port();
@@ -116,10 +116,11 @@ fn zotero_is_only_read_and_only_here() {
     };
     let http = |status: &str, more: &str, body: &str| format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n{more}\r\n{body}", body.len()).into_bytes();
     let own = "X-Zotero-Version: 8.0.1\r\nZotero-API-Version: 3\r\nTotal-Results: 2\r\n";
-    let (got, said, _) = ask(http("200 OK", own, "[]"), wish(items.clone())); let got = got.unwrap(); assert_eq!((got.body.as_str(), got.total), ("[]", Some(2)));
+    // Zotero speaks HTTP/1.0 and does not say how long its answer is.
+    let (got, said, _) = ask(format!("HTTP/1.0 200 OK\r\n{own}\r\n[]").into_bytes(), wish(items.clone())); let got = got.unwrap(); assert_eq!((got.body.as_str(), got.total), ("[]", Some(2)));
     assert!(said.starts_with("GET /api/users/0/items/top?") && said.to_lowercase().contains("host: 127.0.0.1:") && !said.contains("Mozilla"), "{said}");
     let (got, _, again) = ask(http("302 Found", &format!("{own}Location: /api/users/0/items\r\n"), ""), wish(items.clone())); assert_eq!((got.unwrap_err(), again), ("bad", false));
-    for (answer, why) in [(http("403 Forbidden", own, ""), "off"), (http("404 Not Found", own, ""), "missing"), (http("404 Not Found", "X-Zotero-Version: 6.0.37\r\n", ""), "old"), (http("200 OK", "", "[]"), "strange"), (http("500 X", own, ""), "bad"), (b"hello\r\n\r\n".to_vec(), "cut"),
+    for (answer, why) in [(http("403 Forbidden", own, ""), "off"), (http("404 Not Found", own, ""), "missing"), (http("404 Not Found", "X-Zotero-Version: 6.0.37\r\n", ""), "old"), (http("200 OK", "", "[]"), "strange"), (http("500 X", "X-Zotero-Version: 10.0.10\r\n", ""), "bad"), (b"hello\r\n\r\n".to_vec(), "cut"),
         (format!("HTTP/1.1 200 OK\r\nContent-Length: 500\r\n{own}\r\n[{{").into_bytes(), "cut"), (format!("HTTP/1.1 200 OK\r\n{own}\r\n{}", " ".repeat(BIG + 9)).into_bytes(), "big")] { assert_eq!(ask(answer, wish(items.clone())).0.unwrap_err(), why) }
     let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(); assert!(matches!(tauri::async_runtime::block_on(zotero(free, &wish(items))).unwrap_err(), "closed" | "none"));
 }

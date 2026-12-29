@@ -84,7 +84,11 @@ export function below(all: Collection[], item: string): Collection[] {
 /** The sources in a library, or in some of its collections. */
 export async function sourcesOf(ask: Ask, group: number | undefined, collections: Collection[] | null, step?: (have: number, all: number) => void): Promise<Found[]> {
   const out = new Map<string, Found>()
-  for (const c of collections ?? [undefined]) for (const r of await whole(ask, { what: 'items', group, collection: c?.item }, step)) { const f = found(r); if (f) out.set(f.item, f) }
+  for (const c of collections ?? [undefined]) for (const r of await whole(ask, { what: 'items', group, collection: c?.item }, step)) {
+    // Zotero sends the whole library for a collection that was deleted a moment ago.
+    if (c && !(obj(r.data).collections as unknown[] | undefined)?.includes?.(c.item)) throw 'moving'
+    const f = found(r); if (f) out.set(f.item, f)
+  }
   return [...out.values()]
 }
 
