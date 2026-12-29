@@ -63,7 +63,8 @@ const page = async (report, { more, first, wrong, evil, last, cites, moved, mess
     const file = (n) => click(n, () => [...document.querySelectorAll('.tree-file')].find((b) => b.textContent.includes(n)))
     await file('sources.bib'); await click('the source is listed', () => document.querySelector('.bib-row')); await name('Das {Beet}'); await send(); await shut(); await until('the table shows it', () => document.querySelector('.bib-row').innerText.includes('Das Beet')); await idle(); await file('main.tex'); await until('the text is back', () => !document.querySelector('.bib') && view())
     // Both end up in the folder for downloads
-    menu('zip'); menu('pdf'); report({ at: 'files' }); await until('the files were looked for', () => document.body.innerText.includes('gesucht.txt'))
+    // Before the .zip file is made, the app says what stands only in its library, and takes it into the project
+    menu('pdf'); menu('zip'); await until('the missing source is named', () => document.querySelector('dialog[open] .lacks')?.innerText.includes('muster2024')); await send(); await shut(); report({ at: 'files' }); await until('the files were looked for', () => document.body.innerText.includes('gesucht.txt'))
     // The other interface and back, with text that is not saved yet and while LaTeX works
     const dress = async (look) => { menu('settings'); await click(`the interface ${look} can be chosen`, () => { const s = [...document.querySelectorAll('dialog[open] select')].find((x) => x.querySelector('[value=new]')); if (!s) return null; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, look); s.dispatchEvent(new Event('change', { bubbles: true })); return document.querySelector('dialog[open] footer button') }); await shut(); await until(`the interface is ${look}`, () => document.documentElement.dataset.look === look) }
     const same = view(), head = cites.indexOf('\n') + 1, long = '\\newcount\\n \\loop\\ifnum\\n<6000000 \\advance\\n by 1 \\repeat\n', fresh = cites.slice(0, head) + long + cites.slice(head), spot = head + long.length, state = () => [view() === same, same.state.doc.toString() === fresh, same.state.selection.main.head === spot, Boolean(document.querySelector('.running'))]
@@ -430,7 +431,7 @@ try {
   let app, said = ''
   const seen = {}, downloads = join(home, 'Downloads'), after = tex('Nach dem Öffnen'), on = {
     old: () => { seen.old = readdirSync(downloads).length },
-    files: async () => { await until(() => existsSync(join(downloads, 'Balkon.pdf')) && existsSync(join(downloads, 'Balkon.zip'))); seen.files = Object.fromEntries(readdirSync(downloads).map((f) => [f, readFileSync(join(downloads, f)).toString('latin1', 0, 4)])); writeFileSync(join(project, 'gesucht.txt'), 'x') },
+    files: async () => { await until(() => existsSync(join(downloads, 'Balkon.pdf')) && existsSync(join(downloads, 'Balkon.zip'))); const mine = (await JSZip.loadAsync(readFileSync(join(downloads, 'Balkon.zip')))).files, text = () => readFileSync(join(project, 'sources.bib'), 'utf8'); await until(() => text().includes('muster2024')); const bib = text(); seen.taken = [/Das \{Beet\}[^]*muster2024/.test(bib), await Object.values(mine).find((f) => f.name.endsWith('sources.bib')).async('string') === bib]; seen.files = Object.fromEntries(readdirSync(downloads).map((f) => [f, readFileSync(join(downloads, f)).toString('latin1', 0, 4)])); writeFileSync(join(project, 'gesucht.txt'), 'x') },
     dismissed: () => { seen.dismissed = true },
     lock: () => { if (seen.closed) rmSync(join(home, 'pick.json')); shut(join(home, 'Ziel/Balkon'), true) },
     unlock: async () => {
@@ -472,11 +473,11 @@ try {
   assert.deepEqual(got.dressed, Array(3).fill([true, true, true, true]), 'Changing the interface lost something.'); assert.equal(got.finders, 1)
   assert.ok(got.before, 'The state before formatting is not there.'); assert.deepEqual(got.comment, [true, true, 'eins', 'eins', true, 'eins']); assert.deepEqual(got.offline, [{ problem: 'offline' }, 'none', 'offline'])
   assert.ok(got.watched); assert.deepEqual(got.cites, { state: 'done', notes: [] }); assert.ok(seen.moved, 'It was not moved.'); assert.deepEqual(readdirSync(join(home, 'Documents/Blattwerk')), ['Größe_ neu'])
-  assert.equal(seen.old, 0, 'An older PDF was saved without a yes.'); assert.deepEqual(seen.files, { 'Balkon.pdf': '%PDF', 'Balkon.zip': 'PK\x03\x04' }); assert.ok(got.gesture, 'The menu could not open a file window.')
+  assert.equal(seen.old, 0, 'An older PDF was saved without a yes.'); assert.deepEqual(seen.files, { 'Balkon.pdf': '%PDF', 'Balkon.zip': 'PK\x03\x04' }); assert.deepEqual(seen.taken, [true, true], 'The source from the library is not where it belongs.'); assert.ok(got.gesture, 'The menu could not open a file window.')
   assert.ok(seen.dismissed, 'There was no dialog.'); assert.equal(seen.held, 2, 'It closed or ended although not everything was saved.'); assert.ok(seen.closed); assert.equal(seen.stays, MAC, 'Only on the Mac the app stays when its window is closed.'); if (!MAC) assert.deepEqual([seen.code, seen.second, seen.front], [0, 0, true], 'A second start does not bring the first one forward.');
   assert.equal(said.includes('{"at":"shielded"}'), process.platform === 'linux'); assert.equal(seen.last, texts.last, 'What was typed last is lost.')
   assert.equal(readFileSync(join(home, 'Ziel/Balkon/main.tex'), 'utf8'), after, 'What was typed before quitting is lost.')
-  assert.equal(readFileSync(join(home, 'Uni/Fremd/main.tex'), 'utf8'), tex('Fremd')); assert.match(readFileSync(join(home, 'Ziel/Balkon/sources.bib'), 'utf8'), /^% leer\n@book\{kraut, title = \{Das \{Beet\}\}\}\n$/)
+  assert.equal(readFileSync(join(home, 'Uni/Fremd/main.tex'), 'utf8'), tex('Fremd')); assert.equal(readFileSync(join(home, 'Ziel/Balkon/sources.bib'), 'utf8'), '% leer\n@book{kraut, title = {Das {Beet}}}\n\n@book{muster2024,\n  author = {Muster, Mia},\n  title = {Balkon},\n  year = {2024}\n}\n')
   assert.deepEqual(old.map((f) => readFileSync(f, 'utf8')), old, 'The files of an earlier app were touched.')
   assert.deepEqual(readdirSync(own).filter((f) => /-damaged-\d+\./.test(f)).map((f) => [f.split('-')[0], readFileSync(join(own, f), 'utf8')]).sort(), Object.entries(BROKEN).sort(), 'A broken file was not put aside.')
   await hard()
