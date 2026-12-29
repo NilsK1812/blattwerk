@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { usePrefs, type FileEntry } from './store'
 import { useT } from './i18n'
 import { mac } from './mac'
@@ -6,6 +6,8 @@ import { many } from './Git'
 import { linked } from './links'
 import { Dialog, Hit, Icon, Menu, useRows } from './ui'
 import { KINDS } from './Lookup'
+import { useChoice } from './Shelves'
+import type { Choice } from './collections'
 import { plain } from './latex/bib'
 import { goodKey, makeKey } from './latex/lookup'
 import { again, bibIn, blank, change, field, finds, goodValue, hay, lineAt, missing, names, needsOf, readBib, remove, taken, twice, useOf, usedBy, usesIn, written, yearOf, type Entry, type Field, type Uses } from './latex/sources'
@@ -43,8 +45,11 @@ type By = 'who' | 'title' | 'year'
 type Line = { e: Entry; why?: undefined } | { why: string; e?: undefined }
 
 /** The sources of a .bib file. It only shows them in another order; a click opens one. */
-export function Sources({ files, library, name, shelf = false, onOpen, onNew, onAdd, onZotero, onPaste, onText, onUndo, onRedo }: {
+export function Sources({ files, library, name, shelf = false, top, among, picked, onPicked, onSort, onOpen, onNew, onAdd, onZotero, onPaste, onText, onUndo, onRedo }: {
   files: FileEntry[]; library: string; name: string; /** It is the library, which no text belongs to. */ shelf?: boolean
+  /** What stands above the table. */ top?: ReactNode
+  /** Only these keys. */ among?: (key: string) => boolean
+  /** Sources can be ticked, to sort them into collections. */ picked?: Set<string>; onPicked?: (keys: Set<string>) => void; onSort?: (keys: string[]) => void
   onOpen: (e: Entry, before: Entry[]) => void; onNew: () => void; onAdd?: () => void; onZotero?: (what: 'zotero' | 'compare') => void; onPaste?: () => void
   /** Goes to a line of the text. */
   onText: (line: number) => void; onUndo: () => void; onRedo: () => void
@@ -62,25 +67,30 @@ export function Sources({ files, library, name, shelf = false, onOpen, onNew, on
     })) }
   }, [bib, uses, by, find, t])
   const row = (e: Entry) => all.rows.get(e)!
+  const mine = useMemo(() => (among ? bib.entries.filter((e) => among(e.key)) : bib.entries), [bib, among])
   const lines = useMemo<Line[]>(() => {
     const order = new Intl.Collator(lang, { numeric: true, sensitivity: 'base' }), dir = sort.down ? -1 : 1
-    const fits = (e: Entry) => finds(row(e).hay, want)
+    const fits = (e: Entry) => finds(row(e).hay, want), here = new Set(mine)
     // What is empty stands at the end, in both directions.
     const sorted = (some: Entry[]) => some.filter(fits).map((e) => [e, row(e)[sort.by]] as const).sort(([, a], [, b]) => (!a || !b ? Number(!a) - Number(!b) : dir * order.compare(a, b))).map(([e]) => e)
-    if (show === 'twice') return all.groups.filter((g) => g.entries.some(fits)).flatMap((g) => [{ why: WHY[g.why] }, ...g.entries.map((e) => ({ e }))])
-    return sorted(bib.entries.filter((e) => show === 'all' || (show === 'lack' ? row(e).lack.length : row(e).loose))).map((e) => ({ e }))
-  }, [all, want, show, sort, lang])
+    if (show === 'twice') return all.groups.filter((g) => g.entries.some((e) => here.has(e) && fits(e))).flatMap((g) => [{ why: WHY[g.why] }, ...g.entries.map((e) => ({ e }))])
+    return sorted(mine.filter((e) => show === 'all' || (show === 'lack' ? row(e).lack.length : row(e).loose))).map((e) => ({ e }))
+  }, [all, mine, want, show, sort, lang])
   const open = (i: number) => { const e = lines[i]?.e; if (e) onOpen(e, bib.entries) }
   const { box, sel, setSel, from, to, keys, reset, onScroll } = useRows(lines.length, HIGH, open)
-  useEffect(reset, [want, show, sort])
-  const count = (f: (r: ReturnType<typeof row>) => unknown) => bib.entries.filter((e) => f(row(e))).length, num = (n: number) => n.toLocaleString(lang)
-  const chips: [Show, string][] = [['all', `${t('All')} ${num(bib.entries.length)}`], ['twice', `${t('Duplicate')} ${num(count((r) => r.twice))}`], ['lack', `${t('Incomplete')} ${num(count((r) => r.lack.length))}`], ...(shelf ? [] : [['loose', uses.doubt ? t('Not cited') : `${t('Not cited')} ${num(count((r) => r.loose))}`]] as [Show, string][])]
+  useEffect(reset, [want, show, sort, among])
+  // Only what is still there counts as chosen.
+  const ticked = useMemo(() => (picked?.size ? [...new Set(mine.map((e) => e.key))].filter((k) => picked.has(k)) : []), [mine, picked]), shownKeys = useMemo(() => (picked ? [...new Set(lines.flatMap((l) => (l.e && (!among || among(l.e.key)) ? [l.e.key] : [])))] : []), [lines, !picked, among]), on = ticked.length ? shownKeys.filter((k) => picked!.has(k)).length : 0
+  const tick = (some: string[], yes: boolean) => { const next = new Set(ticked); for (const k of some) if (yes) next.add(k); else next.delete(k); onPicked!(next) }
+  const count = (f: (r: ReturnType<typeof row>) => unknown) => mine.filter((e) => f(row(e))).length, num = (n: number) => n.toLocaleString(lang)
+  const chips: [Show, string][] = [['all', `${t('All')} ${num(mine.length)}`], ['twice', `${t('Duplicate')} ${num(count((r) => r.twice))}`], ['lack', `${t('Incomplete')} ${num(count((r) => r.lack.length))}`], ...(shelf ? [] : [['loose', uses.doubt ? t('Not cited') : `${t('Not cited')} ${num(count((r) => r.loose))}`]] as [Show, string][])]
   const active = lines[sel] ? `source-${sel}` : undefined, zotero = linked(files), create = () => { setTyped(''); setShow('all'); onNew() }
   return (
-    <div className="code bib" onKeyDown={(e) => {
+    <div className={`code bib${picked ? ' pick' : ''}`} onKeyDown={(e) => {
       // In the app the menu does this.
       if (!mac && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); if (e.shiftKey) onRedo(); else onUndo() } else keys(e)
     }}>
+      {shelf && top}
       <div className="bib-bar">
         <label className="past-find"><Icon name="search" size={18} />
           <input value={typed} spellCheck={false} autoComplete="off" role="combobox" aria-expanded aria-controls="bib-list" aria-activedescendant={active} aria-label={t('Search sources')} placeholder={t('Search sources')} onChange={(e) => setTyped(e.target.value)} />
@@ -91,17 +101,19 @@ export function Sources({ files, library, name, shelf = false, onOpen, onNew, on
             ...(onZotero && (zotero.any || zotero.broken) ? [{ kind: 'line' as const }, { label: `${t('Compare with Zotero')}…`, note: (lang === 'de' ? `${many(zotero.count, 'Quelle kommt', 'Quellen kommen')} aus Zotero` : `${many(zotero.count, 'source comes', 'sources come')} from Zotero`), onPick: () => onZotero('compare') }] : [])]}>{t('Add')}<Icon name="chevron" size={14} /></Menu>)}
         <div className="bib-chips" role="group" aria-label={t('Show')}>{chips.map(([id, name]) => <button key={id} type="button" aria-pressed={show === id} onClick={() => setShow(id)}>{name}</button>)}</div>
       </div>
+      {!shelf && top}
       {text !== null && bib.broken.length > 0 && <p className="bib-broken" role="status">{t('Blattwerk can’t read these places for certain and leaves them alone:')} {bib.broken.slice(0, 5).map((at) => lineAt(text, at)).map((n) => <button key={n} type="button" className="text-button" onClick={() => onText(n)}>{t('Line')} {n}</button>)}{bib.broken.length > 5 && ' …'}</p>}
-      {show !== 'twice' && <div className="bib-head">{([['who', 'Author'], ['title', 'Title'], ['year', 'Year']] as [By, string][]).map(([id, name]) => (
+      {show !== 'twice' && <div className="bib-head">{picked && <input type="checkbox" aria-label={t('Select all')} disabled={!shownKeys.length} checked={on > 0 && on === shownKeys.length} ref={(x) => { if (x) x.indeterminate = on > 0 && on < shownKeys.length }} onChange={(e) => tick(shownKeys, e.target.checked)} />}{([['who', 'Author'], ['title', 'Title'], ['year', 'Year']] as [By, string][]).map(([id, name]) => (
         <button key={id} type="button" aria-label={`${t('Sort by')} ${t(name)}`} aria-pressed={sort.by === id} data-down={(sort.by === id && sort.down) || undefined} onClick={() => setSort({ by: id, down: sort.by === id && !sort.down })}>{t(name)}{sort.by === id && <Icon name="chevron" size={14} />}</button>))}</div>}
-      <div className="bib-list" id="bib-list" ref={box} role="listbox" tabIndex={0} aria-label={t('Sources')} aria-activedescendant={active} onScroll={onScroll}>
+      <div className="bib-list" id="bib-list" ref={box} role="listbox" tabIndex={0} aria-label={t('Sources')} aria-multiselectable={!!picked || undefined} aria-activedescendant={active} onScroll={onScroll} onKeyDown={(e) => { const l = lines[sel]?.e; if (e.key === ' ' && picked && l && e.target === e.currentTarget) { e.preventDefault(); tick([l.key], !picked.has(l.key)) } }}>
         <div role="presentation" style={{ height: lines.length * HIGH }}>
           {lines.slice(from, to).map((l, k) => {
             const i = from + k, top = i * HIGH
             if (!l.e) return <div key={i} id={`source-${i}`} role="option" aria-disabled aria-selected={i === sel} className="bib-why" style={{ top }}>{t(l.why)}</div>
             const r = row(l.e), said = [r.lack.length ? `${t('Missing')}: ${r.lack.map((n) => label(t, n)).join(', ')}` : '', r.twice && show !== 'twice' ? t('duplicate') : ''].filter(Boolean).join(' · '), rest = `${l.e.key} · ${kind(t, l.e.type)}`
             return (
-              <div key={i} id={`source-${i}`} role="option" className="bib-row" aria-selected={i === sel} aria-posinset={i + 1} aria-setsize={lines.length} style={{ top }} onClick={() => { setSel(i); open(i) }}>
+              <div key={i} id={`source-${i}`} role="option" className="bib-row" aria-selected={picked ? picked.has(l.e.key) : i === sel} data-on={(picked && i === sel) || undefined} aria-posinset={i + 1} aria-setsize={lines.length} style={{ top }} onClick={() => { setSel(i); open(i) }}>
+                {picked && <input type="checkbox" tabIndex={-1} aria-hidden checked={picked.has(l.e.key)} onChange={(e) => tick([l.e!.key], e.target.checked)} onClick={(e) => { e.stopPropagation(); setSel(i) }} />}
                 <span title={r.who}>{r.who ? <Hit text={r.who} find={want} /> : '–'}</span>
                 <span title={r.title}>{r.title ? <Hit text={r.title} find={want} /> : '–'}<small title={[said, rest].filter(Boolean).join(' · ')}>{said && <><em>{said}</em> · </>}<Hit text={rest} find={want} /></small></span>
                 <span>{r.year || '–'}</span>
@@ -111,8 +123,9 @@ export function Sources({ files, library, name, shelf = false, onOpen, onNew, on
         </div>
         {show === 'loose' && uses.doubt ? <p>{t('It is not certain here which sources the text cites, so none is listed.')} {doubt(t, uses)}</p>
           : show === 'loose' && uses.all ? <p>{t('\\nocite{*} takes all sources into the bibliography.')}</p>
-          : !lines.length && <p>{t(!bib.entries.length ? 'There are no sources yet.' : 'Nothing found.')}</p>}
+          : !lines.length && <p>{t(!bib.entries.length ? 'There are no sources yet.' : !mine.length ? 'There are no sources here.' : 'Nothing found.')}</p>}
       </div>
+      {ticked.length > 0 && <div className="picked" role="status"><b>{num(ticked.length)} {t('selected')}</b>{on < shownKeys.length && <button type="button" className="text-button" onClick={() => tick(shownKeys, true)}>{t('Select all $').replace('$', num(shownKeys.length))}</button>}<span /><button type="button" className="button" onClick={() => onSort!(ticked)}>{t('Sort in')}…</button><button type="button" className="text-button" onClick={() => onPicked!(new Set())}>{t('Clear selection')}</button></div>}
     </div>
   )
 }
@@ -123,16 +136,17 @@ const read = (s?: { f: Field }) => (s?.f.value ?? '').replace(/\r\n/g, '\n')
 
 const Copy = ({ text }: { text: string }) => { const t = useT(), [done, setDone] = useState(false); return <button type="button" className="text-button" onClick={() => navigator.clipboard?.writeText(text).then(() => setDone(true), () => {})}>{t(done ? 'Copied' : 'Copy citation')}</button> }
 /** One source with all its fields, or a new one. What was typed stays, whatever happens to the file in the meantime. */
-export function EditSource({ files, library, name, entry: given, before, users, onSave, onNew, onClose }: {
+export function EditSource({ files, library, name, entry: given, before, at, users, onSave, onNew, onClose }: {
   files: FileEntry[]; library: string; name: string; entry: Entry | null; before: Entry[]
+  /** The collection that is open. */ at?: string
   /** Only in the library: the projects that need a source from there. */
   users?: (e: Entry) => string[]
-  /** Exchanges the text of the file, but only if it is still the one that was shown. `gone` was deleted. */
-  onSave: (was: string, next: string, gone?: Entry) => boolean
-  onNew: (source: string) => void; onClose: () => void
+  /** Exchanges the text of the file, but only if it is still the one that was shown. `gone` was deleted, `moved`: the key it had and has. */
+  onSave: (was: string, next: string, gone?: Entry, moved?: Map<string, string>) => boolean
+  onNew: (source: string, into?: Choice) => void; onClose: () => void
 }) {
   const t = useT(), { text, bib, uses, by, known, find } = useBib(files, library, name)
-  const [typed, setTyped] = useState<Record<string, string>>({}), [sort, setSort] = useState('book'), [bad, setBad] = useState(''), [sure, setSure] = useState(false)
+  const [typed, setTyped] = useState<Record<string, string>>({}), [sort, setSort] = useState('book'), [bad, setBad] = useState(''), [sure, setSure] = useState(false), into = useChoice(at)
   const entry = useMemo(() => given ?? blank(sort), [given, sort]), [own, setKey] = useState(given?.key)
   const now = useMemo(() => given && again(given, before, bib.entries), [bib]), was = useMemo(() => slots(entry), [entry]), is = slots(now), moved = !!now && now.raw !== entry.raw
   const more = useMemo(() => {
@@ -154,20 +168,22 @@ export function EditSource({ files, library, name, entry: given, before, users, 
   const shut = useMemo(() => (given ? null : taken(text ?? '', known.keys())), [text, known])
   const key = own ?? makeKey({ type: sort, fields: { author: value('author'), editor: value('editor'), title: value('title'), year: /\d{4}/.exec(value('year'))?.[0] ?? '' } }, shut!)
   const fresh = key.trim(), empty = !given && !Object.values(typed).some((v) => v.trim()), badKey = (now && (locked || fresh === entry.key)) ? '' : !goodKey(fresh) ? 'The key can’t be empty or contain spaces, commas or brackets.' : shut?.has(fresh.toLowerCase()) || known.has(fresh) || (given && !now && bib.broken.length > 0 && text!.includes(fresh)) ? 'This key is already taken.' : ''
+  /** A new source of the library goes into a collection. */
+  const asks = !!users && !now && !into.ready
   const plan = (e: Entry, at: Map<string, { i: number }>) => {
     const old = new Map<number, string>(), made = new Map<string, string>()
     for (const n of all) { const s = at.get(n), v = typed[n]; if (v === undefined || (now && v === there(n))) continue; const field = n.replace(/ \d+$/, ''), w = written(field, v); if (s) old.set(s.i, w); else made.set(field, w) }
     return { key: now && locked ? e.key : fresh, old, fresh: made }
   }
   const HOW = 'This could not be changed without touching something else. Please change it in the text.'
-  const put = (next: string | null, gone?: Entry) => { if (next === null) setBad(HOW); else if (next === text || onSave(text!, next, gone)) onClose() }
+  const put = (next: string | null, gone?: Entry, moved?: Map<string, string>) => { if (next === null) setBad(HOW); else if (next === text || onSave(text!, next, gone, moved)) onClose() }
   const drop = () => { setBad(''); if (users && !(alone && (needing.length || others.length))) put(remove(text!, now!), now!); else setSure(true) }
   const submit = () => {
     if (sure && now) return put(remove(text!, now), now)
-    if (wrong.length || badKey || empty) return
-    if (now) return put(change(text!, now, plan(now, is)))
+    if (wrong.length || badKey || empty || asks) return
+    if (now) { const p = plan(now, is); return put(change(text!, now, p), undefined, new Map([[now.key, p.key]])) }
     const bare = readBib(entry.raw).entries[0], next = change(entry.raw, bare, plan(bare, was))
-    if (next === null) setBad(HOW); else { onNew(next); onClose() }
+    if (next === null) setBad(HOW); else { onNew(next, users && into.choice); onClose() }
   }
   const gone = given && !now && <p className="warning" role="alert">{t('This source is no longer in the file, or its place can’t be read for certain any more. What you typed is still here, and you can add it as a new source.')}</p>
   const news = moved && <p className="warning" role="alert">{t('This source was changed elsewhere in the meantime. What you typed is still here.')}</p>
@@ -189,7 +205,7 @@ export function EditSource({ files, library, name, entry: given, before, users, 
   return (
     <Dialog key="edit" title={t(given ? 'Edit source' : 'New source')} onClose={onClose} onSubmit={submit}
       actions={<>{now && <button type="button" className="button plain bib-gone" onClick={drop}>{t('Delete source')}</button>}
-        <button type="button" className="button plain" onClick={onClose}>{t('Cancel')}</button><button className="button" disabled={wrong.length > 0 || !!badKey || empty}>{t(!given ? 'Add' : !now ? 'Add as a new source' : clashes.length ? 'Use what I typed' : 'Apply')}</button></>}>
+        <button type="button" className="button plain" onClick={onClose}>{t('Cancel')}</button><button className="button" disabled={wrong.length > 0 || !!badKey || empty || asks}>{t(!given ? 'Add' : !now ? 'Add as a new source' : clashes.length ? 'Use what I typed' : 'Apply')}</button></>}>
       {gone}{news}
       {given ? <p className="hint bib-kind">{kind(t, entry.type)}</p> : <label className="field bib-kind">{t('Kind')}<select value={sort} onChange={(e) => setSort(e.target.value)}>{Object.keys(NEW).map((n) => <option key={n} value={n}>{kind(t, n)}</option>)}</select></label>}
       <div className="bib-fields">
@@ -213,6 +229,7 @@ export function EditSource({ files, library, name, entry: given, before, users, 
           {locked && <small>{locked}</small>}{badKey && <small role="alert">{t(badKey)}</small>}
         </div>
       </div>
+      {users && !now && into.node}
       {bad && <p className="error" role="alert">{t(bad)}</p>}
     </Dialog>
   )

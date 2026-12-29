@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
 import { useT } from './i18n'
 import { mac } from './mac'
+import { useChoice } from './Shelves'
+import type { Choice } from './collections'
 import { Dialog } from './ui'
 import { parseBib, plain } from './latex/bib'
 import { findSame, goodKey, makeKey, readId, show, toBib, type Source } from './latex/lookup'
@@ -18,7 +20,7 @@ const SAY = {
 }
 
 /** Looks up a source by its number. Nothing is sent before the button is pressed, and then only the number. */
-export function Lookup({ targets, onAdd, onClose }: { targets: Target[]; onAdd: (target: string, entry: string) => void; onClose: () => void }) {
+export function Lookup({ targets, at, onAdd, onClose }: { targets: Target[]; /** The collection that is chosen before. */ at?: string; /** Without an entry, the source that has this key already only comes into the collection. */ onAdd: (target: string, entry: string | null, into: Choice | undefined, key: string) => void; onClose: () => void }) {
   const t = useT()
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
@@ -26,9 +28,9 @@ export function Lookup({ targets, onAdd, onClose }: { targets: Target[]; onAdd: 
   const [found, setFound] = useState<Source | null>(null)
   const [key, setKey] = useState('')
   const [target, setTarget] = useState(targets[0].id)
-  const open = useRef(true)
+  const open = useRef(true), into = useChoice(at)
   const taken = useMemo(() => new Set(targets.flatMap((x) => parseBib(x.text).map((e) => e.key))), [targets])
-  const same = useMemo(() => found && findSame(found, targets), [found, targets])
+  const same = useMemo(() => found && findSame(found, targets), [found, targets]), shelf = target === '' && !!found, there = shelf && same?.where === targets.find((x) => x.id === '')!.name
 
   const look = async () => {
     const id = readId(typed)
@@ -46,10 +48,10 @@ export function Lookup({ targets, onAdd, onClose }: { targets: Target[]; onAdd: 
   const submit = () => {
     if (busy) return
     if (!found) return void look()
-    if (wrong) return
-    onAdd(target, toBib(found, key.trim()))
-    close()
+    if (there) sort(); else add()
   }
+  const add = () => { if (found && !wrong && !(shelf && !into.ready)) { onAdd(target, toBib(found, key.trim()), shelf ? into.choice : undefined, key.trim()); close() } }
+  const sort = () => { if (into.ready) { onAdd(target, null, into.choice, same!.entry.key); close() } }
   const f = found?.fields ?? {}, people = (s = '') => s.split(' and ').filter(Boolean).map(show)
   const where = f.journal ?? f.booktitle ?? f.series
   const lines: [string, string | undefined][] = [
@@ -59,7 +61,8 @@ export function Lookup({ targets, onAdd, onClose }: { targets: Target[]; onAdd: 
   return (
     <Dialog title={t('Add source by DOI or ISBN')} onClose={close} onSubmit={submit}
       actions={<><button type="button" className="button plain" onClick={close}>{t('Cancel')}</button>
-        <button className="button" disabled={busy || !typed.trim() || !!wrong}>{busy ? `${t('Searching')}…` : t(!found ? 'Look up' : same ? 'Add anyway' : 'Add')}</button></>}>
+        {there && <button type="button" className="button plain" disabled={!!wrong || !into.ready} onClick={add}>{t('Add anyway')}</button>}
+        <button className="button" disabled={busy || !typed.trim() || (!!wrong && !there) || (shelf && !into.ready)}>{busy ? `${t('Searching')}…` : t(!found ? 'Look up' : there ? 'Put into the collection' : same ? 'Add anyway' : 'Add')}</button></>}>
       <label className="field">{t('DOI or ISBN')}<input autoFocus spellCheck={false} disabled={busy} value={typed} placeholder="10.1000/xyz123 · 978-3-16-148410-0" onChange={(e) => { setTyped(e.target.value); setBad(''); setFound(null) }} /></label>
       {bad && <p className="error" role="alert">{t(bad)}</p>}
       {!found && <p className="hint">{t('Only this number is sent, and only when you press “Look up”: a DOI to Crossref and DataCite, an ISBN to the German National Library and Open Library.')}</p>}
@@ -70,6 +73,7 @@ export function Lookup({ targets, onAdd, onClose }: { targets: Target[]; onAdd: 
           <label className="field">{t('Key for \\cite')}<input spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} /></label>
           {wrong && <p className="error" role="alert">{t(wrong)}</p>}
           {targets.length > 1 && <label className="field">{t('Add to')}<select value={target} onChange={(e) => setTarget(e.target.value)}>{targets.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+          {shelf && into.node}
         </>
       )}
     </Dialog>

@@ -15,6 +15,7 @@ export function RestoredNote({ result: r, onClose }: { result: Restored; onClose
     : [n(r.projects, 'project', 'projects'), n(r.tags, 'tag', 'tags'), n(r.sources, 'source', 'sources')]
   const say = [
     `${de ? 'Hinzugefügt' : 'Added'}: ${parts[0]}, ${parts[1]} ${de ? 'und' : 'and'} ${parts[2]}.`,
+    r.collections ? (de ? `Dazu ${n(r.collections, 'Sammlung', 'Sammlungen')} der Bibliothek.` : `Also ${n(r.collections, 'collection', 'collections')} of the library.`) : '',
     r.copies ? (de ? `${n(r.copies, 'Projekt hat', 'Projekte haben')} sich seit der Sicherung geändert und ${r.copies === 1 ? 'steht' : 'stehen'} deshalb zusätzlich als „(Sicherung)“ in der Liste.` : `${n(r.copies, 'project has', 'projects have')} changed since the backup and ${r.copies === 1 ? 'was' : 'were'} added as a second one named “(Backup)”.`) : '',
     r.kept ? (de ? `${n(r.kept, 'Quelle', 'Quellen')} mit gleichem Schlüssel, aber anderem Inhalt ${r.kept === 1 ? 'blieb' : 'blieben'}, wie sie hier ${r.kept === 1 ? 'war' : 'waren'}.` : `${n(r.kept, 'source', 'sources')} with the same key but different content stayed as ${r.kept === 1 ? 'it was' : 'they were'} here.`) : '',
     de ? 'Nichts Vorhandenes wurde überschrieben.' : 'Nothing that was already here has been overwritten.',

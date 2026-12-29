@@ -27,6 +27,8 @@ import type { Check } from './checker'
 import { languageOf, type Hit } from './latex/prose'
 import { Lookup, type Target } from './Lookup'
 import { EditSource, Sources } from './Sources'
+import { ChooseShelves, Connect, Outside, Uses } from './Shelves'
+import { added, offered, outside, shelvesOf, type Choice } from './collections'
 import { join, type Entry } from './latex/sources'
 import { asCommands, FindButton, Finder, linesWith, useFind, type Row } from './Finder'
 import { forget } from './Cover'
@@ -39,7 +41,7 @@ const FromZotero = lazy(() => import('./Zotero').then((m) => ({ default: m.FromZ
 
 type View = 'both' | 'code' | 'preview' | 'files'
 type Side = 'files' | 'search' | 'grammar' | 'git' | 'comments' | null
-type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'git' | 'comments' | 'zip' | 'find' | 'about' } | { kind: 'zotero' | 'compare'; file: string } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | { kind: 'source'; file: string; entry: Entry | null; before: Entry[] } | null
+type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'git' | 'comments' | 'zip' | 'find' | 'about' | 'shelves' | 'connect' } | { kind: 'zotero' | 'compare'; file: string } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | { kind: 'source'; file: string; entry: Entry | null; before: Entry[] } | null
 const KEEP = 'blattwerk-editor'
 /** `room` and `share`: like `side` and `split`, for the new interface. */
 interface Kept extends Style { side: number; split: number; room: number; share: number; outline: number; auto: boolean; real: boolean; tidy: boolean; table: boolean }
@@ -72,7 +74,7 @@ interface Job { run: Promise<'done' | 'failed' | 'cancelled'>; again: boolean; l
 /** `at`: a line that was found in the overview. */
 export default function Editor({ project, pdf, at }: { project: Project; pdf: boolean; at?: { file: string; line: number } }) {
   const t = useT()
-  const { library } = useData()
+  const { library, collections } = useData()
   const { theme, lang } = usePrefs()
   const pending = usePending()
   const small = useMedia('(max-width: 991.98px)')
@@ -307,8 +309,9 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   }
   /** The open file comes first. */
   const targets = (): Target[] => [...project.files.filter((f) => !f.data && /\.bib$/i.test(f.name)).sort((a, b) => Number(b.name === current) - Number(a.name === current)).map((f) => ({ id: f.name, name: f.name, text: f.content })), { id: '', name: t('Library'), text: library }]
-  const addSource = (to: string, entry: string) => {
-    if (!to) return update((d) => ({ ...d, library: join(d.library, entry) }))
+  const addSource = (to: string, entry: string | null, into?: Choice, key = '') => {
+    if (!to) return update((d) => added(d, into!, entry === null ? d.library : join(d.library, entry), [key]))
+    if (entry === null) return
     if (past.has(to)) trace(to).replaced = true
     setFiles((all) => all.map((f) => (f.name === to ? { ...f, content: join(f.content, entry) } : f)))
   }
@@ -326,6 +329,10 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   }
   const resting = useDeferredValue(project.files), tally = useMemo(() => count(resting, rootOf(resting, current)), [resting, current])
   const [goal, setGoal] = useGoal(project.id)
+  const only = useMemo(() => offered(project, collections), [project.shelves, collections]), uses = only && shelvesOf(project, collections)
+  // Cited sources from other collections. Not before somebody rests, because on the way to one key there may be another.
+  const [beyond, setBeyond] = useState<Entry[]>([])
+  useEffect(() => { if (!only) return setBeyond((old) => (old.length ? [] : old)); const wait = setTimeout(() => setBeyond(outside(project, project.files, library, collections)), 700); return () => clearTimeout(wait) }, [project.files, project.shelves, library, collections])
   // ---- The grammar check, only in the app
   const speaks = useMemo(() => (mac ? languageOf(resting, rootOf(resting, current)) : undefined), [resting, current])
   const grammar = useGrammar(project.id, speaks), tex = !!file && file.data === undefined && /\.tex$/i.test(file.name), wanted = grammar.active && tex && grammar.report?.state !== 'failed' ? grammar.lang : null
@@ -418,7 +425,7 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
     ...(mac ? [{ kind: 'line' as const }, { label: `${t('Source by DOI or ISBN')}…`, onPick: () => setAsk({ kind: 'lookup' }) }] : []),
   ]
   const layouts: Item[] = ([['both', 'Code and preview'], ['code', 'Code only'], ['preview', 'Preview only']] as [View, string][]).map(([id, label]) => ({ label: t(label), selected: mode === id, onPick: () => setView(id) }))
-  const projectItems: Item[] = [{ label: t('Rename'), onPick: () => setAsk({ kind: 'title' }) }, { label: t('Download PDF'), keys: key('pdf'), onPick: () => void print() }, { label: t('Download .zip file'), onPick: zip }, ...(mac ? [{ label: t('Show in Finder'), keys: key('finder'), onPick: () => reveal.show(project.id) }, { label: t('Move project…'), onPick: () => setAsk({ kind: 'move' }) }] : [])]
+  const projectItems: Item[] = [{ label: t('Rename'), onPick: () => setAsk({ kind: 'title' }) }, { label: t('Download PDF'), keys: key('pdf'), onPick: () => void print() }, { label: t('Download .zip file'), onPick: zip }, { label: `${t('Collections of the library')}…`, onPick: () => setAsk({ kind: 'shelves' }) }, ...(mac ? [{ label: t('Show in Finder'), keys: key('finder'), onPick: () => reveal.show(project.id) }, { label: t('Move project…'), onPick: () => setAsk({ kind: 'move' }) }] : [])]
   /** Elsewhere the menu bar of the system has them. */
   const clip: Item[] = fresh && barless ? [...([['Cut', 'cut'], ['Copy', 'copy'], ['Paste', 'paste']] as const).map(([label, name]) => ({ label: t(label), keys: key(name), onPick: () => { if (code.current) { code.current.focus(); void mac!.menu(name) } } })), { kind: 'line' }] : []
   const menus: [string, Item[]][] = [
@@ -613,10 +620,11 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
           ))}
           {bare && <p className="said" role="alert"><span>{t('Select the text you want to comment on first.')}</span><button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setBare(false)}><Icon name="close" size={18} /></button></p>}
           {said?.file === current && <p className="said" role={said.bad ? 'alert' : 'status'}><span>{said.text}</span><button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setSaid(null)}><Icon name="close" size={18} /></button></p>}
-          {table && <Sources key={`table ${file.name}`} files={project.files} library={library} name={file.name} onOpen={(entry, before) => setAsk({ kind: 'source', file: file.name, entry, before })} onNew={() => setAsk({ kind: 'source', file: file.name, entry: null, before: [] })} onAdd={mac && (() => setAsk({ kind: 'lookup' }))} onZotero={(kind) => setAsk({ kind, file: file.name })}
+          {!bare && said?.file !== current && ask?.kind !== 'connect' && <Outside project={project} list={beyond} onChoose={() => setAsk({ kind: 'connect' })} />}
+          {table && <Sources key={`table ${file.name}`} top={<Uses project={project} onPick={() => setAsk({ kind: 'shelves' })} />} files={project.files} library={library} name={file.name} onOpen={(entry, before) => setAsk({ kind: 'source', file: file.name, entry, before })} onNew={() => setAsk({ kind: 'source', file: file.name, entry: null, before: [] })} onAdd={mac && (() => setAsk({ kind: 'lookup' }))} onZotero={(kind) => setAsk({ kind, file: file.name })}
             onText={(line) => goto(file.name, line)} onUndo={() => code.current?.undo()} onRedo={() => code.current?.redo()} />}
           {file && !file.data
-            ? <CodeArea hidden={table} key={`${turn}/${file.name}`} value={file.content} name={file.name} trace={trace(file.name)} notes={notes} jump={jump} label={file.name} api={code} grammar={check} look={fresh ? 'new' : 'classic'} onPlace={setSpot} onPictures={pictures} around={() => ({ files: files.current, library, only: null, name: file.name, root: rootOf(files.current, file.name)?.name, t })} onCompile={() => void compile()}
+            ? <CodeArea hidden={table} key={`${turn}/${file.name}`} value={file.content} name={file.name} trace={trace(file.name)} notes={notes} jump={jump} label={file.name} api={code} grammar={check} look={fresh ? 'new' : 'classic'} onPlace={setSpot} onPictures={pictures} around={() => ({ files: files.current, library, only, name: file.name, root: rootOf(files.current, file.name)?.name, t })} onCompile={() => void compile()}
                 marks={marks} onComment={comment} onMark={(ids) => { setBare(false); if (!ids.includes(remarks.on)) remarks.setOn(ids[0] ?? '') }}
                 onChange={(content) => { setSaid(null); setFiles((all) => all.map((f) => (f.name === file.name ? { ...f, content } : f))) }} />
             : <div className="binary">{file?.data?.startsWith('data:image/') ? <img src={file.data} alt={file.name} /> : <p>{t(file ? 'This file can’t be edited as text.' : 'Pick a file on the left to write.')}</p>}</div>}
@@ -697,7 +705,9 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
         onNew={(source) => { if (project.files.some((f) => f.name === ask.file)) addSource(ask.file, source); else put([{ name: ask.file, content: `${source}\n` }]) }} />}
       {ask?.kind === 'zotero' && mac && <Suspense><FromZotero {...zotero(ask.file)} /></Suspense>}
       {ask?.kind === 'compare' && mac && <Suspense><WithZotero {...zotero(ask.file)} /></Suspense>}
-      {ask?.kind === 'lookup' && mac && <Lookup targets={targets()} onAdd={addSource} onClose={() => setAsk(null)} />}
+      {ask?.kind === 'shelves' && <ChooseShelves project={project} files={() => latest().files} onFile={(f) => bringBack([f])} onClose={() => setAsk(null)} />}
+      {ask?.kind === 'connect' && <Connect project={project} list={beyond} onClose={() => setAsk(null)} />}
+      {ask?.kind === 'lookup' && mac && <Lookup targets={targets()} at={uses?.length === 1 ? uses[0].id : undefined} onAdd={addSource} onClose={() => setAsk(null)} />}
       {ask?.kind === 'settings' && (
         <Dialog title={t('Settings')} onClose={() => setAsk(null)} actions={<button className="button">OK</button>}>
           <div className="setting"><span>{t('Theme')}</span><ThemeSwitch name="editor-theme" key={theme} /></div>

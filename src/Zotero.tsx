@@ -10,8 +10,10 @@ import { field, finds, names, readBib, taken } from './latex/sources'
 import { below, bring, compare, fetchAll, formOf, here, look, meet, nameOfFound, noOf, present, settle, shelves, sourcesOf, type Ask, type Brought, type Changed, type Collection, type Diff, type Found, type Met, type No, type Remote, type Shelf } from './latex/zotero'
 import { Clashes, LABELS, type Answer } from './Sources'
 import { freeKey } from './latex/shelf'
+import { useChoice } from './Shelves'
+import type { Choice } from './collections'
 
-interface Props { files: FileEntry[]; library: string; name: string; /** The files as they are at this very moment. */ now: () => FileEntry[]; onChange: (next: FileEntry[]) => void; onClose: () => void }
+interface Props { files: FileEntry[]; library: string; name: string; /** The files as they are at this very moment. */ now: () => FileEntry[]; onChange: (next: FileEntry[], /** Only for the library. */ into?: { choice: Choice; keys: string[]; moved: Map<string, string> }) => void; onClose: () => void }
 
 /** What helps, for each reason. The names of the setting are those of Zotero itself. */
 const HELP: Record<Exclude<No, 'stopped'>, [string, string]> = {
@@ -75,12 +77,14 @@ const Damaged = ({ files }: { files: FileEntry[] }) => { const t = useT(); retur
 
 const HIGH = 48
 /** Sources to pick, one by one or a whole collection. */
-export function FromZotero({ files, library, name, now, onChange, onClose, shelf: own = false }: Props & { /** Into the library: nothing is connected, and what is there already can be taken once more. */ shelf?: boolean }) {
+export function FromZotero({ files, library, name, now, onChange, onClose, shelf: own = false, at }: Props & { /** The collection that is open. */ at?: string; /** Into the library: nothing is connected, and what is there already can be taken once more. */ shelf?: boolean }) {
   const t = useT(), { lang } = usePrefs(), de = lang === 'de', { go, no, busy } = useZotero()
   const [all, setAll] = useState<Shelf[] | null>(null), [place, setPlace] = useState<{ shelf: number; item: string }>({ shelf: 0, item: '' })
   const [lists, setLists] = useState(new Map<string, Found[]>()), [picked, setPicked] = useState(new Map<string, Found>()), [joins, setJoins] = useState(new Map<string, { line: Joined; items: Found[] }>())
   const [typed, setTyped] = useState(''), want = useDeferredValue(typed.trim()), [got, setGot] = useState<Brought | null>(null), [bad, setBad] = useState(''), [taking, setTaking] = useState(false)
   const project = useMemo(() => here(files), [files]), id = `${place.shelf} ${place.item}`, shelf = all?.[place.shelf], list = lists.get(id)
+  // The collection in Zotero from which something was ticked last, otherwise the one that is shown.
+  const [source, setSource] = useState(''), shownName = shelf?.collections.find((c) => c.item === place.item)?.name ?? '', into = useChoice(at, own ? (picked.size ? source : shownName) : '')
   const form = useMemo(() => formOf(files), [files]), [known, setKnown] = useState(new Map<string, Met>()), [clash, setClash] = useState<{ rows: Parameters<typeof bring>[3]; met: Met[] } | null>(null)
   // Whether what is there says the same is asked on the side. Until it is known, the source can be picked, and it is compared later on.
   useEffect(() => {
@@ -108,8 +112,9 @@ export function FromZotero({ files, library, name, now, onChange, onClose, shelf
     const order = new Intl.Collator(lang, { numeric: true, sensitivity: 'base' })
     return (list ?? []).map((f) => { const id = nameOfFound(f), there = present(project, f), met = there && own ? known.get(id) : undefined; return { f, id, there, met, have: there && (!own || (!!met?.diffs && !met.diffs.length)), hay: searchable(`${f.title} ${f.author} ${f.year} ${f.key}`) } }).sort((a, b) => order.compare(a.f.who || '\uffff', b.f.who || '\uffff') || order.compare(a.f.title, b.f.title))
   }, [list, project, lang, known])
-  const shown = useMemo(() => lines.filter((l) => finds(l.hay, want)), [lines, want]), free = shown.filter((l) => !l.have), on = free.filter((l) => picked.has(l.id)).length
-  const toggle = (some: typeof lines, yes: boolean) => setPicked((old) => { const next = new Map(old); for (const l of some) if (yes && !l.have) next.set(l.id, l.f); else next.delete(l.id); return next })
+  const shut = (l: { have: boolean }) => l.have && !own
+  const shown = useMemo(() => lines.filter((l) => finds(l.hay, want)), [lines, want]), free = shown.filter((l) => !shut(l)), on = free.filter((l) => picked.has(l.id)).length
+  const toggle = (some: typeof lines, yes: boolean) => { if (yes) setSource(shownName); setPicked((old) => { const next = new Map(old); for (const l of some) if (yes && !shut(l)) next.set(l.id, l.f); else next.delete(l.id); return next }) }
   const { box, sel, setSel, from, to, keys, reset, onScroll } = useRows(shown.length, HIGH, (i) => { const l = shown[i]; if (l) toggle([l], !picked.has(l.id)) })
   useEffect(reset, [id, want])
   const parts = shelf && place.item ? below(shelf.collections, place.item) : [], libs = new Set(list?.map((f) => f.lib)), lib = shelf?.group ? `g${shelf.group}` : [...libs][0]
@@ -117,7 +122,7 @@ export function FromZotero({ files, library, name, now, onChange, onClose, shelf
   const joining = !!line && joins.has(nameOfLine(line))
   const join = (yes: boolean) => { setJoins((old) => { const next = new Map(old); if (yes) next.set(nameOfLine(line!), { line: line!, items: list! }); else next.delete(nameOfLine(line!)); return next }); toggle(lines, yes) }
   const submit = async () => {
-    if (taking || (!picked.size && !joins.size)) return
+    if (taking || (!picked.size && !joins.size) || (own && !into.ready)) return
     setBad(''); setTaking(true)
     const some = [...picked.values()], form = formOf(now()), rows = await go((ask, step) => fetchAll(ask, some, form, step))
     setTaking(false)
@@ -134,7 +139,8 @@ export function FromZotero({ files, library, name, now, onChange, onClose, shelf
     const before = now(), h = here(before), more: Line[] = [...joins.values()].flatMap(({ line, items }) => [line, ...items.filter((f) => !picked.has(nameOfFound(f)) && !present(h, f)).map((f): Line => ({ type: 'source', lib: f.lib, item: f.item }))]).filter((x) => x.type === 'collection' || !h.links.has(nameOfLine(x)))
     const out = bring(before, name, some, rows, form, keysOf(library), more, answers && new Map([...answers].map(([id, a]) => [id, a === 'both' ? { key: seconds.get(id)! } : a])))
     if (!out) return setBad(HOW)
-    onChange(out.files)
+    // Whoever is there already only comes into the collection; values that were taken over do not make another source of it.
+    if (own) { const after = here(out.files); onChange(out.files, { choice: into.choice, keys: some.flatMap((f) => after.find(f)?.e.key ?? []), moved: new Map((clash?.met ?? []).map(({ e }) => [e.key, e.key])) }) } else onChange(out.files)
     if (out.left.length || out.less.length) setGot(out); else onClose()
   }
   if (got) return <Left got={got} onClose={onClose} />
@@ -146,11 +152,11 @@ export function FromZotero({ files, library, name, now, onChange, onClose, shelf
   if (no && no !== 'stopped') return <Help no={no} onClose={onClose} onAgain={() => { if (all) void open(place.shelf, place.item); else void begin() }} />
   const nav = (n: number, s: Shelf, above: string, deep: number): ReactNode => s.collections.filter((c) => (above ? c.above === above : !s.collections.some((x) => x.item === c.above))).sort((a, b) => a.name.localeCompare(b.name, lang)).map((c: Collection) => (
     <div key={c.item}><button type="button" aria-current={place.shelf === n && place.item === c.item ? 'true' : undefined} style={{ paddingLeft: 10 + Math.min(deep, 5) * 16 }} onClick={() => void open(n, c.item)}><span title={c.name}>{c.name}</span>{c.size > 0 && <small>{c.size.toLocaleString(lang)}</small>}</button>{deep < 30 && nav(n, s, c.item, deep + 1)}</div>))
-  const n = [...picked.keys()].filter((id) => own ? !lines.some((l) => l.id === id && l.have) : !present(project, picked.get(id)!)).length
+  const n = own ? picked.size : [...picked.keys()].filter((id) => !present(project, picked.get(id)!)).length
   return (
     <Dialog key="pick" title={t('Sources from Zotero')} onClose={onClose} onSubmit={() => void submit()}
       actions={<><span className="zot-say">{(de ? 'Kommt in $. In Zotero ändert sich nichts.' : 'Goes into $. Nothing changes in Zotero.').replace('$', () => (!own ? name : de ? 'die Bibliothek' : 'the library'))}</span><button type="button" className="button plain" onClick={onClose}>{t('Cancel')}</button>
-        <button className="button" disabled={taking || !!busy || (!n && !joins.size)}>{taking ? `${t('Reading')}…` : n || !joins.size ? (de ? `${many(n, 'Quelle', 'Quellen')} übernehmen` : `Take ${many(n, 'source', 'sources')}`) : t('Connect collection')}</button></>}>
+        <button className="button" disabled={taking || !!busy || (!n && !joins.size) || (own && !into.ready)}>{taking ? `${t('Reading')}…` : n || !joins.size ? (de ? `${many(n, 'Quelle', 'Quellen')} übernehmen` : `Take ${many(n, 'source', 'sources')}`) : t('Connect collection')}</button></>}>
       <Damaged files={files} />
       <div className="zot">
         <nav aria-label={t('Collections')}>{all?.map((s, i) => <div key={s.group ?? 0}><button type="button" aria-current={place.shelf === i && !place.item ? 'true' : undefined} onClick={() => void open(i, '')}><span>{s.group ? `${t('Group')}: ${s.name}` : t('My library')}</span></button>{nav(i, s, '', 1)}</div>)}</nav>
@@ -161,15 +167,16 @@ export function FromZotero({ files, library, name, now, onChange, onClose, shelf
             {line && !joined && <label className="zot-all"><input type="checkbox" checked={joining} onChange={(e) => join(e.target.checked)} /><span>{t('Take the whole collection and connect it')}<small>{t('When comparing, Blattwerk then also shows sources that are new in it.')} {parts.length > 1 ? (de ? `${many(parts.length - 1, 'Untersammlung gehört', 'Untersammlungen gehören')} dazu.` : `${many(parts.length - 1, 'collection below it belongs', 'collections below it belong')} to it.`) : t('Collections below it would belong to it.')} {t('You can end this under “Compare with Zotero”.')}</small></span></label>}
             {(!line || joined) && <label className="zot-all"><input type="checkbox" disabled={!free.length} checked={!!free.length && on === free.length} ref={(x) => { if (x) x.indeterminate = on > 0 && on < free.length }} onChange={(e) => toggle(free, e.target.checked)} /><span>{t('Select all')}{joined && <small>{t('This collection is connected. You can end this under “Compare with Zotero”.')}</small>}</span></label>}
             <div className="zot-list" ref={box} role="listbox" aria-multiselectable tabIndex={0} aria-label={t('Sources')} aria-activedescendant={shown[sel] ? `zot-${sel}` : undefined} onScroll={onScroll} onKeyDown={(e) => { if (e.key === ' ') { e.preventDefault(); const l = shown[sel]; if (l) toggle([l], !picked.has(l.id)) } else keys(e) }}>
-              <div role="presentation" style={{ height: shown.length * HIGH }}>{shown.slice(from, to).map((l, k) => { const i = from + k, yes = picked.has(l.id) && !l.have; return (
-                <div key={l.id} id={`zot-${i}`} role="option" aria-selected={yes} aria-disabled={l.have || undefined} aria-posinset={i + 1} aria-setsize={shown.length} data-on={i === sel || undefined} className="zot-row" style={{ top: i * HIGH }} onClick={() => { setSel(i); toggle([l], !yes) }}>
-                  <input type="checkbox" tabIndex={-1} aria-hidden checked={yes} disabled={l.have} readOnly /><span title={l.f.title}>{l.f.title || '–'}<small>{[l.f.who, l.f.key, l.there && !own && t('Already in the project')].filter(Boolean).join(' · ')}{l.there && own && <> · {l.have ? t('Already there, the same') : <b>{t(l.met?.diffs ? 'Already there, with differences' : 'Already there')}</b>}</>}</small></span><span>{l.f.year}</span>
+              <div role="presentation" style={{ height: shown.length * HIGH }}>{shown.slice(from, to).map((l, k) => { const i = from + k, yes = picked.has(l.id) && !shut(l); return (
+                <div key={l.id} id={`zot-${i}`} role="option" aria-selected={yes} aria-disabled={shut(l) || undefined} aria-posinset={i + 1} aria-setsize={shown.length} data-on={i === sel || undefined} className="zot-row" style={{ top: i * HIGH }} onClick={() => { setSel(i); toggle([l], !yes) }}>
+                  <input type="checkbox" tabIndex={-1} aria-hidden checked={yes} disabled={shut(l)} readOnly /><span title={l.f.title}>{l.f.title || '–'}<small>{[l.f.who, l.f.key, l.there && !own && t('Already in the project')].filter(Boolean).join(' · ')}{l.there && own && <> · {l.have ? <b>{t('Already there, only comes into the collection')}</b> : <b>{t(l.met?.diffs ? 'Already there, with differences' : 'Already there')}</b>}</>}</small></span><span>{l.f.year}</span>
                 </div>) })}</div>
               {!shown.length && <p>{t(list.length ? 'Nothing found.' : 'There are no sources here.')}</p>}
             </div>
           </>}
         </div>
       </div>
+      {own && into.node}
       {bad && <p className="error" role="alert">{t(bad)}</p>}
     </Dialog>
   )

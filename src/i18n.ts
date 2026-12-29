@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { usePrefs } from './store'
 import { mac } from './mac'
 
@@ -38,6 +39,55 @@ const de: Record<string, string> = {
   'Volume': 'Band',
   'Issue': 'Heft',
   'URL': 'URL',
+  'In collection': 'Sammlung',
+  'Please choose': 'Bitte wählen',
+  'New collection': 'Neue Sammlung',
+  'Name of the new collection': 'Name der neuen Sammlung',
+  'This collection is there already and is used.': 'Diese Sammlung gibt es schon, sie wird genommen.',
+  'There is already a collection with this name.': 'Eine Sammlung mit diesem Namen gibt es schon.',
+  'Rename collection': 'Sammlung umbenennen',
+  'Delete collection': 'Sammlung löschen',
+  'The name stays on this computer. It stands in no project and on no server.': 'Der Name bleibt auf diesem Computer. Er steht in keinem Projekt und auf keinem Server.',
+  'A source can be in several collections. It is stored only once.': 'Eine Quelle kann in mehreren Sammlungen sein. Gespeichert ist sie nur einmal.',
+  'uses the whole library': 'nutzt die ganze Bibliothek',
+  'uses no collection': 'nutzt keine Sammlung',
+  'also uses': 'nutzt auch',
+  'uses': 'nutzt',
+  'There are no projects yet.': 'Es gibt noch keine Projekte.',
+  'From the library': 'Aus der Bibliothek',
+  'Whole library': 'Ganze Bibliothek',
+  'No collection': 'Keine Sammlung',
+  'Choose collections': 'Sammlungen wählen',
+  'Only these collections': 'Nur diese Sammlungen',
+  'The sources of the project and those of these collections are suggested.': 'Vorgeschlagen werden die Quellen des Projekts und die aus diesen Sammlungen.',
+  'There are no collections yet. You create them in the library.': 'Es gibt noch keine Sammlungen. Du legst sie in der Bibliothek an.',
+  'To the library': 'Zur Bibliothek',
+  'None': 'Keine',
+  'Only the sources of the project are suggested.': 'Vorgeschlagen werden nur die Quellen des Projekts.',
+  'Nothing is ticked. When you save, “Whole library” applies.': 'Kein Häkchen gesetzt. Nach dem Speichern gilt „Ganze Bibliothek“.',
+  'Whatever you cite always gets into the PDF, also from other collections.': 'Was du zitierst, kommt immer ins PDF, auch aus anderen Sammlungen.',
+  'Take sources into the project': 'Quellen ins Projekt übernehmen',
+  'The project has all of these sources already.': 'Das Projekt hat alle diese Quellen schon.',
+  'This is a copy made once: what you change in the library later does not come along.': 'Das ist eine einmalige Kopie: Was du später in der Bibliothek änderst, kommt nicht nach.',
+  'The project has something else under these keys. It stays, and these sources do not come along:': 'Unter diesen Schlüsseln steht im Projekt etwas anderes. Das bleibt, und diese Quellen kommen nicht mit:',
+  'The text contains \\nocite{*}. All of them will then stand in the bibliography.': 'Im Text steht \\nocite{*}. Dann stehen alle im Literaturverzeichnis.',
+  'The names of your collections do not come along.': 'Die Namen deiner Sammlungen kommen nicht mit.',
+  'Put into a collection': 'In eine Sammlung legen',
+  'Put into the collection': 'In die Sammlung legen',
+  'Leave it': 'So lassen',
+  'Connect collections': 'Sammlungen verbinden',
+  'Connected collections are suggested when citing.': 'Aus verbundenen Sammlungen wird beim Zitieren vorgeschlagen.',
+  'Not in a collection now': 'Jetzt ohne Sammlung',
+  'Collection deleted: $. The sources stay.': 'Sammlung gelöscht: $. Die Quellen bleiben.',
+  'All sources': 'Alle Quellen',
+  'Without a collection': 'Ohne Sammlung',
+  'Use in a project': 'In Projekt verwenden',
+  'Sort your sources, for example by work or subject. A project can then use only what belongs to it.': 'Ordne deine Quellen, zum Beispiel nach Arbeit oder Thema. Ein Projekt kann dann nur nutzen, was dazugehört.',
+  'Select all $': 'Alle $ auswählen',
+  'Sort in': 'Einsortieren',
+  'Clear selection': 'Auswahl aufheben',
+  'Already there, only comes into the collection': 'Schon da, kommt nur in die Sammlung',
+  'Collections of the library': 'Sammlungen der Bibliothek',
   'Collection': 'Sammelband',
   'Website': 'Internetseite',
   'Manual': 'Anleitung',
@@ -414,7 +464,7 @@ const de: Record<string, string> = {
   'One page about you': 'Eine Seite über dich', 'Exercises and proofs': 'Aufgaben und Beweise',
   'Sources you keep here can be cited by key in every project.': 'Quellen aus dieser Bibliothek kannst du in jedem Projekt über ihren Schlüssel zitieren.',
   'Paste BibTeX entries': 'BibTeX-Einträge einfügen',
-  'Whoever gets the .zip file does not have them otherwise:': 'Wer die .zip-Datei bekommt, hat sie sonst nicht:', 'After that they also stand in the project. In the library they stay.': 'Danach stehen sie auch im Projekt. In der Bibliothek bleiben sie.', 'Edit as text': 'Als Text bearbeiten', 'Deleted: $': 'Gelöscht: $', 'These places can’t be read for certain. Often a brace is missing there. Nothing has been taken over yet:': 'Diese Stellen lassen sich nicht sicher lesen. Oft fehlt dort eine Klammer. Es wurde noch nichts übernommen:', 'These places can’t be read for certain. Often a brace is missing there:': 'Diese Stellen lassen sich nicht sicher lesen. Oft fehlt dort eine Klammer:', 'Paste BibTeX': 'BibTeX einfügen', 'Library as text': 'Bibliothek als Text', 'perhaps cited': 'vielleicht zitiert', 'They can’t be put into the .bib file for certain. Please copy them there yourself.': 'Sie lassen sich nicht sicher in die .bib-Datei übernehmen. Bitte kopiere sie selbst dorthin.', 'Sources are missing in the project': 'Quellen fehlen noch im Projekt', 'Upload anyway': 'Trotzdem hochladen', 'They would be missing on GitHub, and the PDF can’t be made completely there.': 'Auf GitHub fehlen sie, und dort lässt sich das PDF nicht vollständig erstellen.', 'After that, save a state first and then upload it. In the library they stay.': 'Sichere danach zuerst einen Stand und lade ihn dann hoch. In der Bibliothek bleiben sie.', 'Text from somewhere else': 'Text aus einer anderen Quelle', 'These projects need it, so it stays as it is: $': 'Diese Projekte brauchen ihn, deshalb bleibt er, wie er ist: $', 'These projects need it from the library. It would be missing in their bibliography:': 'Diese Projekte brauchen sie aus der Bibliothek. Dort würde sie im Literaturverzeichnis fehlen:', 'Already in the library': 'Schon in der Bibliothek', 'Another source has the same key here: $': 'Eine andere Quelle hat hier denselben Schlüssel: $', 'Field': 'Feld', 'In the library': 'In der Bibliothek', 'Pasted': 'Eingefügt', 'would be dropped': 'fällt weg', 'the new one as': 'neue als', 'Fields that only stand in the library always stay.': 'Felder, die nur in der Bibliothek stehen, bleiben immer.', 'Already there, the same': 'Schon da und gleich', 'Already there, with differences': 'Schon da, mit Unterschied', 'Already there': 'Schon da', 'Do not take over': 'Nicht übernehmen', 'Take both': 'Beide', 'Keep it as it is': 'Behalten, wie sie ist', 'Take the details from Zotero': 'Angaben aus Zotero nehmen', 'Take the pasted one': 'Eingefügte nehmen', 'Your name': 'Dein Name',
+  'Whoever gets the .zip file does not have them otherwise:': 'Wer die .zip-Datei bekommt, hat sie sonst nicht:', 'After that they also stand in the project. In the library they stay.': 'Danach stehen sie auch im Projekt. In der Bibliothek bleiben sie.', 'Edit as text': 'Als Text bearbeiten', 'Deleted: $': 'Gelöscht: $', 'These places can’t be read for certain. Often a brace is missing there. Nothing has been taken over yet:': 'Diese Stellen lassen sich nicht sicher lesen. Oft fehlt dort eine Klammer. Es wurde noch nichts übernommen:', 'These places can’t be read for certain. Often a brace is missing there:': 'Diese Stellen lassen sich nicht sicher lesen. Oft fehlt dort eine Klammer:', 'Paste BibTeX': 'BibTeX einfügen', 'Library as text': 'Bibliothek als Text', 'perhaps cited': 'vielleicht zitiert', 'They can’t be put into the .bib file for certain. Please copy them there yourself.': 'Sie lassen sich nicht sicher in die .bib-Datei übernehmen. Bitte kopiere sie selbst dorthin.', 'Sources are missing in the project': 'Quellen fehlen noch im Projekt', 'Upload anyway': 'Trotzdem hochladen', 'They would be missing on GitHub, and the PDF can’t be made completely there.': 'Auf GitHub fehlen sie, und dort lässt sich das PDF nicht vollständig erstellen.', 'After that, save a state first and then upload it. In the library they stay.': 'Sichere danach zuerst einen Stand und lade ihn dann hoch. In der Bibliothek bleiben sie.', 'Text from somewhere else': 'Text aus einer anderen Quelle', 'These projects need it, so it stays as it is: $': 'Diese Projekte brauchen ihn, deshalb bleibt er, wie er ist: $', 'These projects need it from the library. It would be missing in their bibliography:': 'Diese Projekte brauchen sie aus der Bibliothek. Dort würde sie im Literaturverzeichnis fehlen:', 'Already in the library': 'Schon in der Bibliothek', 'Another source has the same key here: $': 'Eine andere Quelle hat hier denselben Schlüssel: $', 'Field': 'Feld', 'In the library': 'In der Bibliothek', 'Pasted': 'Eingefügt', 'would be dropped': 'fällt weg', 'the new one as': 'neue als', 'Fields that only stand in the library always stay.': 'Felder, die nur in der Bibliothek stehen, bleiben immer.', 'Already there, with differences': 'Schon da, mit Unterschied', 'Already there': 'Schon da', 'Do not take over': 'Nicht übernehmen', 'Take both': 'Beide', 'Keep it as it is': 'Behalten, wie sie ist', 'Take the details from Zotero': 'Angaben aus Zotero nehmen', 'Take the pasted one': 'Eingefügte nehmen', 'Your name': 'Dein Name',
   'Copy citation': 'Zitat kopieren', Copied: 'Kopiert', 'No BibTeX entry found in this text.': 'In diesem Text steht kein BibTeX-Eintrag.',
   Files: 'Dateien', Code: 'Code', Preview: 'Vorschau', 'New file': 'Neue Datei', 'Upload files': 'Dateien hochladen', 'File name': 'Dateiname',
   'Code and preview': 'Code und Vorschau', 'Your sections appear here.': 'Hier erscheinen deine Abschnitte.', Notes: 'Hinweise',
@@ -438,7 +488,7 @@ const de: Record<string, string> = {
   Start: 'Loslegen', Write: 'Schreiben', Sources: 'Quellen', PDF: 'PDF', Backup: 'Sicherung', Limits: 'Grenzen',
   'Create a blank project, pick a template, or import a .zip, Word or Markdown file with “New project”.': 'Lege mit „Neues Projekt“ ein leeres Projekt an, nimm eine Vorlage oder importiere eine .zip-, Word- oder Markdown-Datei.',
   'Open a project to see its files on the left, the code in the middle and the finished pages on the right. The pages follow while you type; “Recompile” refreshes them at once.': 'In einem Projekt siehst du links die Dateien, in der Mitte den Code und rechts die fertigen Seiten. Die Seiten folgen beim Tippen; „Neu erstellen“ aktualisiert sie sofort.',
-  'Keep sources in the library and cite them by key in every project. Before you hand a project on, Blattwerk offers to put the ones it needs into its .bib file. The library and every .bib file open as a table: sort it by a click on a column, search it, and see what is there twice, incomplete or not cited. A click on a source edits it; everything else in the file stays as it is. “New source” adds one by hand, for example a website without a DOI. “Text” at the top shows the file itself.': 'Sammle Quellen in der Bibliothek und zitiere sie in jedem Projekt über ihren Schlüssel. Bevor du ein Projekt weitergibst, bietet Blattwerk an, die nötigen in seine .bib-Datei zu übernehmen. Die Bibliothek und jede .bib-Datei öffnen sich als Tabelle: Ein Klick auf eine Spalte sortiert, die Suche findet alles, und du siehst, was doppelt, unvollständig oder nicht zitiert ist. Ein Klick auf eine Quelle bearbeitet sie, alles andere in der Datei bleibt, wie es ist. Mit „Neue Quelle“ trägst du eine von Hand ein, zum Beispiel eine Internetseite ohne DOI. „Text“ oben zeigt die Datei selbst.',
+  'Keep sources in the library and cite them by key in every project. Before you hand a project on, Blattwerk offers to put the ones it needs into its .bib file. The library and every .bib file open as a table: sort it by a click on a column, search it, and see what is there twice, incomplete or not cited. A click on a source edits it; everything else in the file stays as it is. “New source” adds one by hand, for example a website without a DOI. “Text” at the top shows the file itself. Collections put the library in order; a source can be in several, and a project can use all of them, some or none. That only changes what is suggested: whatever you cite is in the PDF. Their names stay on this computer.': 'Sammle Quellen in der Bibliothek und zitiere sie in jedem Projekt über ihren Schlüssel. Bevor du ein Projekt weitergibst, bietet Blattwerk an, die nötigen in seine .bib-Datei zu übernehmen. Die Bibliothek und jede .bib-Datei öffnen sich als Tabelle: Ein Klick auf eine Spalte sortiert, die Suche findet alles, und du siehst, was doppelt, unvollständig oder nicht zitiert ist. Ein Klick auf eine Quelle bearbeitet sie, alles andere in der Datei bleibt, wie es ist. Mit „Neue Quelle“ trägst du eine von Hand ein, zum Beispiel eine Internetseite ohne DOI. „Text“ oben zeigt die Datei selbst. Sammlungen ordnen die Bibliothek; eine Quelle kann in mehreren sein, und ein Projekt nutzt alle, einige oder keine. Das ändert nur, was vorgeschlagen wird: Was du zitierst, steht im PDF. Ihre Namen bleiben auf diesem Computer.',
   '“Download PDF” opens the print window of your browser. Choose “Save as PDF” there.': '„PDF herunterladen“ öffnet das Druckfenster deines Browsers. Wähle dort „Als PDF sichern“.',
   'Your projects are stored only in this browser. Open the menu with your name and choose “Export backup (.zip)” from time to time: the file holds all projects, tags and your library. “Import backup (.zip)” brings them back without overwriting anything.': 'Deine Projekte liegen nur in diesem Browser. Öffne ab und zu das Menü mit deinem Namen und wähle „Backup exportieren (.zip)“: Die Datei enthält alle Projekte, Tags und deine Bibliothek. „Backup importieren (.zip)“ holt sie zurück, ohne etwas zu überschreiben.',
   'Export backup (.zip)': 'Backup exportieren (.zip)', 'Import backup (.zip)': 'Backup importieren (.zip)', 'Backup imported': 'Backup importiert',
@@ -520,7 +570,8 @@ export const here = (text: string) => (mac && SYSTEM ? ELSEWHERE.reduce((s, x) =
 
 export function useT() {
   const { lang } = usePrefs()
-  return (s: string) => here(mac && Object.hasOwn(onMac, s) ? onMac[s][lang === 'de' ? 1 : 0] : lang === 'de' ? de[s] ?? s : s)
+  // The same one as long as the language stays, so that nothing long is worked out anew each time.
+  return useCallback((s: string) => here(mac && Object.hasOwn(onMac, s) ? onMac[s][lang === 'de' ? 1 : 0] : lang === 'de' ? de[s] ?? s : s), [lang])
 }
 
 const units = {
