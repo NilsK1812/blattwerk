@@ -116,7 +116,7 @@ pub fn build_menu(h: &AppHandle) -> tauri::Result<()> {
         &go("Undo", if MAC { "Widerrufen" } else { "Rückgängig" }, "undo", "CmdOrCtrl+Z")?, &go("Redo", "Wiederholen", "redo", "Shift+CmdOrCtrl+Z")?, &line,
         &Usual::cut(h, Some(say("Cut", "Ausschneiden")))?, &Usual::copy(h, Some(say("Copy", "Kopieren")))?, &Usual::paste(h, Some(word("Paste", "Einsetzen", "Einfügen")))?, &Usual::select_all(h, Some(say("Select All", "Alles auswählen")))?, &line,
         &go("Find and Replace…", "Suchen und ersetzen…", "find", "CmdOrCtrl+F")?, &go("Search All Files…", "Alle Dateien durchsuchen…", "searchAll", "Shift+CmdOrCtrl+F")?, &line,
-        &go("Add Source by DOI or ISBN…", "Quelle per DOI oder ISBN hinzufügen…", "lookup", "")?, &go("Count Words…", "Wörter zählen…", "words", "")?, &go("Grammar Check", "Grammatikprüfung", "grammar", "")?,
+        &go("Comment", "Kommentieren", "comment", "Shift+CmdOrCtrl+M")?, &go("Comments", "Kommentare", "comments", "")?, &go("Add Source by DOI or ISBN…", "Quelle per DOI oder ISBN hinzufügen…", "lookup", "")?, &go("Count Words…", "Wörter zählen…", "words", "")?, &go("Grammar Check", "Grammatikprüfung", "grammar", "")?,
     ])?;
     if new_look(&app) { edit.append_items(&[&line, &go("Search…", "Suchen…", "palette", "CmdOrCtrl+K")?])? }
     let format = menu("Format", &[&go("Format Code", "Code formatieren", "format", "Shift+CmdOrCtrl+I")?])?;

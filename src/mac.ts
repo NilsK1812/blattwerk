@@ -33,7 +33,7 @@ export interface GitChange { name: string; state: 'new' | 'gone' | 'changed'; pl
 /** `found`: whether the project has Git of its own, lies in a larger folder that has it, or neither. `left`: files that are not saved, and why. `no`: why nothing can be changed right now. */
 export interface GitState {
   found: 'none' | 'own' | 'above'; on: boolean; no: GitNo | null; changes: GitChange[]; left: { name: string; why: 'big' | 'filter' | 'link' }[]
-  states: { id: string; at: number; name: string; who: string }[]; remote: string | null; ahead: number; behind: number; who: [string, string] | null; signs: boolean
+  states: { id: string; at: number; name: string; who: string }[]; remote: string | null; ahead: number; behind: number; there: string | null; who: [string, string] | null; signs: boolean
 }
 /** What an upload would send. `old`: files that only earlier states hold. */
 export interface GitUpload { to: string; head: string; first: boolean; count: number; files: string[]; old: string[]; who: string[]; signs: boolean }
@@ -127,7 +127,7 @@ export const mac: Bridge | undefined = (globalThis as { blattwerk?: Bridge }).bl
 export const barless = !!mac && !/^mac/i.test(navigator.platform)
 
 /** The keys of the menus, by the names of their commands. A check in window.rs compares them with the real ones; bold and italic belong to the text itself, cut, copy and paste to the system. */
-const KEYS = { settings: ',', new: 'N', newFile: 'Shift+N', upload: 'O', openFolder: 'Shift+O', pdf: 'P', finder: 'Shift+R', undo: 'Z', redo: 'Shift+Z', find: 'F', searchAll: 'Shift+F', palette: 'K', format: 'Shift+I', compile: 'S', zoomReset: '0', zoomIn: '=', zoomOut: '-', bold: 'B', italic: 'I', cut: 'X', copy: 'C', paste: 'V' }
+const KEYS = { settings: ',', new: 'N', newFile: 'Shift+N', upload: 'O', openFolder: 'Shift+O', pdf: 'P', finder: 'Shift+R', undo: 'Z', redo: 'Shift+Z', find: 'F', searchAll: 'Shift+F', palette: 'K', format: 'Shift+I', comment: 'Shift+M', compile: 'S', zoomReset: '0', zoomIn: '=', zoomOut: '-', bold: 'B', italic: 'I', cut: 'X', copy: 'C', paste: 'V' }
 /** The same as it is written on the keyboard. */
 export const keyName = (t: (s: string) => string, name: keyof typeof KEYS) => {
   const k = KEYS[name].replace('=', '+')

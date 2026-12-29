@@ -353,8 +353,9 @@ fn up_and_down() {
     // Something was saved while the person was reading: they have to look again.
     b.write("main.tex", "y\n"); b.save("Noch einer").unwrap();
     assert_eq!(kind(b.git.upload(&b.dir, &p.head)).0, "moved");
-    assert_eq!(b.show().ahead, 3);
+    assert_eq!((b.show().ahead, b.show().there), (3, None));
     b.upload().unwrap();
+    assert_eq!(b.show().there, Some(b.head()));
     assert_eq!((b.show().ahead, kind(b.git.upload_plan(&b.dir)).0, kind(b.fetch()).0), (0, "nothing", "current"));
     // Someone else was faster. Nothing is written over, neither there nor here.
     let other = b.top.join("other");

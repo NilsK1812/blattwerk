@@ -101,7 +101,7 @@ impl Trouble {
 type Done<T = ()> = Result<T, Trouble>;
 
 const MB: u64 = 1 << 20;
-const TEXT: &[&str] = &["tex", "bib", "txt", "md", "sty", "cls", "bst", "csv", "json", "cfg", "def", "tikz", "log", "yml", "yaml"];
+const TEXT: &[&str] = &["tex", "bib", "txt", "md", "sty", "cls", "bst", "csv", "json", "jsonl", "cfg", "def", "tikz", "log", "yml", "yaml"];
 
 pub fn key(s: &str) -> String { hex(&Sha256::digest(s)[..16]) }
 pub fn hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() }

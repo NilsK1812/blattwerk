@@ -2,6 +2,7 @@
 
 ## 1.1.0 (not released yet)
 
+- Comments: select text, press ⇧⌘M (Ctrl+Shift+M) and write one. A panel shows all of them; they can be edited, resolved, deleted and brought back. They stay at their places while you write, go with the project into Git and the backup, and never appear in the PDF. A .zip file only takes them along if you want that
 - Windows and Linux: the menu bar of the classic interface follows the theme chosen in Blattwerk
 - Windows and Linux: the menu of the new interface has Cut, Copy and Paste
 

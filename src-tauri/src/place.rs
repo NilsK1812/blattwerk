@@ -41,6 +41,8 @@ pub fn forbidden(dir: &Path, home: &Path, own: &Path) -> Option<&'static str> {
     (inside(dir, &library) && !cloud).then_some("system")
 }
 
+/// The comments of a project, see src/remarks.ts. They are no part of the document.
+pub const COMMENTS: &str = "blattwerk-comments.jsonl";
 /// Files the app never shows: they belong to the system or to Git, or are its own unfinished ones.
 pub fn hidden(n: &str) -> bool {
     let low = n.to_lowercase();

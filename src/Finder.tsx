@@ -3,13 +3,14 @@ import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'r
 import { useT } from './i18n'
 import { Icon, type Item } from './ui'
 import { keyName, mac, useCommand } from './mac'
+import { papers } from './remarks'
 import type { FileEntry } from './store'
 
 export interface Line { file: string; line: number; text: string }
 /** Lines that contain something, upper and lower case alike. */
 export function linesWith(files: FileEntry[], what: string, most: number): Line[] {
   const q = what.trim().toLowerCase(), out: Line[] = []
-  if (q) for (const f of files) if (!f.data) for (const [i, text] of f.content.split('\n').entries()) if (text.toLowerCase().includes(q)) { out.push({ file: f.name, line: i + 1, text: text.trim() }); if (out.length === most) return out }
+  if (q) for (const f of papers(files)) if (!f.data) for (const [i, text] of f.content.split('\n').entries()) if (text.toLowerCase().includes(q)) { out.push({ file: f.name, line: i + 1, text: text.trim() }); if (out.length === most) return out }
   return out
 }
 

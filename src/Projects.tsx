@@ -9,12 +9,13 @@ import { Away, MoveProject, Remove, useReveal } from './Places'
 import { NewProject } from './NewProject'
 import { Cover, only } from './Cover'
 import { useChanges } from './Git'
+import { howMany, ZipDialog } from './Comments'
 
 type Key = 'title' | 'owner' | 'modified'
 const KEYS: [Key, string][] = [['title', 'Title'], ['owner', 'Owner'], ['modified', 'Last modified']]
 const SHOWN = 'blattwerk-overview'
 const listed = () => { try { return localStorage.getItem(SHOWN) === 'list' } catch { return false } }
-type Ask = { kind: 'rename' | 'move' | 'away'; p: Project } | { kind: 'remove'; list: Project[]; then?: string[] } | { kind: 'erase' | 'tag'; ids: string[] } | null
+type Ask = { kind: 'rename' | 'move' | 'away'; p: Project } | { kind: 'remove'; list: Project[]; then?: string[] } | { kind: 'erase' | 'tag'; ids: string[] } | { kind: 'zip'; list: Project[] } | null
 function Caret() { return useNew() ? <Icon name="chevron" /> : <span className="caret" aria-hidden /> }
 
 export function Projects({ view }: { view: string }) {
@@ -49,7 +50,8 @@ export function Projects({ view }: { view: string }) {
   const chosen = rows.filter((p) => picked.includes(p.id)), ids = chosen.map((p) => p.id)
 
   const by = (key: Key) => setSort((s) => (s.key === key ? { key, up: !s.up } : { key, up: key !== 'modified' }))
-  const zip = async (list: Project[]) => (await import('./latex/convert')).downloadZip(list.length === 1 ? list[0].title : title, list)
+  const pack = async (list: Project[], comments = false) => (await import('./latex/convert')).downloadZip(list.length === 1 ? list[0].title : title, list, comments)
+  const zip = (list: Project[]) => (howMany(list) ? setAsk({ kind: 'zip', list }) : void pack(list))
   const flag = (list: string[], change: Partial<Project>) => { patchProjects(list, () => change); setPicked((x) => x.filter((id) => !list.includes(id))) }
   const copy = (p: Project) => addProject(`${p.title} (${t('Copy')})`, p.files)
   const pdf = (p: Project) => { location.hash = `#/project/${p.id}/pdf` }
@@ -243,6 +245,7 @@ export function Projects({ view }: { view: string }) {
       {!fresh && !phone && <p className="count" aria-live="polite">{count}</p>}
       {ask?.kind === 'move' && <MoveProject project={ask.p} onClose={shut} />}
       {ask?.kind === 'away' && <Away project={ask.p} onRemove={() => setAsk({ kind: 'remove', list: [ask.p] })} onClose={shut} />}
+      {ask?.kind === 'zip' && <ZipDialog list={ask.list} onClose={() => setAsk(null)} onOk={(along) => void pack(ask.list, along)} />}
       {ask?.kind === 'remove' && <Remove list={ask.list} onClose={() => { setPicked([]); setAsk(ask.then?.length ? { kind: 'erase', ids: ask.then } : null) }} />}
       {reveal.node}
       {ask?.kind === 'rename' && <AskDialog title={t('Rename')} label={t('Project name')} value={ask.p.title} ok={t('Save')} onClose={shut} onOk={(v) => patchProjects([ask.p.id], () => ({ title: v }))} />}

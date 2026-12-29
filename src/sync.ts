@@ -1,4 +1,5 @@
 /** Works out what changed between two states and puts those changes onto a third one, so two open tabs can both write. */
+import { COMMENTS, mergeFiles } from './remarks'
 import type { Data, FileEntry, Project, Tag } from './store'
 
 export interface TextChange { from: number; to: number; insert: string }
@@ -110,7 +111,7 @@ export const freeName = (name: string, taken: Set<string>) => {
 }
 
 function patchFiles(files: FileEntry[], changes: FileChange[]): FileEntry[] {
-  const out = [...files]
+  let out = [...files]
   for (const { name, was, now } of changes) {
     const i = out.findIndex((f) => f.name === name), theirs = out[i]
     // A file that was edited elsewhere in the meantime is not deleted under someone’s hands.
@@ -118,6 +119,7 @@ function patchFiles(files: FileEntry[], changes: FileChange[]): FileEntry[] {
     else if (!theirs) out.push(now)
     else if (was && sameFile(theirs, was)) out[i] = now
     else if (sameFile(theirs, now)) continue
+    else if (name === COMMENTS) out = mergeFiles(out, was, now)
     else if (was && !was.data && !now.data && !theirs.data) out[i] = { name, content: mergeText(was.content, now.content, theirs.content) }
     else out.push({ ...now, name: freeName(name, new Set(out.map((f) => f.name))) })
   }
@@ -162,6 +164,7 @@ export function follow(data: Data, ref: Data, patch: Patch): { data: Data; held:
       const i = next.files.findIndex((f) => f.name === name), mine = next.files[i], was = o?.files.find((f) => f.name === name)
       if (!mine) { if (now) next.files.push(now) }
       else if (alike(now, was) || alike(now, mine)) continue
+      else if (!alike(mine, was) && name === COMMENTS) next.files = mergeFiles(next.files, was, now)
       else if (!alike(mine, was)) held.push({ id: p.id, name })
       else if (now) next.files[i] = now
       else next.files.splice(i, 1)

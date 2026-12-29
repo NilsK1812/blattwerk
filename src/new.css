@@ -188,3 +188,10 @@
 [data-look="new"] .git-wide { height: auto; min-height: 36px; padding: 6px 16px } [data-look="new"] .git-wide:not(.plain) { background: var(--text); color: var(--table) } [data-look="new"] .side .git-wide.plain { background: var(--well); box-shadow: none } [data-look="new"] .side .git-wide.plain:hover:enabled { background: var(--sel) }
 [data-look="new"] .git-states { margin: 0 } [data-look="new"] .git-states button { padding: 0 12px 8px 28px } [data-look="new"] .git-states li::before { left: 12px; background: var(--field) } [data-look="new"] .git-states li:first-child::before { background: var(--accent) } [data-look="new"] .git-states li:not(:last-child)::after { left: 15px; background: var(--field) }
 .shelf-more .git-count { font-weight: 500 }
+
+/* Comments */
+:root[data-theme="dark"][data-look="new"] { --note: #4a4024; --note-on: #6b5a26; --note-edge: #d9b24a }
+[data-look="new"] .side-head:has(+ .remarks) { display: none } [data-look="new"] .side .remarks { padding: 0 0 12px }
+[data-look="new"] .remarks-head [aria-pressed="true"] { background: var(--sel); color: var(--text) } [data-look="new"] .remarks-head { padding-right: 4px }
+[data-look="new"] .remarks h3 { font-weight: 500; color: var(--soft) } [data-look="new"] .side .remarks :is(h3, .remarks-say, .remarks-none) { padding-left: 12px }
+[data-look="new"] .remark { margin: 0; padding: 8px 12px; border-radius: 8px } [data-look="new"] .remark:hover { background: var(--well) } [data-look="new"] .remark[data-on] { background: var(--sheet); box-shadow: var(--lift) }

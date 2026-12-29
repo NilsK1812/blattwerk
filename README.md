@@ -23,6 +23,7 @@ Blattwerk is an independent project. It is not affiliated with, endorsed by or c
 - **Earlier versions** of each project, to compare and bring back.
 - **Git**, only if you turn it on for a project: save states with a note, get files back, upload to GitHub and get what is new. Nothing is uploaded unless you click, and nothing is overwritten when both sides have changed. It uses the Git on your computer (2.31 or newer).
 - **One search** for files, commands and text (⌘K or Ctrl+K) and an overview with the first page of every project, both in the new interface.
+- **Comments** on places in the text, for yourself. They stay in the project and never appear in the PDF.
 - **Suggestions** for commands, labels and sources, search in all files, word count, code formatting.
 - **Sources by DOI or ISBN**, and a library that all projects can use.
 - **A grammar and spelling check** for German and English with LanguageTool, on your computer. It is set up only if you want it.

@@ -150,6 +150,8 @@ pub struct Shown {
     /// States only here, and states known to be only there.
     pub ahead: u32,
     pub behind: u32,
+    /// The state that is known to be there.
+    pub there: Option<String>,
     pub who: Option<[String; 2]>,
     /// The person's Git wants signed states, which the app does not make.
     pub signs: bool,
@@ -424,7 +426,7 @@ impl Git {
     /// How many files have changed, for the overview.
     pub fn count(&self, dir: &Path) -> Option<usize> { let r = self.find(dir)?; let _one = self.turn.lock().unwrap(); Some(self.seen(&r).ok()?.changes.len()) }
     pub fn show(&self, dir: &Path, on: bool) -> Shown {
-        let mut out = Shown { found: "none", on, no: None, changes: vec![], left: vec![], states: vec![], remote: None, ahead: 0, behind: 0, who: None, signs: false };
+        let mut out = Shown { found: "none", on, no: None, changes: vec![], left: vec![], states: vec![], remote: None, ahead: 0, behind: 0, there: None, who: None, signs: false };
         let r = self.find(dir);
         if let Some(r) = &r { out.found = if r.before.is_empty() { "own" } else { "above" } }
         if let Err(e) = self.program() { out.no = Some(e); return out }
@@ -454,6 +456,7 @@ impl Git {
                     let n = |a: &str, b: Option<&str>| -> Done<u32> { let mut args = vec!["rev-list", "--count", a]; let not = b.map(|b| format!("^{b}")); if let Some(x) = &not { args.push(x) } Ok(String::from_utf8_lossy(&self.git(r, &args)?).trim().parse().unwrap_or(0)) };
                     out.ahead = n("HEAD", theirs.as_deref())?;
                     if let Some(t) = &theirs { out.behind = n(t, Some("HEAD"))? }
+                    out.there = theirs;
                 }
             }
         }

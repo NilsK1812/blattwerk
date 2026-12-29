@@ -85,6 +85,11 @@ const page = async (report, { more, first, wrong, evil, last, cites, moved, mess
     const before = await until('a version from before', async () => (await blattwerk.versions(id)).versions.find((v) => v.why === 'format')); out.before = (await blattwerk.versionFiles(id, before.id, ['main.tex']))[0].content === messy
     await blattwerk.nameVersion(id, before.id, 'Abgabe'); await click('the versions open', () => document.querySelector('.rail [aria-label="Version history"], .rail [aria-label="Versionsverlauf"]')); await until('the version is listed', () => document.querySelector('.history-list')?.innerText.includes('Abgabe')); document.querySelector('dialog[open]').close(); await shut()
     out.offline = [await blattwerk.lookup({ kind: 'doi', value: '10.1000/xyz' }), (await blattwerk.grammarState()).state]; const said = new Promise((ok) => blattwerk.onGrammar((s) => s.state === 'none' && ok(s.no))); await blattwerk.setupGrammar(); out.offline.push(await said)
+    // A comment lies next to the text, and the PDF knows nothing of it
+    await idle(); await typeset(id); const fit = () => blattwerk.lastPdf(id, 'main.tex').then((x) => x.fresh), notes = async () => (await window.__TAURI_INTERNALS__.invoke('load'))[0].files[id]['blattwerk-comments.jsonl']?.content ?? ''; out.comment = [await fit()]
+    const word = view().state.doc.toString().indexOf('eins'); view().dispatch({ selection: { anchor: word, head: word + 4 } }); menu('comment'); const box = await until('a comment can be written', () => document.querySelector('.remark textarea')); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Größer? <b>'); box.dispatchEvent(new Event('input', { bubbles: true }))
+    await click('the comment can be saved', () => document.querySelector('.remark-do button')); await until('the comment is on the disk', async () => (await notes()).includes('Größer? <b>')); out.comment.push(await fit(), document.querySelector('.cm-comment')?.textContent, JSON.parse((await notes()).split('\n')[1]).quote, !document.querySelector('.remark b'))
+    view().dispatch({ changes: { from: 0, insert: '% neu\n' } }); await wait(600); out.comment.push(document.querySelector('.cm-comment')?.textContent)
     // Moving, and then writing in the new place
     menu('move'); await click('a folder can be chosen', () => [...document.querySelectorAll('dialog[open] .spot button')].at(-1)); await send(); await shut()
     type(moved); await until('the moved project is saved', () => saved(moved)); report({ at: 'moved' })
@@ -372,7 +377,7 @@ try {
   assert.ok(!/OFFEN|STRENG/.test(got.evil.notes)); assert.ok(!existsSync(escaped), 'A document wrote outside of its folder.')
   assert.deepEqual(new Set(got.refused), new Set(['no'])); assert.deepEqual(got.broken, [])
   assert.deepEqual(got.dressed, Array(3).fill([true, true, true, true]), 'Changing the interface lost something.'); assert.equal(got.finders, 1)
-  assert.ok(got.before, 'The state before formatting is not there.'); assert.deepEqual(got.offline, [{ problem: 'offline' }, 'none', 'offline'])
+  assert.ok(got.before, 'The state before formatting is not there.'); assert.deepEqual(got.comment, [true, true, 'eins', 'eins', true, 'eins']); assert.deepEqual(got.offline, [{ problem: 'offline' }, 'none', 'offline'])
   assert.ok(got.watched); assert.deepEqual(got.cites, { state: 'done', notes: [] }); assert.ok(seen.moved, 'It was not moved.'); assert.deepEqual(readdirSync(join(home, 'Documents/Blattwerk')), ['Größe_ neu'])
   assert.equal(seen.old, 0, 'An older PDF was saved without a yes.'); assert.deepEqual(seen.files, { 'Balkon.pdf': '%PDF', 'Balkon.zip': 'PK\x03\x04' }); assert.ok(got.gesture, 'The menu could not open a file window.')
   assert.ok(seen.dismissed, 'There was no dialog.'); assert.equal(seen.held, 2, 'It closed or ended although not everything was saved.'); assert.ok(seen.closed); assert.equal(seen.stays, MAC, 'Only on the Mac the app stays when its window is closed.'); if (!MAC) assert.deepEqual([seen.code, seen.second, seen.front], [0, 0, true], 'A second start does not bring the first one forward.');

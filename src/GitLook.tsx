@@ -6,6 +6,8 @@ import { Dialog } from './ui'
 import { Pair } from './History'
 import { agreed, clash, mergeParts, type Part } from './sync'
 import { useWhy } from './Git'
+import { COMMENTS } from './remarks'
+import { nameOf } from './Comments'
 
 const git = mac?.git!
 
@@ -57,14 +59,14 @@ export function Look({ project, state, file, id, onClose, onRestore }: { project
   const ready = pair?.key === key ? pair : null
   return (
     <Dialog wide title={saved ? saved.name : t('Changes since the last state')} onClose={onClose} onSubmit={() => { if (sure) void restore() }}
-      actions={sure ? <><p className="history-sure" role="alert">{lang === 'de' ? `„${row?.name}“ bekommt den Inhalt aus diesem Stand. Der jetzige Text wird vorher im Versionsverlauf gesichert.` : `“${row?.name}” gets its content from this state. The current text is kept in the version history first.`}</p><button type="button" className="button plain" autoFocus onClick={() => setSure(false)}>{t('Cancel')}</button><button className="button">{t('Restore this file')}</button></>
-        : <>{id && <button type="button" className="button plain" disabled={!can || busy} onClick={() => setSure(true)}>{t('Restore this file')}</button>}<button type="button" className="button" onClick={onClose}>{t('Close')}</button></>}>
+      actions={sure ? <><p className="history-sure" role="alert">{row?.name === COMMENTS ? t('Deleted comments come back. Today’s comments stay as they are.') : lang === 'de' ? `„${row?.name}“ bekommt den Inhalt aus diesem Stand. Der jetzige Text wird vorher im Versionsverlauf gesichert.` : `“${row?.name}” gets its content from this state. The current text is kept in the version history first.`}</p><button type="button" className="button plain" autoFocus onClick={() => setSure(false)}>{t('Cancel')}</button><button className="button">{t(row?.name === COMMENTS ? 'Bring back deleted comments' : 'Restore this file')}</button></>
+        : <>{id && <button type="button" className="button plain" disabled={!can || busy} onClick={() => setSure(true)}>{t(row?.name === COMMENTS ? 'Bring back deleted comments' : 'Restore this file')}</button>}<button type="button" className="button" onClick={onClose}>{t('Close')}</button></>}>
       <div className="history git-look">
         <div className="history-side">
           {saved && <p className="hint">{new Date(saved.at).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' })}, {saved.who}</p>}
           {id && <div className="history-against" role="group" aria-label={t('Compare with')}><span>{t('Compare with')}</span><button type="button" aria-pressed={!now} onClick={() => setNow(false)}>{t('the state before it')}</button><button type="button" aria-pressed={now} onClick={() => setNow(true)}>{t('the current text')}</button></div>}
           <ul className="history-files" aria-label={t('Files')}>
-            {rows?.map((r) => <li key={r.name}><button type="button" aria-pressed={r === row} onClick={() => { setName(r.name); setSure(false) }}><i data-state={r.state}>{t(r.state === 'new' ? 'new' : r.state === 'gone' ? 'deleted' : 'changed')}</i>{r.name}</button></li>)}
+            {rows?.map((r) => <li key={r.name}><button type="button" aria-pressed={r === row} onClick={() => { setName(r.name); setSure(false) }}><i data-state={r.state}>{t(r.state === 'new' ? 'new' : r.state === 'gone' ? 'deleted' : 'changed')}</i>{nameOf(t, r.name)}</button></li>)}
           </ul>
         </div>
         <div className="history-view">

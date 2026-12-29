@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { basicSetup } from 'codemirror'
-import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSet, StateField, Transaction, type Extension, type StateEffect } from '@codemirror/state'
+import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSet, StateEffect, StateField, Transaction, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, gutterLineClass, GutterMarker, keymap, MatchDecorator, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { historyField, isolateHistory, redo, undo } from '@codemirror/commands'
 import { openSearchPanel } from '@codemirror/search'
@@ -10,6 +10,7 @@ import { snippet, startCompletion } from '@codemirror/autocomplete'
 import { setDiagnostics } from '@codemirror/lint'
 import { tags as k } from '@lezer/highlight'
 import type { Note } from './latex/render'
+import { tell } from './remarks'
 import { textChanges, type TextChange } from './sync'
 import { completion, type Around } from './complete'
 import { checker, openHit, recheck, type Check } from './checker'
@@ -42,6 +43,8 @@ export const look = EditorView.theme({
   '.cm-button': { background: '#f4f5f6', color: '#1b222c', border: '1px solid #afb5c0' },
   '.cm-foldPlaceholder': { background: '#e7e9ee', color: '#495365', border: '0' },
   '.cm-escaped, .cm-escaped span': { color: '#833fba' },
+  '.cm-comment': { backgroundColor: 'var(--note, #fbe9b7)', borderBottom: '1px solid var(--note-edge, #b98a12)' },
+  '.cm-comment-on': { backgroundColor: 'var(--note-on, #f6d67a)' },
   '.cm-envname, .cm-envname span': { color: '#328495' },
 })
 export const colors = HighlightStyle.define([
@@ -126,9 +129,26 @@ const folds = foldService.of((state, start, end) => {
   return null
 })
 
-export interface Jump { line: number; n: number }
+/** Places somebody has commented on. A click into one finds its comment. */
+export interface Mark { id: string; from: number; to: number; on: boolean }
+const setMarks = StateEffect.define<Mark[]>()
+const marked = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update: (old, tr) => {
+    const now = tr.effects.find((e) => e.is(setMarks))?.value as Mark[] | undefined
+    return now ? Decoration.set(now.filter((m) => m.to <= tr.state.doc.length).map((m) => Decoration.mark({ class: m.on ? 'cm-comment cm-comment-on' : 'cm-comment', id: m.id }).range(m.from, m.to)), true) : old.map(tr.changes)
+  },
+  provide: (f) => EditorView.decorations.from(f),
+})
+const marksAt = (s: EditorState, at: number) => { const out: string[] = []; s.field(marked).between(at, at, (_a, _b, d) => { out.push(d.spec.id) }); return out }
+
+/** `span`: exactly this place, not only its line. */
+export interface Jump { line: number; n: number; span?: [number, number] }
 export interface CodeApi {
-  focus: () => void; undo: () => void; redo: () => void; search: () => void; line: () => number
+  focus: () => void; undo: () => void;
+  /** What is selected, without spaces around it. Nothing if that is nothing. */
+  picked: () => { text: string; from: number; to: number } | null;
+  redo: () => void; search: () => void; line: () => number
   /** Puts text around the selection */
   wrap: (before: string, after: string) => void
   /** Types a snippet; ${name} marks the places to fill in */
@@ -170,7 +190,7 @@ const follow = (state: EditorState, value: string, trace: Trace) => {
   return changes.length ? state.update({ changes, annotations: [outside.of(true), own ? isolateHistory.of('full') : Transaction.addToHistory.of(false)] }) : null
 }
 
-export default function CodeArea({ value, name, trace, notes, jump, label, api, around, grammar, look: dress, onChange, onCompile, onPictures, onPlace }: {
+export default function CodeArea({ value, name, trace, notes, jump, label, api, around, grammar, look: dress, marks, onChange, onCompile, onPictures, onPlace, onMark, onComment }: {
   value: string; name: string; trace: Trace; notes: Note[]; jump: Jump | null; label: string; api: Ref<CodeApi>; around: () => Around
   /** Without it, macOS checks the spelling. */
   grammar: Check | null
@@ -179,13 +199,16 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
   /** Tells which lines the cursor is in. */
   onPlace: (p: Place) => void
   onChange: (v: string) => void; onCompile: () => void
+  marks: Mark[]
+  /** Tells whose place the cursor is in now. */
+  onMark: (ids: string[]) => void; onComment: () => void
   /** Stores pictures in the project and says what to write for them. */
   onPictures: (files: File[]) => Promise<Placed | null>
 }) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
-  const act = useRef({ onChange, onCompile, onPictures, onPlace, around })
-  act.current = { onChange, onCompile, onPictures, onPlace, around }
+  const act = useRef({ onChange, onCompile, onPictures, onPlace, onMark, onComment, around })
+  act.current = { onChange, onCompile, onPictures, onPlace, onMark, onComment, around }
   const check = useRef(grammar)
   if (grammar) check.current = grammar
   /** Where pictures wait to be written. Typing in the meantime moves these places along. */
@@ -219,10 +242,10 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
     const compile = () => { act.current.onCompile(); return true }
     const config = {
         extensions: [
-          Prec.highest(keymap.of([{ key: 'Mod-b', run: surround('\\textbf{', '}') }, { key: 'Mod-i', run: surround('\\textit{', '}') }, { key: 'Mod-s', run: compile }, { key: 'Mod-Enter', run: compile }])),
-          basicSetup, EditorView.lineWrapping, /\.tex$/i.test(name) ? here : [], extra, hang, look, syntaxHighlighting(colors),
+          Prec.highest(keymap.of([{ key: 'Mod-b', run: surround('\\textbf{', '}') }, { key: 'Mod-i', run: surround('\\textit{', '}') }, { key: 'Mod-s', run: compile }, { key: 'Mod-Enter', run: compile }, { key: 'Mod-Shift-m', run: () => { act.current.onComment(); return true } }])),
+          basicSetup, EditorView.lineWrapping, /\.tex$/i.test(name) ? here : [], marked, extra, hang, look, syntaxHighlighting(colors),
           EditorView.contentAttributes.of({ 'aria-label': label }), speller.of(grammar ? checker(() => check.current!) : system),
-          EditorView.updateListener.of((u) => { if (u.docChanged) for (const s of spots.current) s.at = u.changes.mapPos(s.at); if (u.docChanged && u.transactions.some((x) => x.docChanged && !x.annotation(outside))) act.current.onChange(u.state.doc.toString()); const p = u.state.field(here, false)?.place, q = u.startState.field(here, false)?.place; if (p && (p.from !== q?.from || p.to !== q.to)) act.current.onPlace(p) }),
+          EditorView.updateListener.of((u) => { if (u.docChanged) for (const s of spots.current) s.at = u.changes.mapPos(s.at); if (u.docChanged && u.transactions.some((x) => x.docChanged && !x.annotation(outside))) { const was = u.startState.doc.toString(), now = u.state.doc.toString(), changes: TextChange[] = []; u.changes.iterChanges((from, to, _a, _b, insert) => changes.push({ from, to, insert: insert.toString() })); tell(was, now, changes); act.current.onChange(now) } if (u.selectionSet && !u.docChanged) act.current.onMark(marksAt(u.state, u.state.selection.main.head)); const p = u.state.field(here, false)?.place, q = u.startState.field(here, false)?.place; if (p && (p.from !== q?.from || p.to !== q.to)) act.current.onPlace(p) }),
         ],
     }
     const old = trace.state && EditorState.fromJSON(trace.state, config, { history: historyField }), next = old && follow(old, value, trace)
@@ -256,6 +279,7 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
 
   useImperativeHandle(api, () => ({
     focus: () => view.current!.focus(),
+    picked: () => { const { doc, selection: { main: { from, to } } } = view.current!.state, all = doc.toString(), s = all.slice(from, to), a = from + s.length - s.trimStart().length; return s.trim() ? { text: all, from: a, to: a + s.trim().length } : null },
     undo: () => { undo(view.current!); view.current!.focus() },
     redo: () => { redo(view.current!); view.current!.focus() },
     search: () => { openSearchPanel(view.current!) },
@@ -297,10 +321,13 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
     v.dispatch({ effects: speller.reconfigure(grammar ? checker(() => check.current!) : system) })
   }, [grammar])
 
+  // Before the jump, which asks for them.
+  useEffect(() => { const v = view.current; if (v) v.dispatch({ effects: setMarks.of(marks) }) }, [marks])
+
   useEffect(() => {
     const v = view.current
     if (!v || !jump) return
-    const at = v.state.doc.line(Math.min(Math.max(1, jump.line), v.state.doc.lines)).from
+    const at = jump.span ? Math.min(jump.span[0], v.state.doc.length) : v.state.doc.line(Math.min(Math.max(1, jump.line), v.state.doc.lines)).from
     v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) })
     v.focus()
   }, [jump])

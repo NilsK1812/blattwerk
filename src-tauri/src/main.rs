@@ -64,7 +64,8 @@ impl App {
     fn spot(&self, key: &str) -> Answer<PathBuf> { self.spots.lock().unwrap().get(key).cloned().ok_or(BAD) }
     /// Only a .tex file the project really has can be typeset. What the library adds is only ever a list of sources.
     fn job(&self, id: &str, main: String, more: Option<Entry>) -> Answer<Job> {
-        let (dir, files) = self.disk.lock().unwrap().files(id).ok_or(BAD)?;
+        let (dir, mut files) = self.disk.lock().unwrap().files(id).ok_or(BAD)?;
+        files.remove(place::COMMENTS);
         let fine = files.contains_key(&main) && main.to_lowercase().ends_with(".tex") && more.as_ref().is_none_or(|m| place::good(&m.name) && m.name.to_lowercase().ends_with(".bib") && m.data.is_none());
         if fine { Ok(Job { dir, files, main, more }) } else { Err(BAD) }
     }

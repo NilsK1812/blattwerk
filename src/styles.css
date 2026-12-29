@@ -499,3 +499,22 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; border: 1px solid var(--
 .git-places { flex: none; max-height: 45%; overflow-y: auto; scrollbar-width: thin; padding: 2px 2px 2px 24px } .git-places li { padding-bottom: 8px } .git-places label { display: flex; align-items: center; gap: 6px; padding: 2px 0 } .git-places b { margin-right: 8px } .git-places code { font: 13px/20px "DM Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere } .git-places mark { background: var(--select); color: var(--text); border-radius: 2px }
 .git-count { font-size: 13px; font-weight: 600; white-space: nowrap }
 @media (max-width: 767.98px) { .git-look { height: auto; display: flex; flex-direction: column } .git-look .history-files { max-height: 112px } .git-look .history-text { min-height: 200px } }
+
+/* Comments */
+.rail .rail-git.rail-notes b { color: var(--text-soft) }
+.remarks { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere }
+.remarks > * { flex: none } .dialog .remarks { padding: 0; overflow: visible } .side-part:has(.remarks .menu-list) .remarks { overflow: visible }
+.remarks-head { display: flex; align-items: center; justify-content: space-between; gap: 4px } .remarks-head > div { display: flex; gap: 4px }
+.remarks-head [aria-pressed] { padding: 4px 12px; border-radius: 9999px; border: 1px solid var(--line); color: var(--text-soft) } .remarks-head [aria-pressed]:hover { background: var(--hover) }
+.remarks-head [aria-pressed="true"] { background: var(--on); color: var(--on-text); border-color: transparent; font-weight: 500 }
+.remarks h3 { margin: 8px 0 4px; font-size: 13px; line-height: 20px; font-weight: 600 } .remarks h3.remarks-lost { display: flex; align-items: center; gap: 6px; margin-bottom: 0; color: var(--danger) }
+.remarks-say, .remarks-none { font-size: 13px; line-height: 18px } .remarks-none { color: var(--text-soft) }
+.remark { margin: 0 -8px; padding: 8px; border-radius: var(--round-s) } .remark:hover { background: var(--hover) } .remark[data-on] { background: var(--hover) }
+.remark-go { display: block; width: 100%; text-align: left } .remark-go p { margin: 4px 0 0; white-space: pre-wrap }
+.remark q { quotes: none; display: block; padding-left: 8px; border-left: 2px solid var(--note-edge, #b98a12); font-size: 13px; line-height: 18px; color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.remark[data-lost] q { border-left-style: dashed; white-space: normal } .remark-why { margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--text-soft) }
+.remark-end { display: flex; align-items: center; gap: 2px; min-height: 24px; margin-top: 4px } .remark-end small { flex: 1; font-size: 13px; line-height: 18px; color: var(--text-soft) }
+.remark-end :is(.icon-button) { width: 28px; height: 24px } .remark:not(:hover, :focus-within, [data-on]) .remark-end :is(.icon-button) { opacity: 0 } @media (hover: none) { .remark .remark-end .icon-button { opacity: 1 !important } }
+.remark textarea { width: 100%; margin-top: 8px; padding: 8px 10px; background: var(--bg); border: 1px solid var(--field); border-radius: var(--round-s); resize: vertical }
+.remark-do { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px }
+.remarks-along { display: flex; align-items: center; gap: 8px }

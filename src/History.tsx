@@ -9,6 +9,8 @@ import { getData, isPending, settled, usePrefs, type FileEntry, type Project } f
 import { here, useT } from './i18n'
 import { mac, type History as Kept, type OldFile, type Version } from './mac'
 import { Dialog, Icon } from './ui'
+import { COMMENTS, readable } from './remarks'
+import { nameOf } from './Comments'
 
 const tints = EditorView.theme({
   '&': { height: 'auto', minHeight: '100%' },
@@ -46,7 +48,7 @@ const text = (f?: FileEntry | null) => !f || f.data === undefined
 /** The same file in two states, as text or as pictures. */
 export function Pair({ a, b, name }: { a?: FileEntry | null; b?: FileEntry | null; name: string }) {
   const t = useT()
-  if (text(a) && text(b)) return <Compare before={a?.content ?? ''} after={b?.content ?? ''} name={name} label={name} />
+  if (text(a) && text(b)) return <Compare before={readable(a)?.content ?? ''} after={readable(b)?.content ?? ''} name={name} label={nameOf(t, name)} />
   const picture = (f?: FileEntry | null) => (f?.data?.startsWith('data:image/') ? <img src={f.data} alt="" /> : <span>{f ? t('This file can’t be shown here.') : '–'}</span>)
   return <div className="history-pictures"><figure>{picture(a)}<figcaption>{t('before')}</figcaption></figure><figure>{picture(b)}<figcaption>{t('after')}</figcaption></figure></div>
 }
@@ -141,14 +143,17 @@ export default function History({ project, onRestore, onClose }: { project: Proj
   const remove = () => work(async () => { await mac!.dropVersion(project.id, v.id); setPicked(older?.id ?? ''); await read() }, 'This version could not be deleted.')
 
   const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`
-  const back = sinceThen.filter((r) => r.state !== 'new' && !r.left).length, out = sinceThen.filter((r) => r.state === 'new').length, left = sinceThen.filter((r) => r.left && r.state !== 'new').length
+  // Today's comments stay when a whole project comes back.
+  const texts = sinceThen.filter((r) => r.name !== COMMENTS)
+  const back = texts.filter((r) => r.state !== 'new' && !r.left).length, out = texts.filter((r) => r.state === 'new').length, left = sinceThen.filter((r) => r.left && r.state !== 'new').length
   const effect = sure === 'delete'
     ? (de ? 'Diesen Stand löschen? Das lässt sich nicht rückgängig machen. Dein Projekt selbst bleibt, wie es ist.' : 'Delete this version? This can’t be undone. Your project itself stays as it is.')
-    : sure === 'file' ? (de ? `„${row?.name}“ bekommt den Inhalt von damals. Der jetzige Stand wird vorher gesichert.` : `“${row?.name}” gets its content from back then. The current state is kept first.`)
+    : sure === 'file' ? row?.name === COMMENTS ? t('Deleted comments come back. Today’s comments stay as they are.') : (de ? `„${row?.name}“ bekommt den Inhalt von damals. Der jetzige Stand wird vorher gesichert.` : `“${row?.name}” gets its content from back then. The current state is kept first.`)
       : sure === 'project' ? [
         back ? (de ? `${n(back, 'Datei bekommt', 'Dateien bekommen')} den Inhalt von damals.` : `${n(back, 'file gets its', 'files get their')} content from back then.`) : '',
         out ? (de ? `${n(out, 'Datei, die', 'Dateien, die')} es damals noch nicht gab, ${out === 1 ? 'kommt' : 'kommen'} in den macOS-Papierkorb.` : `${n(out, 'file that', 'files that')} did not exist yet ${out === 1 ? 'goes' : 'go'} to the macOS Trash.`) : '',
         left ? (de ? `${n(left, 'sehr große Datei ist', 'sehr große Dateien sind')} nicht im Verlauf und ${left === 1 ? 'bleibt' : 'bleiben'}, wie ${left === 1 ? 'sie ist' : 'sie sind'}.` : `${n(left, 'very large file is', 'very large files are')} not in the history and ${left === 1 ? 'stays as it is' : 'stay as they are'}.`) : '',
+        sinceThen.length > texts.length || now.some((f) => f.name === COMMENTS) ? t('Today’s comments stay as they are.') : '',
         de ? 'Der jetzige Stand wird vorher gesichert.' : 'The current state is kept first.',
       ].filter(Boolean).map(here).join(' ') : ''
   const run = () => { if (sure === 'delete') void remove(); else if (sure) void restore(sure === 'project') }
@@ -160,7 +165,7 @@ export default function History({ project, onRestore, onClose }: { project: Proj
       actions={sure
         ? <><p className="history-sure" role="alert">{effect}</p><button type="button" className="button plain" autoFocus disabled={busy} onClick={() => setSure(null)}>{t('Cancel')}</button><button type="button" className={`button${sure === 'delete' ? ' danger' : ''}`} disabled={busy} onClick={run}>{t(sure === 'delete' ? 'Delete' : 'Restore')}</button></>
         : <><p className="hint history-sure">{size >= 0.1 && `${size.toLocaleString(lang, { maximumFractionDigits: 1 })} MB`}</p>
-          <button type="button" className="button plain" disabled={busy || !canFile} onClick={() => { setSay(null); setSure('file') }}>{t('Restore this file')}</button>
+          <button type="button" className="button plain" disabled={busy || !canFile} onClick={() => { setSay(null); setSure('file') }}>{t(row?.name === COMMENTS ? 'Bring back deleted comments' : 'Restore this file')}</button>
           <button type="button" className="button" disabled={busy || !v?.files.length || !(back + out)} onClick={() => { setSay(null); setSure('project') }}>{t('Restore the whole project')}</button></>}>
       <div className="history">
         <div className="history-side">
@@ -191,7 +196,7 @@ export default function History({ project, onRestore, onClose }: { project: Proj
               {shown.length ? (
                 <>
                   <ul className="history-files" aria-label={t('Files')}>
-                    {shown.map((r) => <li key={r.name}><button type="button" aria-pressed={r === row} onClick={() => { setFile(r.name); setSure(null) }}><i data-state={r.state}>{t(r.state === 'new' ? 'new' : r.state === 'gone' ? 'deleted' : 'changed')}</i>{r.name}</button></li>)}
+                    {shown.map((r) => <li key={r.name}><button type="button" aria-pressed={r === row} onClick={() => { setFile(r.name); setSure(null) }}><i data-state={r.state}>{t(r.state === 'new' ? 'new' : r.state === 'gone' ? 'deleted' : 'changed')}</i>{nameOf(t, r.name)}</button></li>)}
                   </ul>
                   <p className="hint history-key"><span className="came" /> {t(against === 'now' ? 'added since then' : 'added in this version')} <span className="went" /> {t(against === 'now' ? 'removed since then' : 'removed in this version')}</p>
                   <div className="history-text">

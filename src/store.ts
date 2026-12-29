@@ -4,6 +4,7 @@ import { seed } from './seed'
 import { apply, diff, follow, freeName, isEmpty, share, type Patch } from './sync'
 import { mac, type Outcome, type Placed, type Problem } from './mac'
 import { tidy } from './names'
+import { carry } from './remarks'
 
 export interface FileEntry {
   name: string
@@ -57,6 +58,14 @@ const emit = () => subs.forEach((f) => f())
 const subscribe = (f: () => void) => {
   subs.add(f)
   return () => { subs.delete(f) }
+}
+
+/** Whatever changes the files, the comments stay at their places. `loose`: the text was not written here. */
+const keep = (from: Data, to: Data, loose = false): Data => {
+  const old = new Map(from.projects.map((p) => [p.id, p]))
+  let same = true
+  const projects = to.projects.map((p) => { const o = old.get(p.id), files = o && o !== p ? carry(p.id, o.files, p.files, loose) : p.files; if (files === p.files) return p; same = false; return { ...p, files } })
+  return same ? to : { ...to, projects }
 }
 
 /** `seen` lists the latest saves, so that no change is ever applied twice. */
@@ -158,9 +167,10 @@ async function save() {
       // Another tab had saved in the meantime: its changes come in, and what was typed since stays on top.
       const mine = data === to ? null : diff(to, data)
       base = share(data, got.data)
-      data = mine ? share(data, apply(base, mine)) : base
+      data = keep(data, mine ? share(data, apply(base, mine)) : base, true)
     }
     pending = data !== base
+    if (pending && !timer) timer = window.setTimeout(() => queue(save), 250)
     channel?.postMessage(rev)
   } catch {
     running = null
@@ -175,7 +185,8 @@ async function fetchNew() {
   const mine = data === base ? null : diff(base, data)
   base = share(data, got.data)
   rev = got.rev
-  data = mine ? share(data, apply(base, mine)) : base
+  data = keep(data, mine ? share(data, apply(base, mine)) : base, true)
+  if (data !== base && !mine) update((d) => ({ ...d }))
   emit()
 }
 channel?.addEventListener('message', () => queue(fetchNew))
@@ -201,7 +212,7 @@ async function saveMac(m: NonNullable<typeof mac>) {
   clearTimeout(timer)
   timer = 0
   const known = new Map(base.projects.map((p) => [p.id, p])), neat = data.projects.map((p) => { const files = p === known.get(p.id) ? p.files : tidy(p.files); return files === p.files ? p : { ...p, files } })
-  if (neat.some((p, i) => p !== data.projects[i])) data = { ...data, projects: neat }
+  if (neat.some((p, i) => p !== data.projects[i])) data = keep(data, { ...data, projects: neat })
   const from = base, to: Data = !held.length ? data : {
     ...data, projects: data.projects.map((p) => {
       const mine = held.filter((h) => h.id === p.id)
@@ -216,7 +227,7 @@ async function saveMac(m: NonNullable<typeof mac>) {
 function settle({ patch, problem }: Outcome, from: Data, expected: Data) {
   const next = follow(data, from, patch)
   base = isEmpty(patch) ? expected : apply(expected, patch)
-  data = isEmpty(patch) ? data : share(data, next.data)
+  data = isEmpty(patch) ? data : keep(data, share(data, next.data), true)
   if (data !== base && isEmpty(diff(base, data))) base = data
   const all = [...held.filter((h) => !next.held.some((x) => x.id === h.id && x.name === h.name)), ...next.held].map((h) => ({ id: h.id, name: h.name, theirs: fileIn(base, h.id, h.name) ?? null }))
   const still = all.filter((h) => { const mine = fileIn(data, h.id, h.name); return mine && !(h.theirs && h.theirs.content === mine.content && h.theirs.data === mine.data) })
@@ -282,8 +293,8 @@ if (!mac) {
   })
 }
 
-export function update(change: (d: Data) => Data) {
-  const next = change(data)
+export function update(change: (d: Data) => Data, loose = false) {
+  const next = keep(data, change(data), loose)
   if (next === data) return
   data = next
   pending = true
@@ -304,8 +315,8 @@ export const useNew = () => usePrefs().look === 'new'
 export const useStorageFailed = () => useSyncExternalStore(subscribe, () => failed)
 export const usePending = () => useSyncExternalStore(subscribe, () => pending)
 
-export const patchProjects = (ids: string[], p: (x: Project) => Partial<Project>) =>
-  update((d) => ({ ...d, projects: d.projects.map((x) => (ids.includes(x.id) ? { ...x, ...p(x) } : x)) }))
+export const patchProjects = (ids: string[], p: (x: Project) => Partial<Project>, loose = false) =>
+  update((d) => ({ ...d, projects: d.projects.map((x) => (ids.includes(x.id) ? { ...x, ...p(x) } : x)) }), loose)
 export const dropProjects = (ids: string[]) =>
   update((d) => ({ ...d, projects: d.projects.filter((x) => !ids.includes(x.id)) }))
 export function addProject(title: string, files: FileEntry[], into?: string) {

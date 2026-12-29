@@ -1,4 +1,5 @@
 import type { FileEntry } from '../store'
+import { ASIDE, COMMENTS } from '../remarks'
 import { ending, mime, TEXT } from './kinds'
 
 const tex = (s: string) =>
@@ -93,14 +94,15 @@ export async function importFile(f: File): Promise<{ title: string; files: FileE
   throw new Error('unknown type')
 }
 
-export async function downloadZip(title: string, projects: { title: string; files: FileEntry[] }[]) {
+/** Comments only go along when the person wants that. */
+export async function downloadZip(title: string, projects: { title: string; files: FileEntry[] }[], comments = false) {
   const zip = new (await import('jszip')).default()
   const seen = new Map<string, number>()
   for (const p of projects) {
     const n = (seen.get(p.title) ?? 0) + 1
     seen.set(p.title, n)
     const dir = projects.length > 1 ? `${safe(p.title)}${n > 1 ? ` (${n})` : ''}/` : ''
-    for (const f of p.files) zip.file(dir + f.name, f.data ? f.data.slice(f.data.indexOf(',') + 1) : f.content, { base64: !!f.data })
+    for (const f of p.files) if (comments || (f.name !== COMMENTS && !ASIDE.test(f.name))) zip.file(dir + f.name, f.data ? f.data.slice(f.data.indexOf(',') + 1) : f.content, { base64: !!f.data })
   }
   saveAs(await zip.generateAsync({ type: 'blob' }), `${safe(title)}.zip`)
 }
