@@ -10,7 +10,7 @@ const COMMON = [
 ].map((p) => p.replace(/^(.*)\|/, '[$1]'))
 const LATE = ['hyperref', 'bookmark', '[nameinlink]cleveref']
 const BODY = String.raw`\title{Titel}\author{Name}\date{\today}\maketitle\tableofcontents\listoffigures\listoftables
-\section{Text}\label{s} Größe, Maß, \enquote{Zitat}, 20\,\%, \texteuro, \textbf{fett}, \textit{kursiv}, \textsc{Klein}, \texttt{Schreibmaschine}, \textsf{ohne}, \pageref{s}, \cref{s}, \footnote{Fuß}
+\section{Text}\label{s} Größe, Maß, \enquote{Zitat}, 20\,\%, \texteuro, \textbf{fett}, \textit{kursiv}, \textsc{Klein}, \texttt{Schreibmaschine}, \textsf{ohne}, \textls{gesperrt}, \pageref{s}, \cref{s}, \footnote{Fuß}
 \begin{acronym}\acro{KI}{Künstliche Intelligenz}\end{acronym}\ac{KI}
 \begin{align}a^2+b^2&=\sum_{i=1}^{n}\sqrt{\frac{x_i}{\mathbb{R}}}\int\mathcal{A}\mathfrak{B}\boldsymbol{\alpha}\end{align}
 \begin{theorem}Satz\end{theorem}\begin{proof}Beweis\end{proof}
