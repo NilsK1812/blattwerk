@@ -79,11 +79,11 @@ pub struct Tex {
     pub quiet: Duration,
 }
 #[derive(Default, Serialize)]
-pub struct Made { pub state: &'static str, kind: Option<&'static str>, pub said: String, log: String, sources: String, src: PathBuf }
+pub struct Made { pub state: &'static str, kind: Option<&'static str>, pub said: String, log: String, sources: String, src: PathBuf, /** There are mistakes in the text, and LaTeX went on in spite of them. */ wrong: bool, /** The bibliography as LaTeX has read it, to find the source of a mistake. */ list: String, /** There is an older PDF without mistakes. */ good: bool }
 #[derive(Deserialize, Serialize)]
-struct Last { main: String, mark: String, src: PathBuf }
+struct Last { main: String, mark: String, src: PathBuf, #[serde(default)] wrong: bool }
 #[derive(Serialize)]
-pub struct Known { main: String, src: PathBuf, fresh: bool }
+pub struct Known { main: String, src: PathBuf, fresh: bool, wrong: bool, good: bool }
 enum End { Code(Option<i32>, String), Stopped, Late }
 
 /// What LaTeX gets to see of a project. `more`: sources from the app's library, which stand in for a file or join the others, only in the copy.
@@ -113,6 +113,10 @@ fn walk(dir: &Path) -> io::Result<Vec<String>> {
 }
 /// Tectonic's own notes stay writable; packages do not, so that no document can change them for the others.
 fn open(f: &str) -> bool { f.ends_with(".lock") || f.ends_with(".prefetch") || f.starts_with("bundles/hashes/") }
+/// Without a package, or the internet to get it, going on only leads to hundreds of mistakes that are none.
+fn hopeless(said: &str) -> bool {
+    said.lines().any(|l| l.starts_with("error:") && [".sty' not found", ".cls' not found"].iter().any(|x| l.contains(x))) || ["failed to download", "failure fetching", "failed to lookup address", "error sending request", "dns error", "please check your network"].iter().any(|x| said.contains(x))
+}
 fn text(p: PathBuf) -> String { fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default() }
 
 /// Copies a file of the project without ever following a link, not even one that took the place of the project, a folder or the file a moment ago.
@@ -148,11 +152,12 @@ fn copy_inside(dir: &Path, name: &str, to: &Path) -> io::Result<()> {
 impl Tex {
     fn dir(&self, id: &str) -> PathBuf { self.work.join("build").join(key(id)) }
     pub fn cancel(&self) { self.turn.fetch_add(1, SeqCst); *self.leash.lock().unwrap() = None }
-    pub fn pdf(&self, id: &str) -> PathBuf { self.dir(id).join("last.pdf") }
+    /// `good`: the last one without mistakes, which is only kept as long as the newest has some.
+    pub fn pdf(&self, id: &str, good: bool) -> PathBuf { self.dir(id).join(if good { "good.pdf" } else { "last.pdf" }) }
     pub fn made(&self, id: &str, sync: bool) -> io::Result<Vec<u8>> { fs::read(self.dir(id).join(if sync { "last.synctex.gz" } else { "last.pdf" })) }
     pub fn last(&self, id: &str, job: &Job) -> Option<Known> {
         let l: Last = serde_json::from_slice(&fs::read(self.dir(id).join("last.json")).ok()?).ok()?;
-        Some(Known { fresh: l.mark == job.mark(), main: l.main, src: l.src })
+        Some(Known { fresh: l.mark == job.mark(), main: l.main, src: l.src, wrong: l.wrong, good: self.pdf(id, true).exists() })
     }
 
     /// Copies of projects that are gone for good are not kept.
@@ -274,23 +279,26 @@ impl Tex {
         let made = self.wall.held().and_then(|held| { self.room()?; if *seeded {} else { self.seed()? } *seeded = true;
             let made = self.make(mine, id, job, held, true, &step, &mut fresh)?;
             // Old notes can be the mistake themselves, for example when a package is gone that they need. So only a run without them counts.
-            // If that one fails too, it was not the notes: they stay for when the text is right again.
-            if made.state != "failed" || made.kind.is_some() || !self.dir(id).join("notes").exists() { return Ok(made) }
+            // That one goes on after a mistake, so that there is a PDF anyway. The notes from before stay for when the text is right again.
+            if made.state != "failed" || made.kind.is_some() || hopeless(&made.said) { return Ok(made) }
             clear(&self.dir(id).join("out"))?;
-            self.make(mine, id, job, held, false, &step, &mut fresh)
+            let again = self.make(mine, id, job, held, false, &step, &mut fresh)?;
+            // Going on can end in a circle. Then the mistake it began with says more.
+            Ok(if again.kind.is_some() { made } else { again })
         });
         let stopped = self.turn.load(SeqCst) != mine;
         let _ = self.settle((!stopped).then_some(&fresh));
         let _ = clear(&self.dir(id).join("tmp"));
         // The notes of a run that was stopped are not whole; those from before it still are.
-        if stopped || !made.as_ref().is_ok_and(|m| m.state == "done") { let _ = clear(&self.dir(id).join("out")); }
+        if stopped || !made.as_ref().is_ok_and(|m| m.state == "done" && !m.wrong) { let _ = clear(&self.dir(id).join("out")); }
         // Too long or too much: that may come from the notes, so the next run starts afresh.
         if made.as_ref().is_ok_and(|m| matches!(m.kind, Some("time" | "big"))) { let _ = clear(&self.dir(id).join("notes")); }
         made.unwrap_or_else(|e| if stopped { Made { state: "cancelled", ..Made::default() } } else {
             Made { state: "failed", kind: Some(if e.to_string() == wall::NONE { "nowall" } else if e.kind() == ErrorKind::StorageFull { "full" } else { "start" }), said: e.to_string(), ..Made::default() }
         })
     }
-    fn make(&self, mine: u64, id: &str, job: &Job, held: bool, old: bool, step: &impl Fn(&str, Option<&str>), fresh: &mut HashSet<String>) -> io::Result<Made> {
+    /// `strict`: with the notes of the run before, and the first mistake ends it. Otherwise without them, and LaTeX goes on as long as it can.
+    fn make(&self, mine: u64, id: &str, job: &Job, held: bool, strict: bool, step: &impl Fn(&str, Option<&str>), fresh: &mut HashSet<String>) -> io::Result<Made> {
         let (main, files) = (job.main.as_str(), &job.files);
         let (dir, mark) = (self.dir(id), job.mark());
         let [src, out, tmp, notes] = ["src", "out", "tmp", "notes"].map(|x| dir.join(x));
@@ -311,7 +319,7 @@ impl Tex {
         // The app's own support for Unicode text lies next to the main file, unless the project has a file of that name.
         let beside = src.join(main).parent().unwrap().to_path_buf();
         for n in walk(&self.support)? { if !beside.join(&n).exists() { fs::copy(self.support.join(&n), beside.join(&n))?; } }
-        if old && notes.exists() {
+        if strict && notes.exists() {
             let notes = real(&notes)?;
             for n in walk(&notes)?.iter().filter(|n| NOTES.iter().any(|x| n.ends_with(x))) {
                 let to = beside.join(n);
@@ -330,6 +338,7 @@ impl Tex {
         let from = sys::below(&src, main);
         let mut args: Vec<OsString> = vec!["-X".into(), "compile".into(), from.into(), "--outdir".into(), out.clone().into()];
         args.extend(["--untrusted", "--keep-logs", "--keep-intermediates", "--synctex"].map(Into::into));
+        if !strict { args.extend(["-Z", "continue-on-errors"].map(Into::into)) }
         let line = if MAC {
             let mut line = vec!["/usr/bin/sandbox-exec".into()];
             for (k, v) in [("OUT", &out), ("TMP", &tmp), ("UNPACKED", &unpacked), ("PACKAGES", &packages), ("LOCK", &lock), ("BIN", &bin), ("SRC", &src),
@@ -367,13 +376,16 @@ impl Tex {
         };
         let made = |end: &str| out.join(Path::new(main).file_name().unwrap()).with_extension(end);
         if !made("pdf").exists() { return Ok(Made { said, ..failed }) }
+        let (wrong, good) = (!strict && said.contains("errors were issued by the TeX engine"), self.pdf(id, true));
+        if !wrong { let _ = fs::remove_file(&good); }
+        else if fs::read(dir.join("last.json")).ok().and_then(|x| serde_json::from_slice::<Last>(&x).ok()).is_some_and(|l| !l.wrong) { let _ = place(&dir.join("last.pdf"), &good); }
         // Without its notes the PDF counts as old, so a crash in between does no harm.
         let _ = fs::remove_file(dir.join("last.json"));
         let _ = fs::remove_file(dir.join("last.synctex.gz"));
         place(&made("pdf"), &dir.join("last.pdf"))?;
         let _ = place(&made("synctex.gz"), &dir.join("last.synctex.gz"));
-        fs::write(dir.join("last.json"), serde_json::to_vec(&Last { main: main.into(), mark, src: src.clone() })?)?;
-        Ok(Made { state: "done", kind: None, said, log: text(made("log")), sources: text(made("blg")), src })
+        fs::write(dir.join("last.json"), serde_json::to_vec(&Last { main: main.into(), mark, src: src.clone(), wrong })?)?;
+        Ok(Made { state: "done", kind: None, said, log: text(made("log")), sources: text(made("blg")), src, wrong, list: if wrong { text(made("bbl")) } else { String::new() }, good: good.exists() })
     }
 }
 
@@ -452,7 +464,8 @@ mod tests {
             for t in &closed { assert!(said.contains(&format!("tectonic {t}: no\n")), "{t}\n{said}") }
             for x in ["tectonic read main.tex: yes", "tectonic write ../out/new.txt: yes", "biber read main.tex: yes", "biber write main.tex: no"] { assert!(said.contains(&format!("{x}\n")), "{x}\n{said}") }
         }
-        assert_eq!(p.calls(), if WIN { 0 } else { 1 });
+        // Once in the strict run, and once more in the one that goes on after a mistake. Only with the internet.
+        assert_eq!(p.calls(), if WIN { 0 } else { 2 });
 
         // Stopping takes everything along.
         fs::write(project.join("tectonic.txt"), "child biber\n").unwrap();
@@ -530,17 +543,25 @@ mod tests {
         assert!(notes("two") == notes("three") && notes("two")[1].contains("Drei"));
         fs::write(project.join("main.tex"), "\\documentclass{article}\n\\begin{document}\n\\tableofcontents\\section{Vier}\n\\end{document}\n").unwrap();
         runs("two");
-        // After a mistake nothing of it is left for the next run.
-        fs::write(project.join("main.tex"), "\\documentclass{article}\n\\begin{document}\n\\nichtda\n\\end{document}\n").unwrap();
+        // After a mistake there is a PDF anyway, the one without mistakes stays, and nothing is left for the next run.
+        let (bad, clean) = ("\\documentclass{article}\n\\begin{document}\nx \\nichtda\n\\end{document}\n", t.made("two", false).unwrap());
+        fs::write(project.join("main.tex"), bad).unwrap();
+        for _ in 0..2 {
+            let made = t.compile("two", &job(&project), |_, _| {});
+            assert_eq!((made.state, made.wrong, made.good), ("done", true, true), "{}", made.said);
+            assert!(!t.dir("two").join("out").exists() && fs::read(t.pdf("two", true)).unwrap() == clean && t.last("two", &job(&project)).unwrap().wrong);
+        }
+        // Without a package it does not go on.
+        fs::write(project.join("main.tex"), bad.replace("\\begin{document}", "\\usepackage{gibtsnicht}\\begin{document}")).unwrap();
         assert_eq!(t.compile("two", &job(&project), |_, _| {}).state, "failed");
-        assert!(!t.dir("two").join("out").exists());
         // The notes from before it still are there: with the mistake gone it is as fast as without it.
         fs::write(project.join("main.tex"), page).unwrap();
         runs("four");
         fs::write(project.join("main.tex"), page.replace("Eins", "\\nichtda")).unwrap();
-        assert_eq!(t.compile("four", &job(&project), |_, _| {}).state, "failed");
+        assert!(t.compile("four", &job(&project), |_, _| {}).wrong);
         fs::write(project.join("main.tex"), page).unwrap();
         assert_eq!(runs("four"), again);
+        assert!(!t.pdf("four", true).exists());
         // Only the sources change, with biber and with BibTeX.
         let old = page.replace("[backend=biber]{biblatex}\\addbibresource{q.bib}", "{url}").replace("\\printbibliography", "\\bibliographystyle{plain}\\bibliography{q}");
         for (page, id, new) in [(page, "four", "five"), (&old, "six", "seven")] {

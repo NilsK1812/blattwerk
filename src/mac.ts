@@ -117,8 +117,8 @@ export interface Bridge {
   pages(id: string): Promise<Uint8Array | null>
   /** The last PDF of a project that worked. */
   lastPdf(id: string, main: string): Promise<Built | null>
-  /** Asks where to save that PDF. `old` says that it no longer fits the text; then the person is asked first. */
-  savePdf(id: string, old: boolean): Promise<void>
+  /** Asks where to save that PDF. `old` says that it no longer fits the text; then the person is asked first. `good` is the last one without mistakes. */
+  savePdf(id: string, which: 'new' | 'old' | 'good'): Promise<void>
   versions(id: string): Promise<History>
   versionFiles(id: string, version: string, names?: string[]): Promise<FileEntry[]>
   /** Keeps the current state: under a name, or without one as the state before something is restored or formatted. */

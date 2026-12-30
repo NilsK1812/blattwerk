@@ -37,7 +37,7 @@ const loadFonts = () => (fonts ??= Promise.all(['500 16px "CMU Serif"', '700 16p
 
 export function Preview({ result, real, notes, wrong, busy, auto, api, grow, fresh, here, layouts, children, onAuto, onCompile, onNotes, onPdf, onZip, onGoto }: {
   /** `fresh`: the new interface, with a line below instead of the bar above. */
-  fresh: boolean; here: Here | null; layouts: Item[]; wrong: boolean
+  fresh: boolean; here: Here | null; layouts: Item[]; /** How many of the notes are mistakes. */ wrong: number
   result: Result; real?: Real; notes: number; busy: boolean; auto: boolean; api: Ref<PreviewApi>; grow: number; children?: ReactNode
   onAuto: (v: boolean) => void; onCompile: () => void; onNotes: () => void; onPdf: () => void; onZip: () => void; onGoto: (file: string, line: number) => void
 }) {
@@ -187,7 +187,7 @@ export function Preview({ result, real, notes, wrong, busy, auto, api, grow, fre
             : <button type="button" onClick={onCompile} aria-busy={busy}>{t('Recompile')}</button>}
           <Menu className="compile-more" label={t('Compile options')} items={shown}><Icon name="chevron" size={18} /></Menu>
         </div>
-        <button type="button" className="tool" aria-label={`${t('Notes')} (${notes})`} title={t('Notes')} onClick={onNotes}><Icon name="log" size={18} />{notes > 0 && <span className="tool-count">{notes}</span>}</button>
+        <button type="button" className="tool" aria-label={`${t('Notes')} (${notes})`} title={t('Notes')} onClick={onNotes}><Icon name="log" size={18} />{notes > 0 && <span className="tool-count" data-wrong={wrong > 0 || undefined}>{wrong || notes}</span>}</button>
         <button type="button" className="tool" aria-label={t('Download PDF')} title={t('Download PDF')} onClick={onPdf}><Icon name="download" size={18} /></button>
         <span className="grow" />
         <button type="button" className="tool" aria-pressed={invert} aria-label={t('Invert colors')} title={t('Invert colors')} onClick={() => setInvert(!invert)}><Icon name="invert" size={18} /></button>
@@ -220,7 +220,7 @@ export function Preview({ result, real, notes, wrong, busy, auto, api, grow, fre
         <footer className="status">
           {real?.running ? <p className="running" role="status"><i aria-hidden />{real.running}</p> : (!on || real!.built) && pages > 0 && <span>{t('Page $1 of $2').replace('$1', String(Math.max(1, Math.min(seen, pages)))).replace('$2', String(pages))}</span>}
           <span className="grow" />
-          {notes > 0 && <button type="button" className={wrong ? 'bad' : ''} onClick={onNotes}>{notes} {t(wrong ? (notes === 1 ? 'mistake' : 'mistakes') : notes === 1 ? 'note' : 'notes')}</button>}
+          {notes > 0 && <button type="button" className={wrong ? 'bad' : ''} onClick={onNotes}>{wrong || notes} {t(wrong ? (wrong === 1 ? 'mistake' : 'mistakes') : notes === 1 ? 'note' : 'notes')}</button>}
           <Menu place="above right" label={`${t('Zoom')} ${pct}`} items={zooms}>{pct}</Menu>
           <button type="button" className="mini" aria-label={t('Download PDF')} title={t('Download PDF')} onClick={onPdf}><Icon name="download" /></button>
           <Menu className="mini" place="above right" label={t('View')} items={[

@@ -1,6 +1,7 @@
 /** Reads what Tectonic, biber and LaTeX say, and finds the place in the project it belongs to. */
 import { closeGroup } from '../src/latex/scan'
-import type { Kind, Sync, TexNote } from '../src/tex'
+import { readBib } from '../src/latex/bib'
+import type { Kind, Spot, Sync, TexNote } from '../src/tex'
 
 declare const process: { platform: string }
 /** The build puts the system in here. */
@@ -80,6 +81,75 @@ export function failure(out: string, texts: Texts, main: string): TexNote {
     return note(kind, said, at, arg)
   }
   return note('other', said, at, said.replace(/^(LaTeX|Package \S+) Error: /, ''))
+}
+
+/** LaTeX breaks the line of the text where it stumbled: what stands before the break ends with the mistake. First inside of a command, then in the file. */
+const before = (block: string) => [/^<argument> (.*)$/m, /^l\.\d+ (.*)$/m].map((x) => x.exec(block)?.[1].replaceAll('^^I', '\t').replace(/^\.\.\./, '').trimEnd() ?? '')
+/** The last command, sign or word of it. */
+const ending = (s: string) => /(\\(?:begin|end)\s*\{[^{}]*\}|\\[A-Za-z@]+\*?|\\.|[^\s])$/u.exec(s)?.[1] ?? ''
+/** Finds what LaTeX has quoted. It writes spaces in its own way, and a bibliography changes upper and lower case. The last hit counts. */
+function seek(text: string, quoted: string, least: number): { at: number; text: string } | null {
+  const end = ending(quoted)
+  if (!end) return null
+  for (const n of [32, 16, 8, 6]) {
+    const tail = quoted.slice(-Math.max(n, end.length)).trim()
+    if (tail.length < least) return null
+    const m = [...text.matchAll(new RegExp(tail.split(/\s+/).map(escape).join('\\s*'), 'gi'))].at(-1)
+    if (m) { const stop = m.index + m[0].length, from = stop - end.length; if (text.slice(from, stop).toLowerCase() === end.toLowerCase()) return { at: from, text: text.slice(from, stop) } }
+  }
+  return null
+}
+const spotIn = (text: string, hit: { at: number; text: string }): { line: number; spot: Spot } => ({ line: lineAt(text, hit.at), spot: { at: hit.at - text.lastIndexOf('\n', hit.at - 1) - 1, text: hit.text } })
+/** These are never printed as text, so a sign in them is no mistake. */
+const SILENT = /^(url|doi|eprint|file|abstract\w*|keywords|crossref|urldate|date-\w+|bdsk-.*)$/
+/** The place in a .bib file. With `key` it has to be in that source; without, the quoted text alone has to be clear enough. */
+function inSources(texts: Texts, quoted: string[], key?: string): { file: string; line: number; spot?: Spot } | null {
+  let source: { file: string; line: number } | null = null
+  for (const [file, text] of texts) if (/\.bib$/i.test(file)) for (const e of readBib(text).entries) {
+    if (key !== undefined && e.key !== key) continue
+    source ??= { file, line: lineAt(text, e.at) }
+    const shown = e.fields.filter((f) => !SILENT.test(f.name))
+    for (const q of quoted) for (const f of shown) { const hit = seek(text.slice(f.from, f.to), q, key === undefined ? 6 : 1); if (hit) return { file, ...spotIn(text, { ...hit, at: hit.at + f.from }) } }
+    // The style may have put the words in another order, but the sign itself is still there.
+    const sign = key === undefined ? '' : quoted.map(ending).find((x) => /^[&_^#$]$/.test(x))
+    if (sign) for (const f of shown) { const m = new RegExp(`(?<!\\\\)${escape(sign)}`).exec(text.slice(f.from, f.to)); if (m) return { file, ...spotIn(text, { at: f.from + m.index, text: sign }) } }
+  }
+  return key === undefined ? null : source
+}
+/** Adds what exactly is wrong in the line of a note. */
+export function pinned(note: TexNote, block: string, texts: Texts): TexNote {
+  const text = texts.get(note.file), from = block.search(/^! /m)
+  if (text === undefined || note.line < 1) return note
+  const lines = text.split('\n'), start = (n: number) => lines.slice(0, n).reduce((sum, l) => sum + l.length + 1, 0)
+  for (const [i, q] of before(from < 0 ? block : block.slice(from)).entries()) {
+    // An argument can begin some lines earlier than where LaTeX noticed.
+    const first = i === 0 ? Math.max(0, note.line - 30) : note.line - 1, at = start(first), hit = seek(text.slice(at, start(note.line)), q, 1)
+    if (hit) return { ...note, ...spotIn(text, { ...hit, at: hit.at + at }) }
+  }
+  return note
+}
+/** All mistakes of the last run, when LaTeX went on in spite of them. `list`: the bibliography LaTeX has read, which nobody wrote by hand. */
+export function mistakes(out: string, log: string, list: string, texts: Texts, main: string): TexNote[] {
+  const last = out.slice(Math.max(0, out.lastIndexOf('note: Running TeX'), out.lastIndexOf('note: Rerunning TeX'))), blocks = log.split(/^(?=! )/m).slice(1), found = new Map<string, TexNote>()
+  let next = 0
+  for (const [all, name, n, said] of last.matchAll(/^error: (.+?):(\d+): (.*)$/gm)) {
+    const same = blocks.findIndex((b, i) => i >= next && new RegExp(`^l\\.${n}(?: |$)`, 'm').test(b) && b.slice(2, 40).startsWith(said.replace(/^!\s*/, '').slice(0, 30)))
+    const block = same < 0 ? '' : blocks[same]
+    if (same >= 0) next = same + 1
+    let note = failure(`${all}\n${block}`, texts, main)
+    if (project(name, texts)) note = pinned(note, block, texts)
+    const quoted = before(block), key = /\.bbl$/i.test(name) ? [...list.split('\n').slice(0, Number(n)).join('\n').matchAll(/\\bibitem\s*(?:\[[\s\S]*?\]\s*(?:%\s*)?)?\{([^{}]+)\}/g)].at(-1)?.[1] : undefined
+    if (!note.spot || /^\\end(\s*\{document\})?$/.test(note.spot.text)) {
+      const there = key !== undefined ? inSources(texts, quoted, key) : quoted[0] ? inSources(texts, [quoted[0]]) : null
+      if (there) note = { ...note, ...there }
+    }
+    // Something a file of LaTeX's own, such as the table of contents, has taken from the text.
+    if (!note.line) for (const [file, text] of texts) { const hit = /\.tex$/i.test(file) && quoted.map((q) => seek(text, q, 6)).find(Boolean); if (hit) { note = { ...note, file, ...spotIn(text, hit) }; break } }
+    const id = JSON.stringify([note.file, note.line, note.kind, note.arg, note.spot?.at])
+    if (!found.has(id)) found.set(id, note)
+    if (found.size >= 100) break
+  }
+  return found.size ? [...found.values()] : [failure(out, texts, main)]
 }
 
 /** Things that do not stop LaTeX, but that one wants to know. */

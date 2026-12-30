@@ -1,5 +1,5 @@
 /** The door between the page and the app, see src/mac.ts. What needs no rights stays here in TypeScript; Rust only touches files and starts LaTeX. */
-import { failure, MAC, positions, warnings, WIN } from './texlog'
+import { failure, MAC, mistakes, pinned, positions, warnings, WIN } from './texlog'
 import { fromCrossref, fromDatacite, fromDnb, fromOpenLibrary, readId, type Looked, type Source } from '../src/latex/lookup'
 import { readAnswer } from '../src/latex/prose'
 import { handOver, targetOf } from '../src/latex/shelf'
@@ -8,7 +8,7 @@ import type { Collection, Data, FileEntry, Prefs, Project, Tag } from '../src/st
 import { apply, diff, type Patch } from '../src/sync'
 import type { Built, Compiled, Kind, Step } from '../src/tex'
 
-interface Made { state: Compiled['state']; kind?: Kind; said: string; log: string; sources: string; src: string }
+interface Made { state: Compiled['state']; kind?: Kind; said: string; log: string; sources: string; src: string; wrong: boolean; list: string; good: boolean }
 const call = <T,>(name: string, args = {}): Promise<T> => (window as unknown as { __TAURI_INTERNALS__: { invoke(n: string, a: object): Promise<T> } }).__TAURI_INTERNALS__.invoke(name, args)
 
 type Files = Record<string, FileEntry | null>
@@ -54,18 +54,18 @@ function more(id: string): FileEntry | null {
   return handOver(files, data.library) ?? (to.there ? null : { name: to.name, content: '\n' })
 }
 
-async function built(id: string, main: string, src: string, fresh: boolean): Promise<Built> {
+async function built(id: string, main: string, src: string, fresh: boolean, wrong: boolean, good: boolean): Promise<Built> {
   const [pdf, zipped] = await Promise.all([call<ArrayBuffer>('made', { id, sync: false }), call<ArrayBuffer>('made', { id, sync: true }).catch(() => null)])
   const names = data.projects.find((p) => p.id === id)?.files.map((f) => f.name) ?? []
   const sync = zipped && await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).text().then((x) => positions(x, src, names), () => null)
-  return { pdf: new Uint8Array(pdf), sync: sync ?? { files: [], pages: [] }, main, fresh }
+  return { pdf: new Uint8Array(pdf), sync: sync ?? { files: [], pages: [] }, main, fresh, wrong, good }
 }
 async function compile(id: string, main: string): Promise<Compiled> {
   const texts = new Map(data.projects.find((p) => p.id === id)?.files.filter((f) => f.data === undefined).map((f) => [f.name, f.content]))
   const got = await call<Made>('compile', { id, main, more: more(id) })
   if (got.state === 'cancelled') return { state: 'cancelled', notes: [] }
-  if (got.state === 'failed') return { state: 'failed', notes: [got.kind ? { file: main, line: 0, kind: got.kind, raw: got.said, error: true } : failure(got.said, texts, main)] }
-  return { state: 'done', notes: warnings(got.said, got.log, got.sources, texts, main), built: await built(id, main, got.src, true) }
+  if (got.state === 'failed') return { state: 'failed', notes: [got.kind ? { file: main, line: 0, kind: got.kind, raw: got.said, error: true } : pinned(failure(got.said, texts, main), got.said, texts)] }
+  return { state: 'done', notes: [...(got.wrong ? mistakes(got.said, got.log, got.list, texts, main) : []), ...warnings(got.said, got.log, got.sources, texts, main)], built: await built(id, main, got.src, true, got.wrong, got.good) }
 }
 
 /** One after the other: the next catalogue is asked only when the one before did not know the number. */
@@ -116,7 +116,7 @@ const bridge: Bridge = {
   onMove: (run) => on<number>('moving', run),
   save, compile,
   cancel: () => call('cancel'),
-  lastPdf: async (id, main) => { const l = await call<{ main: string; src: string; fresh: boolean } | null>('last', { id, main, more: more(id) }); return l && built(id, l.main, l.src, l.fresh) },
+  lastPdf: async (id, main) => { const l = await call<{ main: string; src: string; fresh: boolean; wrong: boolean; good: boolean } | null>('last', { id, main, more: more(id) }); return l && built(id, l.main, l.src, l.fresh, l.wrong, l.good) },
   pages: (id) => call<ArrayBuffer>('made', { id, sync: false }).then((x) => new Uint8Array(x), () => null),
   onStep: (run) => on<[string, Step]>('step', (x) => run(...x)),
   onChange: (run) => { on('change', run); addEventListener('focus', run) },
@@ -165,7 +165,7 @@ const bridge: Bridge = {
     stop: () => call('git_stop'),
   },
   formattable: (on) => call('formattable', { on }),
-  savePdf: (id, old) => call('save_pdf', { id, old }),
+  savePdf: (id, which) => call('save_pdf', { id, which }),
 }
 Object.defineProperty(window, 'blattwerk', { value: bridge })
 

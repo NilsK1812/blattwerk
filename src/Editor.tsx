@@ -1,5 +1,5 @@
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { CheckCircleIcon, CodeIcon, FileIcon, FileTextIcon, FolderIcon, ImageIcon, ListBulletsIcon, XIcon } from '@phosphor-icons/react'
+import { CheckCircleIcon, CodeIcon, FileIcon, FileTextIcon, FolderIcon, ImageIcon, ListBulletsIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import 'katex/dist/katex.min.css'
 import './paper.css'
 import { getData, mainFile, update, patchProjects, settled, turnOf, useTurn, useData, useNew, usePending, usePrefs, type FileEntry, type Project } from './store'
@@ -41,7 +41,7 @@ const FromZotero = lazy(() => import('./Zotero').then((m) => ({ default: m.FromZ
 
 type View = 'both' | 'code' | 'preview' | 'files'
 type Side = 'files' | 'search' | 'grammar' | 'git' | 'comments' | null
-type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'git' | 'comments' | 'zip' | 'find' | 'about' | 'shelves' | 'connect' } | { kind: 'zotero' | 'compare'; file: string } | { kind: 'pictures'; files: string[] } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | { kind: 'source'; file: string; entry: Entry | null; before: Entry[] } | null
+type Ask = { kind: 'title' | 'move' | 'new' | 'settings' | 'keys' | 'history' | 'words' | 'lookup' | 'grammar' | 'git' | 'comments' | 'zip' | 'find' | 'about' | 'shelves' | 'connect' } | { kind: 'zotero' | 'compare'; file: string } | { kind: 'pictures'; files: string[] } | { kind: 'flawed'; good: boolean } | { kind: 'name' | 'delete'; file: string } | { kind: 'replace'; files: FileEntry[] } | { kind: 'source'; file: string; entry: Entry | null; before: Entry[] } | null
 const KEEP = 'blattwerk-editor'
 /** `room` and `share`: like `side` and `split`, for the new interface. */
 interface Kept extends Style { side: number; split: number; room: number; share: number; outline: number; auto: boolean; real: boolean; tidy: boolean; table: boolean }
@@ -130,6 +130,9 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const [made, setMade] = useState<Built | null>(null)
   const [step, setStep] = useState<Step | null>(null)
   const [found, setFound] = useState<TexNote[]>([])
+  /** The last run brought no PDF, so what is shown is older. */
+  const [failed, setFailed] = useState(false)
+  const newest = useRef<Built | null>(null)
   const job = useRef<Job | null>(null)
   /** The text the PDF on the right was made from. */
   const madeOf = useRef<{ files: FileEntry[]; main: string } | null>(null)
@@ -141,8 +144,8 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
     const from = latest(), then = turnOf(project.id)
     const got = await mac!.compile(project.id, from.main).catch(() => ({ state: 'failed' as const, notes: [{ file: from.main, line: 0, kind: from.main ? 'start' as const : 'nomain' as const, raw: '', error: true }], built: undefined }))
     if (got.state === 'cancelled' || then !== turnOf(project.id)) return 'cancelled' as const
-    setFound(got.notes)
-    if (got.built) { forget(project.id); setMade(got.built); madeOf.current = from }
+    setFound(got.notes); setFailed(got.state === 'failed')
+    if (got.built) { forget(project.id); setMade(got.built); newest.current = got.built; madeOf.current = from }
     return got.state
   }
   /** Asked again while LaTeX is still busy, it runs once more afterwards, with the newest text. */
@@ -216,8 +219,9 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
     await settled()
     const from = latest(), then = turnOf(project.id), last = await mac!.lastPdf(project.id, from.main).catch(() => null)
     if (then !== turnOf(project.id)) return
-    if (last && (old || last.fresh)) { setMade((m) => m ?? last); if (last.fresh) madeOf.current ??= from }
-    if (!last?.fresh && real && !(old && pdf) && !left.current) void make()
+    if (last && (old || last.fresh)) { setMade((m) => m ?? last); newest.current ??= last; if (last.fresh) madeOf.current ??= from }
+    // What is wrong in it is not kept, so LaTeX has to say it again.
+    if ((!last?.fresh || last.wrong) && real && !(old && pdf) && !left.current) void make()
   }
   const settledIn = useRef(turn)
   useEffect(() => {
@@ -225,19 +229,20 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
     settledIn.current = turn
     // Nothing of the branch before is current any more: what LaTeX is doing, its PDF, and open files that do not exist here.
     if (job.current) { job.current.live = false; stop(); job.current = null }
-    setStep(null); setMade(null); setFound([]); setShowNotes(false); setSaid(null); setBared(''); madeOf.current = null
+    setStep(null); setMade(null); newest.current = null; setFound([]); setFailed(false); setShowNotes(false); setSaid(null); setBared(''); madeOf.current = null
     const now = latest().files, has = (n: string) => now.some((f) => f.name === n), next = has(current) ? current : tabs.find(has) ?? mainFile(now)?.name ?? papers(now)[0]?.name ?? ''
     place.current = next
     setTabs((all) => [...new Set([...all.filter(has), next])]); setCurrent(next); setBuilt({ files: now, current: next })
     void wake(false)
   }, [turn])
-  const all: Note[] = useMemo(() => (real ? found.map((n) => ({ file: n.file, line: n.line, msg: explain(n, lang === 'de'), error: n.error, raw: n.raw })) : result.notes), [real, found, result, lang])
+  const all: Note[] = useMemo(() => (real ? found.map((n) => ({ file: n.file, line: n.line, msg: explain(n, lang === 'de'), error: n.error, raw: n.raw, spot: n.spot })) : result.notes), [real, found, result, lang])
   const here = useMemo<Here | null>(() => {
     if (!fresh || !spot.from || !file) return null
     const then = (real ? madeOf.current : built)?.files.find((f) => f.name === current)?.content
     return { file: current, ...(then === undefined ? spot : before(then, file.content, spot)) }
   }, [fresh, spot, file, real, made, built])
   const notes = useMemo(() => all.filter((n) => n.file === current), [all, current])
+  const errors = all.filter((n) => n.error).length, broke = real ? failed : errors > 0
   const open = tabs.filter((x) => project.files.some((f) => f.name === x))
 
   const mode: View = small ? (view === 'both' ? 'code' : view) : view === 'files' ? 'both' : view
@@ -250,11 +255,11 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
     setTabs(rest)
     if (name === current) setCurrent(rest[Math.min(open.indexOf(name), rest.length - 1)] ?? '')
   }
-  const goto = (name: string, line: number) => {
+  const goto = (name: string, line: number, spot?: Note['spot']) => {
     if (!project.files.some((f) => f.name === name)) return
     show(name)
     setBared(name)
-    setJump((j) => ({ line, n: (j?.n ?? 0) + 1 }))
+    setJump((j) => ({ line, spot, n: (j?.n ?? 0) + 1 }))
     if (mode !== 'both') setView(small ? 'code' : 'both')
   }
   const print = async () => {
@@ -263,7 +268,8 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
     const now = latest(), fits = !job.current && madeOf.current && samePapers(madeOf.current.files, now.files) && madeOf.current.main === now.main
     const state = fits ? 'done' : await make()
     if (state === 'failed') setShowNotes(true)
-    if (state !== 'cancelled') await mac.savePdf(project.id, state === 'failed')
+    if (state === 'done' && newest.current?.wrong) setAsk({ kind: 'flawed', good: newest.current.good })
+    else if (state !== 'cancelled') await mac.savePdf(project.id, state === 'failed' ? 'old' : 'new')
   }
   const zip = () => { if (zipAsks([project], library)) setAsk({ kind: 'zip' }); else void downloadZip(project.title, [project]) }
   useEffect(() => {
@@ -657,14 +663,16 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
         )}
         <Preview api={preview} result={result} notes={all.length} busy={!real && dims.auto && stale}
           real={mac && { on: real, built: made, running: step ? progress(step, lang === 'de') : '', onSwitch: (on) => setDims({ ...dims, real: on }), onCancel: stop }}
-          auto={dims.auto} grow={mode === 'both' ? 1 - dims[splitKey] : 1} fresh={fresh} here={here} layouts={small ? [] : layouts} wrong={all.some((n) => n.error)}
+          auto={dims.auto} grow={mode === 'both' ? 1 - dims[splitKey] : 1} fresh={fresh} here={here} layouts={small ? [] : layouts} wrong={errors}
           onAuto={(auto) => setDims({ ...dims, auto })} onCompile={() => void compile()} onNotes={() => setShowNotes(!showNotes)} onPdf={() => void print()} onZip={zip} onGoto={goto}>
+          {real && made?.wrong && !step && !broke && !showNotes && <button type="button" className="flawed" onClick={() => setShowNotes(true)}><WarningIcon size={18} /><span role="status">{errors ? t(errors === 1 ? 'Created with 1 mistake' : 'Created with $ mistakes').replace('$', String(errors)) : t('This PDF contains mistakes')}</span><b>{t('Show')}</b></button>}
           {showNotes && (
             <div className="notes">
-              <div className="notes-head">{all.length ? `${t(all.some((n) => n.error) ? 'No PDF could be made from this text' : 'Notes')} (${all.length})` : <><CheckCircleIcon size={16} /> {t('No problems found')}</>}
+              <div className="notes-head">{all.length ? broke ? `${t('No PDF could be made from this text')} (${all.length})` : errors ? t(errors === 1 ? 'Created with 1 mistake' : 'Created with $ mistakes').replace('$', String(errors)) : `${t('Notes')} (${all.length})` : <><CheckCircleIcon size={16} /> {t('No problems found')}</>}
                 <button type="button" className="icon-button" aria-label={t('Close')} onClick={() => setShowNotes(false)}><Icon name="close" size={18} /></button></div>
-              <ul>{all.map((n, i) => <li key={i} data-error={n.error || undefined}><button type="button" title={n.raw} onClick={() => goto(n.file, Math.max(1, n.line))}><b>{n.file}{n.line > 0 && `, ${t('Line')} ${n.line}`}</b> {n.msg}</button></li>)}</ul>
-              {made && all.some((n) => n.error) && <p>{t('Below is the last PDF that worked.')}</p>}
+              <ul>{all.map((n, i) => <li key={i} data-error={n.error || undefined}><button type="button" title={n.raw} onClick={() => goto(n.file, Math.max(1, n.line), n.spot)}><b>{n.file}{n.line > 0 && `, ${t('Line')} ${n.line}`}</b> {n.msg}</button></li>)}</ul>
+              {errors > 0 && !broke && <p>{t('LaTeX went on after the mistakes. Something can be missing or look wrong in the PDF.')}</p>}
+              {made && broke && <p>{t('Below is the last PDF that worked.')}</p>}
             </div>
           )}
         </Preview>
@@ -686,6 +694,13 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
           actions={<><button type="button" className="button plain" autoFocus onClick={() => setAsk(null)}>{t('Cancel')}</button><button className="button danger">{t('Replace')}</button></>}>
           <ul className="names">{ask.files.map((f) => <li key={f.name}>{f.name}</li>)}</ul>
           <p>{t(ask.files.length === 1 ? 'A file with this name already exists. Its content will be replaced by the uploaded file.' : 'Files with these names already exist. Their content will be replaced by the uploaded files.')}</p>
+        </Dialog>
+      )}
+      {ask?.kind === 'flawed' && (
+        <Dialog title={t('This PDF contains mistakes')} onClose={() => setAsk(null)} onSubmit={() => { setAsk(null); void mac?.savePdf(project.id, 'new') }}
+          actions={<><button type="button" className="button plain" autoFocus onClick={() => { setAsk(null); setShowNotes(true) }}>{t('Show mistakes')}</button>{ask.good && <button type="button" className="button plain" onClick={() => { setAsk(null); void mac?.savePdf(project.id, 'good') }}>{t('Save the last one without mistakes')}</button>}<button className="button">{t('Save anyway')}</button></>}>
+          <p>{t('LaTeX went on after the mistakes. Something can be missing or look wrong in the PDF.')}</p>
+          {ask.good && <p>{t('The last PDF without mistakes is older than your text.')}</p>}
         </Dialog>
       )}
       {ask?.kind === 'pictures' && (

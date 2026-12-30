@@ -6,7 +6,7 @@ import { historyField, isolateHistory, redo, undo } from '@codemirror/commands'
 import { openSearchPanel } from '@codemirror/search'
 import { foldService, HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language'
 import { stex } from '@codemirror/legacy-modes/mode/stex'
-import { snippet, startCompletion } from '@codemirror/autocomplete'
+import { acceptCompletion, completionStatus, snippet, startCompletion } from '@codemirror/autocomplete'
 import { setDiagnostics } from '@codemirror/lint'
 import { tags as k } from '@lezer/highlight'
 import type { Note } from './latex/render'
@@ -35,10 +35,16 @@ export const look = EditorView.theme({
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--select) !important' },
   '.cm-tooltip, .cm-panels': { backgroundColor: 'var(--bg)', color: 'var(--text)', border: '1px solid var(--field)' },
   '.cm-panels': { border: '0', borderBottom: '1px solid var(--hair)' },
-  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--sel)', color: 'var(--text)' },
-  '.cm-tooltip.cm-tooltip-autocomplete > ul': { maxWidth: 'min(640px, 92vw)', maxHeight: '15em' },
-  '.cm-tooltip-autocomplete ul li .cm-completionDetail': { fontStyle: 'normal', color: 'var(--soft)' },
-  '.cm-completionIcon-text': { display: 'none' },
+  '.cm-wrong': { backgroundColor: 'color-mix(in srgb, var(--danger) 38%, transparent)', borderRadius: '3px', boxShadow: '0 0 0 1px var(--danger)' },
+  '.cm-tooltip.cm-tooltip-autocomplete': { padding: '5px', border: '1px solid var(--hair)', borderRadius: '10px', boxShadow: '0 10px 32px rgb(0 0 0 / .24)' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': { minWidth: '260px', maxWidth: 'min(560px, 92vw)', maxHeight: '290px', fontFamily: '"Commit Mono", monospace', fontSize: '13px', scrollbarWidth: 'thin' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { display: 'flex', alignItems: 'center', gap: '9px', height: '32px', padding: '0 10px', borderRadius: '6px', lineHeight: '1.3' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--sel)', color: 'var(--text)' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li:hover:not([aria-selected])': { backgroundColor: 'var(--well)' },
+  '.cm-completionLabel': { flex: 'none', maxWidth: '70%', overflow: 'hidden', textOverflow: 'ellipsis' },
+  '.cm-completionMatchedText': { textDecoration: 'none', fontWeight: '700', color: 'var(--accent)' },
+  '.cm-tooltip-autocomplete ul li .cm-completionDetail': { flex: '1', minWidth: '0', margin: '0', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'right', fontFamily: '"Instrument Sans Variable", sans-serif', fontSize: '12px', fontStyle: 'normal', color: 'var(--soft)' },
+  '.cm-completionIcon': { display: 'none' },
   '.cm-textfield': { backgroundColor: 'var(--bg)', color: 'var(--text)', border: '1px solid var(--field)' },
   '.cm-button': { background: 'var(--sel)', color: 'var(--text)', border: '0', borderRadius: '4px' },
   '.cm-foldPlaceholder': { background: 'var(--sel)', color: 'var(--soft)', border: '0' },
@@ -143,7 +149,12 @@ const marked = StateField.define<DecorationSet>({
 const marksAt = (s: EditorState, at: number) => { const out: string[] = []; s.field(marked).between(at, at, (_a, _b, d) => { out.push(d.spec.id) }); return out }
 
 /** `span`: exactly this place, not only its line. */
-export interface Jump { line: number; n: number; span?: [number, number] }
+export interface Jump { line: number; n: number; span?: [number, number]; spot?: Note['spot'] }
+/** Where a note belongs now. The line may have changed since. */
+const placeOf = (s: EditorState, line: number, spot: Note['spot']) => {
+  const l = s.doc.line(Math.min(Math.max(1, line), s.doc.lines)), at = !spot ? -1 : l.text.startsWith(spot.text, spot.at) ? spot.at : l.text.indexOf(spot.text)
+  return at < 0 ? { from: l.from, to: l.to, exact: false } : { from: l.from + at, to: l.from + at + spot!.text.length, exact: true }
+}
 export interface CodeApi {
   focus: () => void; undo: () => void;
   /** What is selected, without spaces around it. Nothing if that is nothing. */
@@ -244,7 +255,9 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
     const compile = () => { act.current.onCompile(); return true }
     const config = {
         extensions: [
-          Prec.highest(keymap.of([{ key: 'Mod-b', run: surround('\\textbf{', '}') }, { key: 'Mod-i', run: surround('\\textit{', '}') }, { key: 'Mod-s', run: compile }, { key: 'Mod-Enter', run: compile }, { key: 'Mod-Shift-m', run: () => { act.current.onComment(); return true } }])),
+          Prec.highest(keymap.of([
+            // Only while suggestions are open. Otherwise Tab goes to the next place of a snippet, or on in the window.
+            { key: 'Tab', run: (v) => completionStatus(v.state) === 'active' && (acceptCompletion(v) || true) }, { key: 'Mod-b', run: surround('\\textbf{', '}') }, { key: 'Mod-i', run: surround('\\textit{', '}') }, { key: 'Mod-s', run: compile }, { key: 'Mod-Enter', run: compile }, { key: 'Mod-Shift-m', run: () => { act.current.onComment(); return true } }])),
           basicSetup, EditorView.lineWrapping, /\.tex$/i.test(name) ? here : [], marked, extra, hang, look, syntaxHighlighting(colors),
           EditorView.contentAttributes.of({ 'aria-label': label }), speller.of(grammar ? checker(() => check.current!) : system),
           EditorView.updateListener.of((u) => { if (u.docChanged) for (const s of spots.current) s.at = u.changes.mapPos(s.at); if (u.docChanged && u.transactions.some((x) => x.docChanged && !x.annotation(outside))) { const was = u.startState.doc.toString(), now = u.state.doc.toString(), changes: TextChange[] = []; u.changes.iterChanges((from, to, _a, _b, insert) => changes.push({ from, to, insert: insert.toString() })); tell(was, now, changes); act.current.onChange(now) } if (u.selectionSet && !u.docChanged) act.current.onMark(marksAt(u.state, u.state.selection.main.head)); const p = u.state.field(here, false)?.place, q = u.startState.field(here, false)?.place; if (p && (p.from !== q?.from || p.to !== q.to)) act.current.onPlace(p) }),
@@ -307,8 +320,8 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
     const v = view.current
     if (!v) return
     v.dispatch(setDiagnostics(v.state, notes.filter((n) => n.line >= 1 && n.line <= v.state.doc.lines).map((n) => {
-      const l = v.state.doc.line(n.line)
-      return { from: l.from, to: l.to, severity: n.error ? 'error' as const : 'warning' as const, message: n.msg }
+      const { from, to, exact } = placeOf(v.state, n.line, n.spot)
+      return { from, to, markClass: exact && n.error ? 'cm-wrong' : undefined, severity: n.error ? 'error' as const : 'warning' as const, message: n.msg }
     })))
   }, [notes])
 
@@ -329,7 +342,8 @@ export default function CodeArea({ value, name, trace, notes, jump, label, api, 
   useEffect(() => {
     const v = view.current
     if (!v || !jump) return
-    const at = jump.span ? Math.min(jump.span[0], v.state.doc.length) : v.state.doc.line(Math.min(Math.max(1, jump.line), v.state.doc.lines)).from
+    // Only the cursor goes there: selecting a sign would light up all others like it, too.
+    const { from } = placeOf(v.state, jump.line, jump.spot), at = jump.span ? Math.min(jump.span[0], v.state.doc.length) : from
     v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) })
     v.focus()
   }, [jump])

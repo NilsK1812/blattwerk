@@ -68,6 +68,7 @@ One code runs on all three systems. `src-tauri/src/sys.rs` says which one it is 
 - biber has to be 2.17: the package collection of Tectonic 0.17.0 has biblatex 3.17, and other versions of biber refuse its files. When Tectonic is updated, check this again.
 - Packages that are not in the app are downloaded once when a document needs them.
 - Documents run with `--untrusted` and behind the wall: they can not start programs, read personal files or write outside of their own output folder.
+- LaTeX first stops at the first mistake. Then it runs once more, without the notes of earlier runs, and goes on after mistakes, so that there is a PDF anyway. That one is marked as faulty, and the last one without mistakes is kept beside it. When a package is missing or there is no internet, nothing more is tried.
 - `src-tauri/support/` keeps text in Unicode when a document asks for the old encoding T1. Without it, Tectonic would set "ß" as "SS" and lose quotation marks and the euro sign. It also lets microtype space out text (`\lsstyle`), which otherwise stops with an error.
 - All licences are in `src-tauri/licenses/` and in the app under Help, Licenses. `tools/licenses.mjs` collects them again after an update. `THIRD-PARTY.md` says where the source code of each part is and goes into the app too; keep its versions in step.
 - For another processor or system: add its programs to `tools.json`, its Java to `parts.json`, its files to `src-tauri/tauri.<system>.conf.json`, an entry to the list in `.github/workflows/build.yml` and, for a new system, a wall.

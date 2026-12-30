@@ -483,6 +483,8 @@ const de: Record<string, string> = {
   Off: 'Aus', 'Invert colors': 'Farben umkehren', Zoom: 'Zoom', 'Zoom in': 'Vergrößern', 'Zoom out': 'Verkleinern', 'Fit to width': 'An Breite anpassen', 'Fit to height': 'An Höhe anpassen',
   More: 'Mehr', Ctrl: 'Strg', Shift: 'Umschalt',
   'Shown on the right': 'Rechts zeigen', 'PDF from LaTeX': 'PDF aus LaTeX', 'Quick preview': 'Schnelle Vorschau', 'No PDF could be made from this text': 'Aus diesem Text ließ sich kein PDF erstellen',
+  'Created with 1 mistake': 'Erstellt mit 1 Fehler', 'Created with $ mistakes': 'Erstellt mit $ Fehlern', 'This PDF contains mistakes': 'Dieses PDF enthält Fehler', 'Show mistakes': 'Fehler zeigen', 'Save anyway': 'Trotzdem sichern', 'Save the last one without mistakes': 'Letztes fehlerfreies sichern',
+  'LaTeX went on after the mistakes. Something can be missing or look wrong in the PDF.': 'LaTeX hat nach den Fehlern weitergemacht. Im PDF kann etwas fehlen oder falsch aussehen.', 'The last PDF without mistakes is older than your text.': 'Das letzte fehlerfreie PDF ist älter als dein Text.',
   'Below is the last PDF that worked.': 'Darunter siehst du das letzte funktionierende PDF.',
   'There is no PDF yet. Click “Recompile”, or look under “Notes” if there was a mistake.': 'Es gibt noch kein PDF. Klicke auf „Neu erstellen“, oder sieh unter „Hinweise“ nach, falls ein Fehler aufgetreten ist.',
   'Double-click a paragraph in the preview to jump to its place in the code.': 'Mit einem Doppelklick auf einen Absatz in der Vorschau springst du an seine Stelle im Code.',

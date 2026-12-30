@@ -96,6 +96,7 @@
 .pdf-here { position: absolute; background: var(--mark); mix-blend-mode: multiply; pointer-events: none } .inverted .pdf-here { background: #173a5c; mix-blend-mode: screen }
 [data-look="new"] .sheet .here { background: var(--mark); box-shadow: 0 0 0 4px var(--mark) }
 [data-look="new"] .no-pdf { max-width: 44ch; margin: 30vh auto 0; padding: 0 24px; color: var(--soft) }
+[data-look="new"] .flawed { margin: 0 0 12px; border-radius: 6px }
 [data-look="new"] .notes { margin: 0 0 12px; border: 0; border-radius: 6px; box-shadow: var(--lift) } [data-look="new"] .notes-head { min-height: 40px; padding: 0 6px 0 16px } [data-look="new"] .notes ul { padding: 0 8px 8px } [data-look="new"] .notes li button { padding: 8px }
 
 /* The line below, without a bar of its own */

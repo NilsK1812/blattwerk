@@ -4,11 +4,13 @@ export type Kind =
   | 'undefined' | 'package' | 'offline' | 'missing' | 'picture' | 'ended' | 'noend' | 'open' | 'paragraph' | 'extra' | 'environment' | 'math' | 'brace' | 'alignment' | 'number' | 'item' | 'double'
   | 'defined' | 'clash' | 'option' | 'nobegin' | 'preamble' | 'linebreak' | 'source' | 'biber' | 'bst' | 'big' | 'time' | 'full' | 'start' | 'nowall' | 'nomain' | 'other'
   | 'ref' | 'cite' | 'label' | 'letter' | 'noshell' | 'dead' | 'outside' | 'font'
-export interface TexNote { file: string; line: number; kind: Kind; arg?: string; raw: string; error: boolean }
+export interface TexNote { file: string; line: number; kind: Kind; arg?: string; raw: string; error: boolean; spot?: Spot }
+/** What exactly is wrong in the line: where it begins there, and its letters. */
+export interface Spot { at: number; text: string }
 export interface Step { step: 'prepare' | 'tex' | 'sources' | 'pdf' | 'download'; name?: string }
 /** Where the text of each page comes from. Per page a flat list: file, line, left, right, height on the page (in points). */
 export interface Sync { files: string[]; pages: number[][] }
-export interface Built { pdf: Uint8Array; sync: Sync; main: string; fresh: boolean }
+export interface Built { pdf: Uint8Array; sync: Sync; main: string; fresh: boolean; /** Made in spite of mistakes in the text. */ wrong: boolean; /** There is an older one without mistakes. */ good: boolean }
 export interface Compiled { state: 'done' | 'failed' | 'cancelled'; notes: TexNote[]; built?: Built }
 
 const said: Record<Kind, [string, string]> = {

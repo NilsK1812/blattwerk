@@ -4,7 +4,7 @@ import { describe, parseBib, shortAuthor, year, type BibEntry } from './bib'
 import { baseSize, pageLayout, spacing, splitOptions, UNIT, type Fancy, type Layout, type PageStyle } from './layout'
 import type { FileEntry } from '../store'
 
-export interface Note { file: string; line: number; msg: string; error?: boolean; raw?: string }
+export interface Note { file: string; line: number; msg: string; error?: boolean; raw?: string; /** What exactly is wrong in the line. */ spot?: { at: number; text: string } }
 export interface Heading { level: number; text: string; file: string; line: number }
 export interface Result { html: string; foot: string[]; page: Layout; notes: Note[]; outline: Heading[] }
 

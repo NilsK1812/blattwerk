@@ -61,10 +61,10 @@ impl App {
         };
         if let Some(to) = to { if disk::copy_whole(from, &to).is_err() { self.complain(w, self.say("The file could not be saved.", "Die Datei konnte nicht gesichert werden."), &to.display().to_string()) } }
     }
-    pub fn save_pdf(&self, w: &WebviewWindow, id: &str, title: &str, old: bool) {
-        let pdf = self.tex.pdf(id);
+    pub fn save_pdf(&self, w: &WebviewWindow, id: &str, title: &str, which: &str) {
+        let pdf = self.tex.pdf(id, which == "good");
         if !pdf.exists() { return self.complain(w, self.say("There is no PDF yet.", "Es gibt noch kein PDF."), self.say("LaTeX found a mistake in the document. It is shown under “Notes”.", "LaTeX hat im Dokument einen Fehler gefunden. Er steht unter „Hinweise“.")) }
-        if old && !self.confirm(w, "old", self.say("This text could not be turned into a PDF.", "Aus dem jetzigen Text ließ sich kein PDF erstellen."), self.say("The last PDF that worked is older than your text.", "Das letzte funktionierende PDF ist älter als dein Text."), self.say("Cancel", "Abbrechen"), self.say("Save the older PDF", "Älteres PDF sichern")) { return }
+        if which == "old" && !self.confirm(w, "old", self.say("This text could not be turned into a PDF.", "Aus dem jetzigen Text ließ sich kein PDF erstellen."), self.say("The last PDF that worked is older than your text.", "Das letzte funktionierende PDF ist älter als dein Text."), self.say("Cancel", "Abbrechen"), self.say("Save the older PDF", "Älteres PDF sichern")) { return }
         self.hand_out(w, &pdf, &pdf_name(title));
     }
 }

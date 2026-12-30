@@ -297,7 +297,7 @@ fn keys(handle: AppHandle, typed: &str) { window::keys(&handle, typed) }
 #[tauri::command(async)]
 fn menu(handle: AppHandle, name: &str) -> Answer<()> { if window::from_page(name) { window::picked(&handle, name); Ok(()) } else { Err(BAD) } }
 #[tauri::command(async)]
-fn save_pdf(window: WebviewWindow, app: Here, id: &str, old: bool) -> Answer<()> { let title = app.disk.lock().unwrap().title(id).ok_or(BAD)?; app.save_pdf(&window, id, &title, old); Ok(()) }
+fn save_pdf(window: WebviewWindow, app: Here, id: &str, which: &str) -> Answer<()> { let title = app.disk.lock().unwrap().title(id).ok_or(BAD)?; app.save_pdf(&window, id, &title, which); Ok(()) }
 /// Only for checks: what a script in the page has found out. Some of them also close the window, or a dialog without a click.
 #[tauri::command(async)]
 fn report(window: WebviewWindow, text: &str) { if cfg!(feature = "testing") { println!("{text}"); if text == r#"{"at":"close"}"# { let _ = window.close(); } if !MAC && text == r#"{"at":"quit"}"# { window::picked(window.app_handle(), "quit") } if text == r#"{"at":"dismiss"}"# { window::own::dismiss(&window) } } }

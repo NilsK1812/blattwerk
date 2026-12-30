@@ -50,8 +50,8 @@ const page = async (report, { more, first, wrong, evil, last, cites, moved, mess
     const id = decodeURIComponent(location.hash.split('/')[2]), out = { shown: (await until('its text', () => document.querySelector('.pdf-text')?.textContent)) }
     type(first); await until('the text is saved', () => saved(first)); report({ at: 'saved' })
     const made = await typeset(id); Object.assign(out, { state: made.state, sync: made.built.sync.files, pdf: String.fromCharCode(...made.built.pdf.slice(0, 5)) })
-    type(wrong); await until('the mistake is saved', () => saved(wrong)); out.wrong = (await typeset(id)).notes[0]
-    await blattwerk.savePdf(id, true); report({ at: 'old' })
+    type(wrong); await until('the mistake is saved', () => saved(wrong)); const went = await typeset(id); out.wrong = went.notes[0]; out.went = [went.state, went.built?.wrong, went.built?.good]
+    await blattwerk.savePdf(id, 'old'); report({ at: 'old' })
     type(evil); await until('the evil text is saved', () => saved(evil)); out.evil = await typeset(id).then((x) => ({ state: x.state, notes: JSON.stringify(x.notes), log: x.built ? x.built.pdf.length : 0 }))
     out.refused = await Promise.all([['version_file', { id, version: '../../x', name: 'main.tex' }], ['ask', { catalogue: 'https://example.com', value: 'x' }], ['menu', { name: '../../x' }], ['menu', { name: 'compile' }], ['write', { id, was: null, now: { name: '../../../escaped.txt', content: 'x' } }], ['compile', { id, main: '../../../secret.txt' }], ['made', { id: '../..', sync: false }], ['plugin:event|emit', { event: 'x' }], ['plugin:webview|create_webview_window', { options: { label: 'x', url: 'https://example.com' } }]].map(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a).then(() => `${n} worked`, () => 'no')))
     out.broken = broken
@@ -491,7 +491,7 @@ try {
   console.log(got, seen, said.match(/(?<=^{"at":")\w+/gm)?.join(' '))
   assert.equal(got?.at, 'end'); assert.equal(code, 0, 'It did not end by itself.')
   assert.match(got.shown, /Anfang/); assert.deepEqual([got.state, got.pdf, got.sync], ['done', '%PDF-', ['main.tex']])
-  assert.deepEqual([got.wrong.kind, got.wrong.line, got.wrong.arg], ['undefined', 3, '\\gibtesnicht'])
+  assert.deepEqual([got.wrong.kind, got.wrong.line, got.wrong.arg], ['undefined', 3, '\\gibtesnicht']); assert.deepEqual([got.went, got.wrong.spot], [['done', true, true], { at: 6, text: '\\gibtesnicht' }])
   assert.ok(!/OFFEN|STRENG/.test(got.evil.notes)); assert.ok(!existsSync(escaped), 'A document wrote outside of its folder.')
   assert.deepEqual(new Set(got.refused), new Set(['no'])); assert.deepEqual(got.broken, [])
   assert.deepEqual(got.dressed, Array(3).fill([true, true, true, true]), 'Changing the interface lost something.'); assert.equal(got.finders, 1)
