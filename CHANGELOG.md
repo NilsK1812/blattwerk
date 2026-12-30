@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.1.1
 
 - A mistake in the text no longer keeps you from getting a PDF: LaTeX goes on where it can. The app says clearly that the PDF contains mistakes, also before saving it, and keeps the last one without any
 - A click on a mistake leads to the exact place and marks it, also in the .bib file when the mistake shows up in the bibliography

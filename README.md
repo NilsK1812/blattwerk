@@ -36,9 +36,9 @@ Everything is on the Releases page of this repository.
 
 | Your computer | File |
 | --- | --- |
-| Mac with Apple Silicon (M1 or newer), macOS 13 or newer; only tested with macOS 27 | `Blattwerk_1.1.0_aarch64.dmg` |
-| Ubuntu 22.04 or newer, Debian 12 or newer, 64-bit Intel or AMD | `Blattwerk_1.1.0_amd64.deb` |
-| Windows 10 or 11, 64-bit Intel or AMD | `Blattwerk_1.1.0_x64-setup.exe` |
+| Mac with Apple Silicon (M1 or newer), macOS 13 or newer; only tested with macOS 27 | `Blattwerk_1.1.1_aarch64.dmg` |
+| Ubuntu 22.04 or newer, Debian 12 or newer, 64-bit Intel or AMD | `Blattwerk_1.1.1_amd64.deb` |
+| Windows 10 or 11, 64-bit Intel or AMD | `Blattwerk_1.1.1_x64-setup.exe` |
 
 The versions for Linux and Windows are new. A release is only put together after GitHub has installed, used and removed them by itself on Ubuntu 22.04, Ubuntu 24.04 and Windows Server 2022. They have not been used on many real computers yet, so please report what does not work.
 
@@ -58,14 +58,14 @@ If you want to be sure that a file arrived unchanged, compare its checksum with 
 For Ubuntu, Debian and their relatives, in the folder with the file:
 
 ```sh
-sudo apt install ./Blattwerk_1.1.0_amd64.deb
+sudo apt install ./Blattwerk_1.1.1_amd64.deb
 ```
 
 Blattwerk is then in the list of your apps. `sudo apt remove blattwerk` takes it away again.
 
 ### Windows
 
-1. Open the file `Blattwerk_1.1.0_x64-setup.exe`. It installs Blattwerk only for you and needs no administrator.
+1. Open the file `Blattwerk_1.1.1_x64-setup.exe`. It installs Blattwerk only for you and needs no administrator.
 2. **The app is not signed**, because that needs a paid certificate. So Windows does not know who made it, and SmartScreen shows “Windows protected your PC”. Only go on if you trust this source and the checksum is right: click **More info**, then **Run anyway**.
 
 You do not have to switch off SmartScreen, and you should not. If the button is missing, or Smart App Control of Windows 11 blocks the file, your computer does not allow unsigned programs; then Blattwerk can not be used there.

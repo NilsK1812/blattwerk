@@ -36,9 +36,9 @@ Alles liegt auf der Seite „Releases“ dieses Repositorys.
 
 | Dein Computer | Datei |
 | --- | --- |
-| Mac mit Apple-Chip (M1 oder neuer), macOS 13 oder neuer; getestet nur mit macOS 27 | `Blattwerk_1.1.0_aarch64.dmg` |
-| Ubuntu ab 22.04, Debian ab 12, 64 Bit mit Intel oder AMD | `Blattwerk_1.1.0_amd64.deb` |
-| Windows 10 oder 11, 64 Bit mit Intel oder AMD | `Blattwerk_1.1.0_x64-setup.exe` |
+| Mac mit Apple-Chip (M1 oder neuer), macOS 13 oder neuer; getestet nur mit macOS 27 | `Blattwerk_1.1.1_aarch64.dmg` |
+| Ubuntu ab 22.04, Debian ab 12, 64 Bit mit Intel oder AMD | `Blattwerk_1.1.1_amd64.deb` |
+| Windows 10 oder 11, 64 Bit mit Intel oder AMD | `Blattwerk_1.1.1_x64-setup.exe` |
 
 Die Fassungen für Linux und Windows sind neu. Ein Release entsteht erst, nachdem GitHub sie auf Ubuntu 22.04, Ubuntu 24.04 und Windows Server 2022 selbst installiert, benutzt und entfernt hat. Auf vielen echten Computern liefen sie noch nicht; melde bitte, was nicht geht.
 
@@ -58,14 +58,14 @@ Willst du sichergehen, dass eine Datei unverändert angekommen ist, vergleiche i
 Für Ubuntu, Debian und Verwandte, im Ordner mit der Datei:
 
 ```sh
-sudo apt install ./Blattwerk_1.1.0_amd64.deb
+sudo apt install ./Blattwerk_1.1.1_amd64.deb
 ```
 
 Danach steht Blattwerk in der Liste deiner Programme. `sudo apt remove blattwerk` entfernt es wieder.
 
 ### Windows
 
-1. Öffne die Datei `Blattwerk_1.1.0_x64-setup.exe`. Sie installiert Blattwerk nur für dich und braucht keine Adminrechte.
+1. Öffne die Datei `Blattwerk_1.1.1_x64-setup.exe`. Sie installiert Blattwerk nur für dich und braucht keine Adminrechte.
 2. **Die App ist nicht signiert**, denn dafür bräuchte es ein bezahltes Zertifikat. Windows weiß also nicht, von wem sie stammt, und SmartScreen meldet „Der Computer wurde durch Windows geschützt“. Mach nur weiter, wenn du dieser Quelle vertraust und die Prüfsumme stimmt: Klicke auf **Weitere Informationen**, dann auf **Trotzdem ausführen**.
 
 Du musst SmartScreen nicht abschalten und solltest es auch nicht. Fehlt der Knopf, oder blockiert die „Intelligente App-Steuerung“ von Windows 11 die Datei, erlaubt dein Computer keine unsignierten Programme; dann lässt sich Blattwerk dort nicht nutzen.
