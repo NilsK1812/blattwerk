@@ -7,6 +7,7 @@ Blattwerk's own code is under the MIT License (`LICENSE`). Everything listed her
 | Part | Licence | Source |
 | --- | --- | --- |
 | `src-tauri/support/fontenc.sty`, a changed version of LaTeX's file of the same name | LaTeX Project Public License 1.3c or later, not MIT | Original: <https://ctan.org/pkg/latex-base> (`ltoutenc.dtx`) |
+| `src-tauri/support/microtype-xetex.def`, a changed version of the file of the same name in microtype | LaTeX Project Public License 1.3c or later, not MIT | Original: <https://ctan.org/pkg/microtype> (`microtype.dtx`) |
 | `src-tauri/licenses/`, licence texts | The texts belong to their authors and are kept word for word | Named in each file |
 
 `src-tauri/packages/English.nsh` and `German.nsh` hold the words of Tauri's installer (MIT or Apache 2.0). No other program, font or package is in the repository. The build downloads them and compares them with fixed checksums.

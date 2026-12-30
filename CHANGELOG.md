@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- A `main.tex` that is only a chapter is no longer taken for the whole document: LaTeX starts with the file that has the `\documentclass`
+- Spaced-out text with microtype (`\lsstyle`, `\textls`) no longer stops LaTeX
+- The list of files shows folders that open and close, so that pictures no longer fill it
+
 ## 1.1.0
 
 - Comments: select text, press ⇧⌘M (Ctrl+Shift+M) and write one. A panel shows all of them; they can be edited, resolved, deleted and brought back. They stay at their places while you write, go with the project into Git and the backup, and never appear in the PDF. A .zip file only takes them along if you want that. One you have not saved yet is there again after a restart; until then it stays on this computer only

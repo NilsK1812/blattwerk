@@ -3,15 +3,29 @@ import type { FileEntry } from '../store'
 import { plain } from './bib'
 import { closeGroup } from './scan'
 
+/** A main.tex can also be a mere chapter of another document, so it only comes first if it begins one itself. */
 export const mainFile = (files: FileEntry[]): FileEntry | undefined =>
+  files.find((f) => f.name === 'main.tex' && /^[^%\n]*(\\documentclass|\\begin\s*\{document\})/m.test(f.content)) ??
+  files.find((f) => /\.tex$/i.test(f.name) && /^[^%\n]*\\documentclass/m.test(f.content)) ??
   files.find((f) => f.name === 'main.tex') ??
-  files.find((f) => /\.tex$/i.test(f.name) && /\\documentclass/.test(f.content)) ??
   files.find((f) => /\.tex$/i.test(f.name))
 /** The file LaTeX starts with: the open one if it is a whole document, otherwise the project's main file. */
-export const rootOf = (files: FileEntry[], current: string) => { const f = files.find((x) => x.name === current); return f && /\.tex$/i.test(f.name) && /\\documentclass/.test(f.content) ? f : mainFile(files) }
+export const rootOf = (files: FileEntry[], current: string) => { const f = files.find((x) => x.name === current); return f && /\.tex$/i.test(f.name) && /^[^%\n]*\\documentclass/m.test(f.content) ? f : mainFile(files) }
 
 /** The folder of a file, with a slash at the end, or nothing. */
 export const folderOf = (name = '') => name.slice(0, name.lastIndexOf('/') + 1)
+export interface Row { path: string; label: string; depth: number; folder: boolean }
+/** The lines of the file list: folders first, and what is in them only if they are open. Folders end with a slash. */
+export function rowsOf(names: string[], open: ReadonlySet<string>, folder = '', depth = 0): Row[] {
+  const inside = names.filter((n) => n.startsWith(folder)).map((n) => n.slice(folder.length)), sort = (x: string[]) => x.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  const folders = sort([...new Set(inside.filter((n) => n.includes('/')).map((n) => n.slice(0, n.indexOf('/'))))])
+  return [
+    ...folders.flatMap((label) => { const path = `${folder}${label}/`; return [{ path, label, depth, folder: true }, ...(open.has(path) ? rowsOf(names, open, path, depth + 1) : [])] }),
+    ...sort(inside.filter((n) => !n.includes('/'))).map((label) => ({ path: folder + label, label, depth, folder: false })),
+  ]
+}
+/** Every folder a file lies in. */
+export const foldersOf = (name: string) => [...name.matchAll(/\//g)].map((m) => name.slice(0, m.index + 1))
 /** How a file is named from a folder of the project. */
 export function pathFrom(folder: string, name: string) {
   const a = folder.split('/').filter(Boolean), b = name.split('/')

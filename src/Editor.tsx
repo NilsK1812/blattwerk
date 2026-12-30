@@ -18,7 +18,7 @@ import { LINKS, took } from './links'
 import { addMissing, COMMENTS, draftsOf, papers, place as placeOf, samePapers, type Comment, type Span } from './remarks'
 import { DefaultPlace, MoveProject, useReveal } from './Places'
 import { goodName, sameName } from './names'
-import { rootOf } from './latex/project'
+import { foldersOf, rootOf, rowsOf } from './latex/project'
 import { count } from './latex/words'
 import { apply, canFormat, edits, goodStyle, INDENTS, onlyCode, prepare, same, WRAPS, type Style } from './latex/format'
 import { useGoal, Words } from './Words'
@@ -86,6 +86,9 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
   const [side, setSide] = useState<Side>(() => (draftsOf(project.id).length ? 'comments' : 'files'))
   const [dims, setDims] = useState(kept)
   const [folded, setFolded] = useState({ files: false, outline: false })
+  const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(new Set())
+  // The open file can always be seen in the list.
+  useEffect(() => setOpenFolders((x) => new Set([...x, ...foldersOf(current)])), [current])
   const [query, setQuery] = useState('')
   const [jump, setJump] = useState<Jump | null>(at ? { line: at.line, n: 1 } : null)
   const [showNotes, setShowNotes] = useState(false)
@@ -475,12 +478,16 @@ export default function Editor({ project, pdf, at }: { project: Project; pdf: bo
         </div>
         {!folded.files && (
           <ul className="tree-files">
-            {sorted.map((f) => (
-              <li key={f.name} data-on={f.name === current || undefined}>
-                <button type="button" className="tree-file" aria-current={f.name === current ? 'true' : undefined} title={f.name} onClick={() => { show(f.name); setJump(null); if (small) setView('code') }}>{!fresh && icon(f)}<span>{f.name}</span></button>
+            {rowsOf(sorted.map((f) => f.name), openFolders).map(({ path, label, depth, folder }) => { const f = sorted.find((x) => x.name === path), style = depth ? { paddingLeft: depth * 14 } : undefined; return folder || !f ? (
+              <li key={path} style={style}>
+                <button type="button" className="tree-file" aria-expanded={openFolders.has(path)} title={path} onClick={() => setOpenFolders((x) => { const next = new Set(x); if (!next.delete(path)) next.add(path); return next })}><Icon name="chevron" size={18} className={openFolders.has(path) ? '' : 'shut'} />{!fresh && <FolderIcon size={18} />}<span>{label}</span></button>
+              </li>
+            ) : (
+              <li key={path} style={style} data-on={f.name === current || undefined}>
+                <button type="button" className="tree-file" aria-current={f.name === current ? 'true' : undefined} title={f.name} onClick={() => { show(f.name); setJump(null); if (small) setView('code') }}>{!fresh && icon(f)}<span>{label}</span></button>
                 <Menu className="icon-button" place={small ? 'right' : 'left'} label={`${t('Actions')}: ${f.name}`} items={fileItems(f)}><Icon name="more" /></Menu>
               </li>
-            ))}
+            ) })}
           </ul>
         )}
       </section>

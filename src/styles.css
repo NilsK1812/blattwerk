@@ -308,7 +308,7 @@ kbd { font: inherit; font-size: 12px; padding: 1px 6px; border: 1px solid var(--
 .side-head h2 { flex: 1; min-width: 0; font-size: 13px; line-height: 20px; font-weight: 600 }
 .side-head h2 button { display: flex; align-items: center; gap: 3px; width: 100%; height: 28px; font-weight: 600 }
 .side-head h2 span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.side-head .shut { transform: rotate(-90deg) }
+:is(.side-head, .tree-file) .shut { transform: rotate(-90deg) }
 .tree-files { flex: 1; min-height: 0; overflow-y: auto; padding: 0 4px 8px }
 .side:has(.menu-list), .side-part:has(.menu-list), .tree-files:has(.menu-list) { overflow: visible; position: relative; z-index: 5 }
 .tree-files li { display: flex; align-items: center; height: 30px; padding-right: 4px; border-radius: var(--round-s) }
